@@ -1,0 +1,12 @@
+.DS_Store
+node_modules/
+.next/
+dist/
+__pycache__/
+.venv/
+.env
+.env.*
+!.env.example
+*.log
+# Never commit client or matter files
+matters/
