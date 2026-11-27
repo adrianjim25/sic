@@ -1,11 +1,14 @@
 # lex-workbench
 
-Working name. A legal research platform, starting from Puerto Rico materials.
+Working name. A private legal research tool for one Puerto Rico litigator's own practice. It has a Library of the law they litigate under, a Reader for checking that law by eye, and agent access so their AI agents quote the same text.
 
-**Status: brainstorm.** No feature or scope is decided yet. Decisions will come out of the engineering workflow (grilling, then spec, then tickets).
+**Status: specified, not built.** The first version is specified in [issue #1](https://github.com/adrianjim25/lex-workbench/issues/1). It covers the Reglas de Procedimiento Civil de Puerto Rico only.
 
-**Target:** Legal Quants Residency Cohort 4 Demo Day, December 6, 2026.
+**Purpose:** use in practice. The Legal Quants Residency Cohort 4 Demo Day on December 6, 2026 shows whatever works by then; nothing is built only for it.
 
-## Background
+## Where things are
 
-- [`docs/brainstorm/2026-11-26-gemini-assessment.md`](docs/brainstorm/2026-11-26-gemini-assessment.md): an AI-generated assessment (Gemini). It is input to the discussion, not a decision, and its factual and legal claims have not been verified.
+- [`GLOSSARY.md`](GLOSSARY.md): the project's vocabulary. Use these terms.
+- [`docs/adr/`](docs/adr/): decisions that would be costly to reverse, with the reasons.
+- [`docs/research/2026-11-26-fact-check-gemini-assessment.md`](docs/research/2026-11-26-fact-check-gemini-assessment.md): a fact-check of the assessment below, against primary sources.
+- [`docs/brainstorm/2026-11-26-gemini-assessment.md`](docs/brainstorm/2026-11-26-gemini-assessment.md): an AI-generated assessment (Gemini) that started the discussion. It is background only. The fact-check found several of its factual and legal claims wrong.
