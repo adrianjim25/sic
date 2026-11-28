@@ -22,7 +22,7 @@ import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGr
 import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
 import { checkQuote } from "../library/quote.ts";
-import { inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
+import { flagOf, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
 
@@ -84,7 +84,7 @@ class AgentLibrary {
       {
         title: "Fetch a provision",
         description:
-          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the amendment register, and a link that opens the Reader at it. An unknown address returns nothing.",
+          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. An unknown address returns nothing.",
         inputSchema: { address: z.string().describe('The address: "rpc 52.2", "rpc 52.2(e)".') },
         annotations: READ_ONLY,
       },
@@ -203,6 +203,7 @@ class Answers {
       return json({
         ...this.summary(body, numbered),
         ...(inciso === undefined ? {} : { inciso }),
+        // Each member with its own words and text status, under the approval gate (issue #19).
         ...(isRuleGroup(numbered) ? { members: numbered.members.map((number) => this.memberOf(body, number)) } : {}),
         refersTo: superseded ? [] : this.refersTo(numbered),
         referredToBy: this.library.referringTo(numbered).map((entry) => this.referring(entry)),
@@ -416,8 +417,10 @@ class Answers {
         }
         const held = this.library.at(target.address);
         if (!held) return [];
-        const flag = target.status === "inciso not found" ? { statement: `${formatAddress(wholeOf(target.address))} has no inciso ${target.inciso}.` } : {};
-        return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), address: key, ...flag, ...renumberingFlagOf(reference.words, target) }];
+        const flag = flagOf(target);
+        // A rule group named is listed with its members, each with its Reader link (issue #19).
+        const members = isRuleGroup(held.numbered) ? { members: held.numbered.members.map((number) => this.memberLink(held.body, number)) } : {};
+        return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), ...members, address: key, ...(flag === undefined ? {} : { statement: flag }), ...renumberingFlagOf(reference.words, target) }];
       });
       return [...named, ...leftOut];
     });
@@ -435,7 +438,14 @@ class Answers {
     };
   }
 
+  /** A rule group's member, with its words and text status, or with no words and the reason. */
   private memberOf(body: BuiltBodyOfLaw, number: string) {
+    const held = this.library.at({ bodyOfLaw: body.shortName, number });
+    return held ? this.summary(held.body, held.numbered) : { address: `${body.shortName} ${number}` };
+  }
+
+  /** A rule group's member, named, with its Reader link. */
+  private memberLink(body: BuiltBodyOfLaw, number: string) {
     const held = this.library.at({ bodyOfLaw: body.shortName, number });
     return { address: `${body.shortName} ${number}`, ...(held ? { readerLink: this.linkTo(held.numbered) } : {}) };
   }

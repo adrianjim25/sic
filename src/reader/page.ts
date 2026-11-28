@@ -37,7 +37,7 @@ import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
 import type { AppliedOperation } from "../library/amendments.ts";
 import type { RegisterContents } from "../library/register.ts";
-import { addedNotApprovedOf, openedBy, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
+import { addedNotApprovedOf, flagOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
 import { checkQuote, type QuotedPlace } from "../library/quote.ts";
 import { renumberingsInEffect } from "../library/history.ts";
@@ -357,14 +357,25 @@ function renderAside(className: string, paragraphs: string[], label?: string): s
   return `<aside class="${className}">\n${heading}${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}\n</aside>`;
 }
 
-/** A rule group's heading, what refers to it, and its own words. Its card, listing its members, comes with issue #19. */
+/** A rule group's heading card: what refers to it, its own words, and its members, each a link to its card (issue #19). */
 function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, moved: Renumbering[], register: RegisterContents): string {
   const text = group.text.length > 0 ? `\n<div class="text">\n${renderParagraphs(group, links)}\n</div>` : "";
+  const members = group.members.map((number) => {
+    const member = body.provisions.find((p) => p.address.number === number);
+    const title = member ? ` <span class="title">${escapeHtml(member.title)}</span>` : "";
+    // A title shown here is the member's words, so its superseded notice goes with it, as on its card.
+    const notice = member ? links.noticeOf(member) : "";
+    return `<li><a href="#${escapeHtml(idOf({ bodyOfLaw: body.shortName, number }))}">${escapeHtml(body.provisionWord)} ${escapeHtml(number)}</a>${title}${notice}</li>`;
+  });
   const renumbered = moved.length > 0 ? `\n${renderRenumbered(body, moved, register)}` : "";
   const flags = links.renderLeftBehind(group);
   return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
 ${renderHeading(body, group)}${renumbered}
 ${links.renderReferredToBy(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
+<p class="label">Members</p>
+<ul class="members">
+${members.join("\n")}
+</ul>
 </div>`;
 }
 
@@ -582,6 +593,10 @@ class Links {
   private readonly numbered = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
   /** For each address, every provision or rule group that refers to it, with the words of each reference, in the Library's order. */
   private readonly referredToBy: Map<string, Referring[]>;
+  /** For each address, every provision or rule group that names it as a whole. */
+  private readonly referredToAsWhole: Map<string, Referring[]>;
+  /** For each rule group's member, by its address, its rule group. */
+  private readonly groupOf = new Map<string, { body: BuiltBodyOfLaw; group: RuleGroup }>();
   /** The addresses whose words some peek shows, in the order first needed. */
   private readonly peeked = new Set<string>();
 
@@ -604,18 +619,34 @@ class Links {
       }
     }
     this.referredToBy = referredToByOf(bodies);
+    this.referredToAsWhole = referredToAsWholeOf(bodies);
+    for (const body of bodies) {
+      for (const group of body.ruleGroups) {
+        for (const number of group.members) this.groupOf.set(formatAddress({ bodyOfLaw: body.shortName, number }), { body, group });
+      }
+    }
   }
 
-  /** The "Referred to by" section at the top of a card, each entry linking back, with the words that make the reference. */
+  /**
+   * The "Referred to by" section at the top of a card, each entry linking back,
+   * with the words that make the reference. A rule group's member also lists
+   * the references made to its whole rule, marked as such (issue #19).
+   */
   renderReferredToBy(numbered: NumberedText): string {
     const entries = this.referredToBy.get(formatAddress(numbered.address)) ?? [];
-    if (entries.length === 0) {
+    const inGroup = this.groupOf.get(formatAddress(numbered.address));
+    const toWholeRule = inGroup ? (this.referredToAsWhole.get(formatAddress(inGroup.group.address)) ?? []).filter((e) => e.from !== numbered) : [];
+    if (entries.length === 0 && toWholeRule.length === 0) {
       return `<div class="referred-to-by" data-empty><span class="label">Referred to by:</span> none</div>`;
     }
-    const items = entries.map(
-      ({ from, body, words }) =>
-        `<li><a href="#${escapeHtml(idOf(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a> ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}</li>`,
-    );
+    const item = ({ from, body, words }: Referring) =>
+      `<a href="#${escapeHtml(idOf(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a> ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}`;
+    // The whole rule is named in its own body of law's words, whichever law refers to it.
+    const wholeRule = inGroup ? ` <span class="whole-rule-mark">(to the whole ${escapeHtml(this.nameOf(inGroup.body, inGroup.group.address))})</span>` : "";
+    const items = [
+      ...entries.map((entry) => `<li>${item(entry)}</li>`),
+      ...toWholeRule.map((entry) => `<li class="whole-rule">${item(entry)}${wholeRule}</li>`),
+    ];
     return `<div class="referred-to-by">
 <span class="label">Referred to by</span>
 <ul>
@@ -792,14 +823,20 @@ ${renderParagraphs(numbered)}
       const missing = targets.map((t) => formatAddress(t.address)).join(", ");
       return `<span class="xref missing" title="${escapeHtml(`No provision has the address ${missing}.`)}">${escapeHtml(words)}</span>`;
     }
-    const flags = held.flatMap((t) => (t.status === "inciso not found" ? [`${formatAddress(t.address)} has no inciso ${t.inciso}.`] : []));
+    const flags = held.flatMap((t) => flagOf(t) ?? []);
     const left = targets.flatMap((t) => t.leftBehind ?? []);
     const renumbered = [
       ...left.map((l) => `${l.law} renumbered the provisions after these words were written; the provision that held the number is ${formatAddress(l.formerly)} today.`),
       ...leftOut.map((l) => `${l.law} renumbered ${l.from}, which these words covered, as ${formatAddress(l.now)}.`),
     ];
-    const classes = ["xref", ...(flags.length > 0 ? ["inciso-not-found"] : []), ...(renumbered.length > 0 ? ["left-behind"] : [])];
-    const title = flags.length + renumbered.length > 0 ? [...flags, ...renumbered].join(" ") : formatAddress(first.address);
+    const classes = [
+      "xref",
+      ...(held.some((t) => t.status === "inciso not found") ? ["inciso-not-found"] : []),
+      ...(held.some((t) => t.status === "member not determined") ? ["member-not-determined"] : []),
+      ...(renumbered.length > 0 ? ["left-behind"] : []),
+    ];
+    const notes = [...flags, ...renumbered];
+    const title = notes.length > 0 ? notes.join(" ") : formatAddress(first.address);
     const link = `<a class="${classes.join(" ")}" href="#${escapeHtml(idOf(first.address))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
     // Both candidates can be peeked at: the provision that holds the number today, and the one that held it.
     const named = [

@@ -83,6 +83,12 @@ h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; 
 .text p.depth-4 { margin-left: 7rem; }
 
 .rule-group { margin: 1.5rem 0 0.75rem; }
+/* A rule group's members, each a link to its card. */
+.rule-group > .label { margin: 0.5rem 0 0; font: 600 0.72rem/1.5 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.rule-group ul.members { margin: 0.2rem 0 0; padding-left: 1.1rem; font: 0.9rem/1.5 system-ui, sans-serif; }
+.rule-group ul.members a { color: var(--accent); }
+.rule-group ul.members p.superseded { margin: 0.15rem 0 0.4rem; font-size: 0.8rem; }
+.referred-to-by .whole-rule-mark { font-size: 0.75rem; }
 
 .front-matter, .compilers-notes {
   color: var(--muted);
@@ -207,7 +213,7 @@ details.official-page .page-problem {
 /* Cross-references: a link to the card named, with a peek beside it. Words
    that lead nowhere in the Library are marked, never linked. */
 a.xref { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
-a.xref.inciso-not-found { text-decoration-style: wavy; }
+a.xref.inciso-not-found, a.xref.member-not-determined { text-decoration-style: wavy; }
 a.xref.left-behind { text-decoration-style: double; text-decoration-color: var(--attention); }
 span.xref { border-bottom: 1px dotted var(--muted); }
 span.xref.missing { border-bottom-style: dashed; border-bottom-color: #b5482f; }

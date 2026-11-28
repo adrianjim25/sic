@@ -252,6 +252,10 @@ function formatCrossReferences(report: NonNullable<BaseTextReport["crossReferenc
     report.incisosNotFound?.map(({ from, words, provision, inciso }) => `- ${from}: "${words}"; ${provision} has no inciso ${inciso}`),
   );
   list(
+    "Incisos of rule groups: each reference resolves to the rule group, and which member holds the inciso is not determined. Read each in the text:",
+    report.membersNotDetermined?.map(({ from, words, ruleGroup, inciso }) => `- ${from}: "${words}"; ${inciso} of the rule group ${ruleGroup}, member not determined`),
+  );
+  list(
     "Words that point back to an earlier reference, listed and not linked:",
     report.pointsBack?.map(({ from, words }) => `- ${from}: "${words}"`),
   );
