@@ -151,6 +151,24 @@ test("a scan changed after the record was approved is reported", async () => {
   ]);
 });
 
+test("a record whose wording holds characters a terminal acts on is not applied, even with an approval, and is reported", async () => {
+  // An approval made before such characters were refused does not let them in.
+  const library = await copyOfFixture();
+  const record = await approveLaw3(library);
+  const draft = await readJson(record);
+  draft.operations[0].wording[0].words = `UNREVIEWED WORDING\u001b[2K\r${LAW_3_WORDING}`;
+  await writeJson(record, draft);
+
+  const build = await buildLibrary(library);
+
+  assert.deepEqual(wordsOf(build, "6"), [COMPILATION_WORDING]);
+  assert.ok(!JSON.stringify(build.library).includes("UNREVIEWED"));
+  assert.match(
+    problems(build).join("\n"),
+    /The amendment record amendments\/huertos\/ley-3-2026\.json could not be read, and nothing in it is applied: operation 1 in "operations" has wording with a character that a terminal could act on instead of showing \(U\+001B\)\./,
+  );
+});
+
 test("an approval written without the passphrase is not applied, and is reported", async () => {
   const library = await copyOfFixture();
   const record = await approveLaw3(library);

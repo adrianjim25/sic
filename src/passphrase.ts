@@ -25,7 +25,7 @@ import { readBodyOfLawForRegister } from "./library/build.ts";
 import type { RegisterContents } from "./library/register.ts";
 import { checkAgainstIdentities, describeTouch, readRegisterDraft, signRegister } from "./library/register.ts";
 import { calendarDate } from "./library/calendar.ts";
-import { approveRecord, readAmendmentRecord, scanFingerprintOf } from "./library/amendments.ts";
+import { approveRecord, readAmendmentRecord, scanFingerprintOf, visible } from "./library/amendments.ts";
 
 const DEFAULT_LIBRARY = "library";
 
@@ -145,7 +145,7 @@ async function approveRecordAt(input: PassphraseInput, recordPath: string, libra
   const read = await readAmendmentRecord(recordPath);
   if (read.kind === "problem") return refuse(`${relative(process.cwd(), recordPath)} could not be read as an amendment record: ${read.problem} Nothing was approved.`);
   const { record } = read;
-  for (const skip of read.skipped) console.error(`Not approved: ${skip}`);
+  for (const skip of read.skipped) console.error(visible(`Not approved: ${skip}`));
   if (record.operations.length === 0) return refuse("The record has no replaced wording to approve. Nothing was approved.");
   // The lawyer approves against the scan that is there, and its fingerprint is part of what is approved.
   const scan = await scanFingerprintOf(recordPath, record);
@@ -156,6 +156,7 @@ async function approveRecordAt(input: PassphraseInput, recordPath: string, libra
         : `The scan beside the record, ${record.scan.file}, is not the one the record names: its SHA-256 fingerprint is ${scan}, and the record names ${record.scan.sha256}. Nothing was approved.`,
     );
   }
+  // The record was refused if it held a character that could hide what is shown; printing through visible() makes sure of it.
   console.error(
     [
       `Approving ${record.law} for ${record.bodyOfLaw}, as read against its scan`,
@@ -166,7 +167,9 @@ async function approveRecordAt(input: PassphraseInput, recordPath: string, libra
         `  Replaces the wording of ${operation.identity}, in ${operation.language}, ${operation.transcribedBy}:`,
         ...operation.wording.map((p) => `    ${"  ".repeat(p.depth)}${p.inciso === undefined ? "" : `${p.inciso} `}${p.words}`),
       ]),
-    ].join("\n"),
+    ]
+      .map(visible)
+      .join("\n"),
   );
   const passphrase = await input.ask("Passphrase: ");
   const outcome = await approveRecord(libraryDir, recordPath, record, passphrase);
