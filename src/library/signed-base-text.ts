@@ -13,7 +13,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 
 import { calendarDate, isCalendarDate } from "./calendar.ts";
-import type { VerificationKey } from "./keys.ts";
+import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
 
 /** The file beside a base text that holds its signed fingerprint. */
@@ -21,11 +21,16 @@ export function signatureFileOf(baseTextPath: string): string {
   return `${baseTextPath}.signature.json`;
 }
 
-interface SignedRecord {
+/** A fingerprint the lawyer signed: which bytes, and on what day. */
+export interface SignedOn {
   /** The base text's SHA-256 fingerprint, in hexadecimal. */
   sha256: string;
   /** The day the lawyer signed it. */
   signedOn: string;
+}
+
+/** A signed fingerprint, as its file beside the base text holds it. */
+interface SignedFingerprint extends SignedOn {
   /** The signature over the statement, base64. */
   signature: string;
 }
@@ -63,13 +68,13 @@ export async function signBaseText(
   const unlocked = await unlockSigningKey(libraryDir, passphrase);
   if (unlocked.kind === "refused") return unlocked;
   const signedOn = calendarDate(now);
-  const record: SignedRecord = { sha256, signedOn, signature: signStatement(unlocked.signingKey, statement(sha256, signedOn)) };
+  const record: SignedFingerprint = { sha256, signedOn, signature: signStatement(unlocked.signingKey, statement(sha256, signedOn)) };
   const path = signatureFileOf(baseTextPath);
   await writeFile(path, JSON.stringify(record, null, 2) + "\n");
   return { kind: "signed", path };
 }
 
-export type BaseTextVerdict = { kind: "verified"; sha256: string; signedOn: string } | { kind: "problem"; problem: string };
+export type BaseTextVerdict = ({ kind: "verified" } & SignedOn) | { kind: "problem"; problem: string };
 
 /**
  * Whether a base text's bytes are the ones the lawyer signed: its signed
@@ -77,7 +82,7 @@ export type BaseTextVerdict = { kind: "verified"; sha256: string; signedOn: stri
  * fingerprint of exactly these bytes. The bytes are the ones the build goes
  * on to read, so nothing can be swapped in between.
  */
-export async function checkSignedBaseText(key: VerificationKey, baseTextPath: string, bytes: Buffer): Promise<BaseTextVerdict> {
+export async function checkSignedBaseText(key: VerificationKeyOutcome, baseTextPath: string, bytes: Buffer): Promise<BaseTextVerdict> {
   const file = basename(baseTextPath);
   if (key.kind === "problem") return { kind: "problem", problem: `${file} cannot be checked against its signed fingerprint. ${key.problem}` };
 
@@ -86,7 +91,10 @@ export async function checkSignedBaseText(key: VerificationKey, baseTextPath: st
   try {
     text = await readFile(signatureFileOf(baseTextPath), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    // A record that cannot be read fails alone, like a missing one.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      return { kind: "problem", problem: `The signed fingerprint of ${file} (${recordFile}) could not be read: ${error instanceof Error ? error.message : error}` };
+    }
     return {
       kind: "problem",
       problem: `${file} has no signed fingerprint (${recordFile}). The lawyer signs it with: npm run passphrase -- sign <path to ${file}>`,
@@ -99,7 +107,7 @@ export async function checkSignedBaseText(key: VerificationKey, baseTextPath: st
     parsed = undefined;
   }
   // Anything on this computer may have written the record (ADR 0004).
-  if (!isSignedRecord(parsed)) return { kind: "problem", problem: `The signed fingerprint of ${file} (${recordFile}) could not be read.` };
+  if (!isSignedFingerprint(parsed)) return { kind: "problem", problem: `The signed fingerprint of ${file} (${recordFile}) could not be read.` };
 
   if (!verifyStatement(key.key, statement(parsed.sha256, parsed.signedOn), parsed.signature)) {
     return {
@@ -117,9 +125,9 @@ export async function checkSignedBaseText(key: VerificationKey, baseTextPath: st
   return { kind: "verified", sha256, signedOn: parsed.signedOn };
 }
 
-function isSignedRecord(value: unknown): value is SignedRecord {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const { sha256, signedOn, signature } = value as Record<string, unknown>;
+function isSignedFingerprint(value: unknown): value is SignedFingerprint {
+  if (!isObject(value)) return false;
+  const { sha256, signedOn, signature } = value;
   return (
     typeof sha256 === "string" &&
     /^[0-9a-f]{64}$/.test(sha256) &&
@@ -127,4 +135,8 @@ function isSignedRecord(value: unknown): value is SignedRecord {
     typeof signature === "string" &&
     /^[A-Za-z0-9+/]{86}==$/.test(signature)
   );
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

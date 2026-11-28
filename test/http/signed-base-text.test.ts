@@ -9,6 +9,7 @@ import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 import { startTool } from "./tool.ts";
 
 test("starting the tool writes the signed fingerprint each base text matched into the check report", async (t) => {
@@ -48,6 +49,26 @@ test("a base text swapped for one that does not match its signed fingerprint ser
   const other = /<section\b[^>]*data-body-of-law="otro"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
   assert.match(other, /<article\b[^>]*data-address="otro 4-A"/, "the other base text is still served");
   assert.ok(other.includes("Tres miembros constituirán quórum."));
+});
+
+test("the Rules' PDF swapped for another PDF serves none of the Rules' text, and the tool says why", async (t) => {
+  // The Spanish PDF, signed (with the test passphrase), is replaced by the English one.
+  const library = await signedCopyOfRepositoryLibrary();
+  const sources = join(library, "sources", "rpc");
+  await cp(join(sources, "rules-of-civil-procedure-as-amended.en.pdf"), join(sources, "reglas-de-procedimiento-civil-marzo-2023.es.pdf"));
+
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const page = await (await fetch(tool.url)).text();
+  const rules = /<section\b[^>]*data-body-of-law="rpc"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+  assert.doesNotMatch(page, /<article\b/, "no provision is served");
+  // The fingerprint the lawyer signed is the Spanish PDF's, as library/sources/rpc/README.md gives it.
+  assert.match(
+    visibleText(rules),
+    /No text of this body of law is served\. reglas-de-procedimiento-civil-marzo-2023\.es\.pdf does not match its signed fingerprint\. The file's SHA-256 fingerprint is 3f80de579124028436254710a0a76553e2ab581f3c27b2975191016eaf4f15ab; the one the lawyer signed on \d{4}-\d{2}-\d{2} is 1502b6ede6639914dbe2fafc696a09e12a4adeaef21c6c284cdd3e6493e2615a\./,
+  );
+  assert.match(tool.output(), /No text of rpc is served: reglas-de-procedimiento-civil-marzo-2023\.es\.pdf does not match its signed fingerprint\./);
 });
 
 function visibleText(html: string): string {

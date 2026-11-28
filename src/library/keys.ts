@@ -56,12 +56,6 @@ export async function setUpKeys(
     return { kind: "refused", reason: `A passphrase needs at least ${SHORTEST_PASSPHRASE} characters.` };
   }
   const path = join(libraryDir, KEY_FILE);
-  if (!replace && (await exists(path))) {
-    return {
-      kind: "refused",
-      reason: `${KEY_FILE} already holds a verification key. Replacing it means signing every base text again; to do that, run setup with --replace.`,
-    };
-  }
   const settings: ScryptSettings = { kdf: "scrypt", salt: randomBytes(SALT_BYTES).toString("base64"), ...SETTINGS };
   const signingKey = await signingKeyFrom(passphrase, settings);
   const file: KeyFile = {
@@ -70,7 +64,16 @@ export async function setUpKeys(
     signingKeyFromPassphrase: settings,
     setUpOn: calendarDate(now),
   };
-  await writeFile(path, JSON.stringify(file, null, 2) + "\n");
+  try {
+    // Without --replace, the file is created only if there is none, in the same step that writes it.
+    await writeFile(path, JSON.stringify(file, null, 2) + "\n", { flag: replace ? "w" : "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return {
+      kind: "refused",
+      reason: `${KEY_FILE} already holds a verification key. Replacing it means signing every base text again; to do that, run setup with --replace.`,
+    };
+  }
   return { kind: "set up", path };
 }
 
@@ -87,10 +90,10 @@ export async function unlockSigningKey(libraryDir: string, passphrase: string): 
   return { kind: "unlocked", signingKey };
 }
 
-export type VerificationKey = { kind: "key"; key: KeyObject } | { kind: "problem"; problem: string };
+export type VerificationKeyOutcome = { kind: "key"; key: KeyObject } | { kind: "problem"; problem: string };
 
 /** The committed verification key, or why there is none to check against. */
-export async function readVerificationKey(libraryDir: string): Promise<VerificationKey> {
+export async function readVerificationKey(libraryDir: string): Promise<VerificationKeyOutcome> {
   const read = await readKeyFile(libraryDir);
   if (read.kind === "problem") return read;
   return { kind: "key", key: createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: read.file.verificationKey }, format: "jwk" }) };
@@ -117,8 +120,10 @@ async function signingKeyFrom(passphrase: string, settings: ScryptSettings): Pro
     32,
     { N, r, p, maxmem: 256 * N * r * p },
   );
-  const key = createPrivateKey({ key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]), format: "der", type: "pkcs8" });
+  const der = Buffer.concat([ED25519_PKCS8_PREFIX, seed]);
+  const key = createPrivateKey({ key: der, format: "der", type: "pkcs8" });
   seed.fill(0);
+  der.fill(0);
   return key;
 }
 
@@ -136,7 +141,8 @@ async function readKeyFile(libraryDir: string): Promise<{ kind: "file"; file: Ke
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return { kind: "problem", problem: `No verification key has been set up (${KEY_FILE}). The lawyer sets one up with: npm run passphrase -- setup` };
     }
-    throw error;
+    // A key file that cannot be read is reported, and the tool goes on starting.
+    return { kind: "problem", problem: `${KEY_FILE} could not be read: ${error instanceof Error ? error.message : error}` };
   }
   let parsed: unknown;
   try {
@@ -166,16 +172,6 @@ function isKeyFile(value: unknown): value is KeyFile {
     // scrypt needs 128 × N × r × p bytes; a changed file may not ask for more than 1 GiB.
     128 * N * r * p <= 2 ** 30
   );
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await readFile(path);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

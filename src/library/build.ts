@@ -35,8 +35,9 @@ import type {
 } from "./definition.ts";
 import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
-import type { VerificationKey } from "./keys.ts";
+import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
+import type { SignedOn } from "./signed-base-text.ts";
 import { checkSignedBaseText } from "./signed-base-text.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
@@ -123,7 +124,7 @@ export interface BaseTextReport {
   /** Why no text from this base text is in the Library, when it could not be read or split. */
   problem?: string;
   /** The fingerprint the lawyer signed, which the base text's bytes matched. */
-  signed?: { sha256: string; signedOn: string };
+  signed?: SignedOn;
   /** How its text was read: the poppler version and options for a PDF. */
   extraction?: string;
   /** Each declared rule that set lines aside, and how many lines with words it took. */
@@ -200,13 +201,13 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
       const { body, report } = splitBodyOfLaw(definition, baseText.text);
       const outcome = checkWords(definition, body, baseText.secondReading);
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
-      const read = { extraction: baseText.extraction, signed: baseText.signed, check };
+      const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
       if (outcome.passed) {
         bodiesOfLaw.push(body);
-        reports.push({ ...report, ...read });
+        reports.push({ ...report, ...howRead });
       } else {
         const problem = `The mechanical check failed. ${outcome.difference}`;
-        reports.push({ ...report, ...read, problem });
+        reports.push({ ...report, ...howRead, problem });
       }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
@@ -270,8 +271,8 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
  */
 async function readBaseText(
   path: string,
-  key: VerificationKey,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: { sha256: string; signedOn: string } }> {
+  key: VerificationKeyOutcome,
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn }> {
   const file = basename(path);
   let bytes: Buffer;
   try {
@@ -281,7 +282,7 @@ async function readBaseText(
   }
   const verdict = await checkSignedBaseText(key, path, bytes);
   if (verdict.kind === "problem") throw new BuildError(verdict.problem);
-  const signed = { sha256: verdict.sha256, signedOn: verdict.signedOn };
+  const signed: SignedOn = { sha256: verdict.sha256, signedOn: verdict.signedOn };
 
   if (!path.toLowerCase().endsWith(".pdf")) {
     // A text file needs no extraction, so its second reading checks the split alone.

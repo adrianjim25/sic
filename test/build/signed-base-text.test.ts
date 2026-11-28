@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -112,4 +112,30 @@ test("with no verification key set up, no base text serves text, and the report 
 
   assert.deepEqual(built.bodiesOfLaw, []);
   assert.match(checkReport.bodiesOfLaw[0].problem ?? "", /^texto\.txt cannot be checked against its signed fingerprint\. No verification key has been set up \(verification-key\.json\)/);
+});
+
+test("a signed record that cannot be read at all is reported, and every other body of law is still built", async () => {
+  const library = await fixtureWithTwoBodies();
+  const recordPath = `${HUERTOS_TEXT(library)}.signature.json`;
+  await rm(recordPath);
+  await mkdir(recordPath); // a folder where the record should be
+
+  const { library: built, checkReport } = await buildLibrary(library);
+
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["otro"]);
+  assert.match(
+    checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem ?? "",
+    /^The signed fingerprint of texto\.txt \(texto\.txt\.signature\.json\) could not be read: /,
+  );
+});
+
+test("a verification key that cannot be read at all is reported, and does not stop the build", async () => {
+  const library = await copyOfFixture();
+  await rm(join(library, "verification-key.json"));
+  await mkdir(join(library, "verification-key.json"));
+
+  const { library: built, checkReport } = await buildLibrary(library);
+
+  assert.deepEqual(built.bodiesOfLaw, []);
+  assert.match(checkReport.bodiesOfLaw[0].problem ?? "", /^texto\.txt cannot be checked against its signed fingerprint\. verification-key\.json could not be read: /);
 });

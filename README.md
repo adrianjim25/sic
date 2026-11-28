@@ -18,7 +18,7 @@ The tool serves text only from a base PDF whose fingerprint the lawyer signed wi
 npm run passphrase -- setup
 ```
 
-It asks for a passphrase of at least 12 characters, twice, without showing it. The passphrase is never stored anywhere; if it is lost, run setup again with `--replace` and sign every base PDF again. Setup writes `library/verification-key.json`, which is committed.
+It asks for a passphrase of at least 12 characters, twice, without showing it. Type it at the prompt; don't pipe it in with `echo`, which leaves it in the shell's history. The passphrase is never stored anywhere; if it is lost, run setup again with `--replace` and sign every base PDF again. Setup writes `library/verification-key.json`, which is committed.
 
 Then sign each base PDF when it is added. The command shows the file's SHA-256 fingerprint first; compare it with the fingerprint of the file as you received it (for the Rules, the table in [`library/sources/rpc/README.md`](library/sources/rpc/README.md)) before typing the passphrase:
 
