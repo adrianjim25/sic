@@ -167,7 +167,7 @@ details.status > summary::before {
 }
 details.status[data-status="attention"] > summary { color: var(--attention); font-weight: 600; }
 details.status[data-status="attention"] > summary::before { background: var(--attention); border-color: var(--attention); }
-details.status[open] > .status-detail {
+details.status[open] > .status-panel {
   /* It opens rightwards, over the card, clear of the chapter rail on the left. */
   position: absolute;
   left: 0;
@@ -179,6 +179,9 @@ details.status[open] > .status-detail {
   border: 1px solid var(--rule);
   border-radius: 6px;
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+}
+.status-detail {
+  margin: 0;
   display: grid;
   grid-template-columns: max-content 1fr;
   gap: 0.3rem 0.75rem;
@@ -407,3 +410,30 @@ mark.quote { background: color-mix(in srgb, var(--accent) 45%, transparent); }
   color: var(--attention);
   font-weight: 600;
 }
+
+/* The lawyer's additions and comparison records (issue #21): set apart from
+   the provision's words, in the interface's typeface, with their own rule and
+   mark, so the lawyer's judgment is never mistaken for the text. */
+.addition, .lawyers-own {
+  --mine: #6b4c9a;
+  margin: 0 0 0.75rem;
+  padding: 0.4rem 0.7rem;
+  border-left: 3px solid var(--mine);
+  background: color-mix(in srgb, var(--mine) 6%, transparent);
+  font: 0.85rem/1.5 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { .addition, .lawyers-own { --mine: #b9a0e0; } }
+.also-read .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
+.also-read .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
+.also-read ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
+.also-read a { color: var(--accent); }
+.also-read .reason::before { content: "— "; color: var(--muted); }
+.also-read .gone { color: var(--muted); }
+.also-read details { display: inline; }
+.also-read details > summary { display: inline; cursor: pointer; color: var(--muted); font-size: 0.78rem; margin-left: 0.4rem; }
+.also-read details[open] { display: block; margin: 0.3rem 0; }
+.also-read form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
+.also-read input[name="reason"] { flex: 1 1 16rem; }
+.status .compared { margin: 0 0 0.6rem; }
+.status .compared .earlier-words { color: var(--attention); }
+form.record-comparison { display: inline; margin: 0 0 0 0.4rem; }
