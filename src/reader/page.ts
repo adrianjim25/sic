@@ -39,6 +39,7 @@ import type { AppliedOperation } from "../library/amendments.ts";
 import type { RegisterContents } from "../library/register.ts";
 import { addedNotApprovedOf, openedBy, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
+import { checkQuote, type QuotedPlace } from "../library/quote.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
 import {
@@ -74,10 +75,31 @@ export function supersededNoticesOf({ library, checkReport }: LibraryBuild): Sup
   return notices;
 }
 
-export function renderReaderPage(build: LibraryBuild, watch: Watch): string {
+/**
+ * What a quote link (issue #20) shows on the card it opens: the places of the
+ * quoted words, highlighted, or why they are not there.
+ */
+export type QuoteOnPage = { identity: string; places: QuotedPlace[] } | { identity: string; problem: string };
+
+/** What the Reader shows for a quote link, from the Library alone; undefined when the link names no provision. */
+export function quoteOnPage(build: LibraryBuild, link: ProvisionLink): QuoteOnPage | undefined {
+  const opened = openedBy(build, link);
+  const held = opened?.held;
+  if (!held || link.quote === undefined) return undefined;
+  const identity = formatIdentity(held.numbered.identity);
+  const served = held.body.baseText.language;
+  if (link.language !== undefined && link.language !== served) {
+    return { identity, problem: `The quoted words cannot be checked here: this provision is served only in ${served}, and the link quotes it in ${link.language}.` };
+  }
+  const { words, places } = checkQuote(held.numbered, link.quote);
+  if (words === "") return { identity, problem: "The link quotes no words." };
+  return places.length > 0 ? { identity, places } : { identity, problem: `The quoted words are not in this provision: “${words}”.` };
+}
+
+export function renderReaderPage(build: LibraryBuild, watch: Watch, quote?: QuoteOnPage): string {
   const { library, checkReport } = build;
   const notices = supersededNoticesOf(build);
-  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "");
+  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", quote);
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
@@ -342,7 +364,7 @@ function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, m
   const flags = links.renderLeftBehind(group);
   return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
 ${renderHeading(body, group)}${renumbered}
-${links.renderReferredToBy(group)}${flags === "" ? "" : `\n${flags}`}${text}
+${links.renderReferredToBy(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
 </div>`;
 }
 
@@ -366,7 +388,7 @@ function renderParagraphs(numbered: NumberedText, links?: Links): string {
         if (links && !ids.has(id)) attributes += ` id="${escapeHtml(id)}"`;
         ids.add(id);
       }
-      const words = links ? links.renderWords(numbered, index, p) : escapeHtml(p.words);
+      const words = links ? links.markQuoted(numbered, index, links.renderWords(numbered, index, p)) : escapeHtml(p.words);
       return `<p class="depth-${Math.min(p.depth, MAX_DEPTH)}"${attributes}>${words}</p>`;
     })
     .join("\n");
@@ -447,7 +469,7 @@ ${renderStatus(status, formatAddress(provision.address))}
 ${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 ${links.renderReferredToBy(provision)}
 ${links.noticeOf(provision)}
-${links.renderLeftBehind(provision)}
+${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 <div class="text">
 ${paragraphs}
 </div>
@@ -570,8 +592,12 @@ class Links {
    */
   readonly noticeOf: (numbered: NumberedText) => string;
 
-  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string) {
+  /** The quoted words a quote link opened the page for, shown on their provision's card only. */
+  private readonly quote: QuoteOnPage | undefined;
+
+  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, quote?: QuoteOnPage) {
     this.noticeOf = noticeOf;
+    this.quote = quote;
     for (const body of bodies) {
       for (const numbered of [...body.ruleGroups, ...body.provisions]) {
         this.numbered.set(formatAddress(numbered.address), { body, numbered });
@@ -610,6 +636,55 @@ ${items.join("\n")}
       at = reference.at.end;
     }
     return out + escapeHtml(paragraph.words.slice(at));
+  }
+
+  /**
+   * A paragraph's rendered words with the quoted words in it highlighted. The
+   * rendered words hold exactly the paragraph's words as text (a peek button
+   * holds none), so a place in the words is a place in that text; a highlight
+   * stops at each tag and starts again after it, so it can run into a link.
+   */
+  markQuoted(numbered: NumberedText, index: number, html: string): string {
+    const quote = this.quoteOn(numbered);
+    if (!quote || !("places" in quote)) return html;
+    const places = quote.places.filter((p) => p.paragraph === index);
+    if (places.length === 0) return html;
+    const quoted = (at: number) => places.some((p) => at >= p.start && at < p.end);
+    let out = "";
+    let at = 0;
+    let open = false;
+    for (let i = 0; i < html.length; ) {
+      if (html[i] === "<") {
+        const end = html.indexOf(">", i) + 1;
+        if (open) out += "</mark>";
+        open = false;
+        out += html.slice(i, end);
+        i = end;
+        continue;
+      }
+      // An escaped character, "&amp;", is one character of the words.
+      const character = html[i] === "&" ? html.slice(i, html.indexOf(";", i) + 1) : html[i];
+      if (quoted(at) !== open) {
+        open = !open;
+        out += open ? `<mark class="quote">` : "</mark>";
+      }
+      out += character;
+      i += character.length;
+      at++;
+    }
+    return open ? `${out}</mark>` : out;
+  }
+
+  /** The message on the card a quote link opened when the quoted words are not in it. */
+  renderQuoteNotFound(numbered: NumberedText): string {
+    const quote = this.quoteOn(numbered);
+    if (!quote || !("problem" in quote)) return "";
+    return `\n<p class="quote-not-found" role="alert">${escapeHtml(quote.problem)} Nothing is highlighted.</p>`;
+  }
+
+  /** The quote link's words, when they are this provision's. */
+  private quoteOn(numbered: NumberedText): QuoteOnPage | undefined {
+    return this.quote?.identity === formatIdentity(numbered.identity) ? this.quote : undefined;
   }
 
   /**

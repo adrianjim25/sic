@@ -47,3 +47,13 @@ export function provisionLink(identity: ProvisionIdentity, address: Address): st
   const query = new URLSearchParams({ identity: formatIdentity(identity), address: formatAddress(address) });
   return `/provision?${query.toString().replace(/\+/g, "%20")}`;
 }
+
+/**
+ * The link the tool makes to quoted words (issue #20): a provision link that
+ * also carries the language of the words and the words quoted, so the Reader
+ * opens the provision with them highlighted, or says they are not there.
+ */
+export function quoteLink(identity: ProvisionIdentity, address: Address, language: string, words: string): string {
+  const query = new URLSearchParams({ identity: formatIdentity(identity), address: formatAddress(address), language, quote: words });
+  return `/provision?${query.toString().replace(/\+/g, "%20")}`;
+}

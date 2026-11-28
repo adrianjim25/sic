@@ -170,10 +170,16 @@ export function heldAt(build: LibraryBuild, address: string): Held | undefined {
   return undefined;
 }
 
-/** What a link to a provision names: the identity and the address at the time for a link the tool made, or an address alone. */
+/**
+ * What a link to a provision names: the identity and the address at the time
+ * for a link the tool made, or an address alone. A quote link (issue #20) also
+ * names the language of the words and the words quoted.
+ */
 export interface ProvisionLink {
   identity?: string;
   address?: string;
+  language?: string;
+  quote?: string;
 }
 
 /**
