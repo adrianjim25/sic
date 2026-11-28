@@ -334,7 +334,9 @@ export async function applyAmendments(
     let renumbering: { operation: RenumberOperation; approval: Approval } | undefined;
     const additions: { operation: AddOperation; approval: Approval }[] = [];
 
-    for (const operation of record.operations) {
+    // The renumbering is checked first: a provision the law adds may join a rule group under the number the renumbering gives it.
+    const inOrder = [...record.operations.filter((o) => o.operation === "renumber"), ...record.operations.filter((o) => o.operation !== "renumber")];
+    for (const operation of inOrder) {
       const name = named(record.law, approvalNameOf(operation), operation.language);
       const fingerprint = fingerprintOf(record, operation);
       const approval = verified.find((a) => a.fingerprint === fingerprint);
@@ -362,7 +364,7 @@ export async function applyAmendments(
           notApplied(`adds a provision the amendment register does not enter ${record.law} as adding after ${operation.after}`);
           continue;
         }
-        const why = held.whyNotAdded(operation, member, new Set(additions.map((a) => a.operation.identity)));
+        const why = held.whyNotAdded(operation, member, new Set(additions.map((a) => a.operation.identity)), renumbering?.operation.map ?? []);
         if (why !== undefined) {
           notApplied(why);
           continue;
@@ -469,14 +471,16 @@ class BodyBeingAmended {
   }
 
   /** Why a provision cannot be added as the operation says, or undefined when it can. */
-  whyNotAdded(operation: AddOperation, member: RegExp | undefined, addedBefore: Set<string>): string | undefined {
+  whyNotAdded(operation: AddOperation, member: RegExp | undefined, addedBefore: Set<string>, renumbering: RenumberEntry[]): string | undefined {
     const identity = parseIdentity(operation.identity);
     if (identity === undefined || identity.bodyOfLaw !== this.shortName) return `adds ${operation.identity}, which is not an identity in ${this.shortName}`;
     if (this.find(operation.identity) !== undefined || addedBefore.has(operation.identity)) return `adds ${operation.identity}, which the Library already holds`;
     // It may follow a provision the same law adds before it.
     if (this.find(operation.after) === undefined && !addedBefore.has(operation.after)) return `adds a provision after ${operation.after}, which the Library does not hold`;
     const group = groupNumberOf(identity.numberOnEntry, member);
-    if (group !== undefined && !this.ruleGroups.some((g) => g.address.number === group)) return `adds ${identity.numberOnEntry}, a member of the rule group ${group}, which the Library does not hold`;
+    // The rule groups as the same law's renumbering leaves them.
+    const numberAfter = (g: RuleGroup) => renumbering.find((e) => e.identity === formatIdentity(g.identity))?.becomes.slice(this.shortName.length + 1) ?? g.address.number;
+    if (group !== undefined && !this.ruleGroups.some((g) => numberAfter(g) === group)) return `adds ${identity.numberOnEntry}, a member of the rule group ${group}, which the Library does not hold`;
     return undefined;
   }
 

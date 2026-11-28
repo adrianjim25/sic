@@ -65,11 +65,12 @@ test("after an approved renumbering, each provision has its new address and keep
   assert.equal(riego(build)?.provisions.find((p) => p.address.number === "4")?.title, "Excepciones.");
   assert.deepEqual(
     report(build)?.amendments?.applied.map((a) => [a.law, a.operation, a.identity]),
+    // In the order the law is applied: its renumbering, then the provision it adds in the number freed.
     [
-      [LAW_7, "add", NEW_NORMA_3],
       [LAW_7, "renumber", "riego 3 from reglamento-2025"],
       [LAW_7, "renumber", "riego 4 from reglamento-2025"],
       [LAW_7, "renumber", "riego 5 from reglamento-2025"],
+      [LAW_7, "add", NEW_NORMA_3],
     ],
   );
 });
@@ -297,4 +298,33 @@ test("a later law that amends a provision an earlier law added, neither in the b
   assert.deepEqual(riego(build)?.provisions.find((p) => p.address.number === "3")?.text, [
     { depth: 0, words: "Ninguna parcela podrá regarse entre las once de la noche y las cinco." },
   ]);
+});
+
+test("a law that renumbers a rule group and adds a member under its new number applies the addition too", async () => {
+  // Ley 8-2026 moves the rule group 2 and its members to 7, and adds a Norma 7.13 after the former 2.12.
+  const library = await copyOfFixture();
+  const members = ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.12"];
+  const map = ["2", ...members].map((n) => ({ identity: `riego ${n} from reglamento-2025`, addressAtTheTime: `riego ${n}`, becomes: `riego ${n.replace(/^2/, "7")}` }));
+  const added = { identity: "riego 7.13 from ley-8-2026", after: "riego 2.12 from reglamento-2025" };
+  await enterRiegoLaw(library, "Ley 8-2026", [
+    { operation: "add", ...added, addressAtTheTime: "riego 7.13" },
+    ...map.map((entry) => ({ operation: "renumber", ...entry })),
+  ]);
+  const record = await addLaw7Record(library);
+  const draft = await readJson(record);
+  draft.law = "Ley 8-2026";
+  // The addition comes first in the record, as in the register.
+  draft.operations = [
+    { operation: "add", ...added, language: "es", transcribedBy: "typed", title: "Turno de emergencia.", wording: [{ depth: 0, words: "En emergencia, la Junta fija un turno adicional." }] },
+    { operation: "renumber", language: "es", transcribedBy: "typed", map },
+  ];
+  await writeJson(record, draft);
+  await approve(library, record);
+
+  const build = await buildLibrary(library);
+
+  assert.equal(report(build)?.problem, undefined);
+  assert.deepEqual(report(build)?.amendments?.problems, []);
+  assert.equal(identityAt(build, "7.13"), "riego 7.13 from ley-8-2026");
+  assert.deepEqual(riego(build)?.ruleGroups.find((g) => g.address.number === "7")?.members.slice(-2), ["7.12", "7.13"]);
 });
