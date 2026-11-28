@@ -66,6 +66,11 @@ export interface SearchAnswer {
  * capital letters are ignored, and so is how much space there is between
  * words; nothing else is. Front matter and compiler's notes are not searched,
  * since they are not the text of any provision.
+ *
+ * The words are looked for in each whole paragraph, so where sentences are
+ * cut never decides whether words are found: "Ley Núm. 235" is found even if
+ * a sentence were wrongly cut after "Núm.". The sentence is cut out only to
+ * show the words in.
  */
 export function searchWords(library: Library, typed: string): SearchAnswer {
   const words = typed.trim().replace(/\s+/g, " ");
@@ -75,9 +80,10 @@ export function searchWords(library: Library, typed: string): SearchAnswer {
   const hits: Hit[] = [];
   for (const body of library.bodiesOfLaw) {
     for (const numbered of inTextOrder(body)) {
-      for (const sentence of [numbered.title, ...numbered.text.map((p) => p.words)].flatMap(sentencesOf)) {
-        const matches = placesIn(sentence, wanted);
-        if (matches.length > 0) hits.push({ body, numbered, sentence, matches });
+      for (const paragraph of [numbered.title, ...numbered.text.map((p) => p.words)]) {
+        for (const excerpt of excerptsOf(paragraph, placesIn(paragraph, wanted))) {
+          hits.push({ body, numbered, ...excerpt });
+        }
       }
     }
   }
@@ -94,15 +100,52 @@ function inTextOrder(body: BuiltBodyOfLaw): NumberedText[] {
 }
 
 /**
- * A paragraph cut after each full stop, question mark or exclamation mark,
- * perhaps followed by a closing quote or bracket. A semicolon or colon does
- * not end a sentence, so a list of incisos joined by them stays whole.
+ * The sentences of a paragraph that hold the given places, each with the
+ * places in it. A place that runs over the end of a sentence takes in the
+ * next one too, so the words found are always shown whole.
  */
-function sentencesOf(paragraph: string): string[] {
-  return paragraph
-    .trim()
-    .split(/(?<=[.?!][”"’)\]]*)\s+/u)
-    .filter((sentence) => sentence !== "");
+function excerptsOf(paragraph: string, places: Span[]): { sentence: string; matches: Span[] }[] {
+  const sentences = sentenceSpansOf(paragraph);
+  const excerpts: { span: Span; matches: Span[] }[] = [];
+  for (const place of places) {
+    const first = sentences.find((s) => place.start < s.end) ?? place;
+    const last = sentences.find((s) => place.end <= s.end) ?? place;
+    const previous = excerpts.at(-1);
+    if (previous && first.start < previous.span.end) {
+      previous.span.end = Math.max(previous.span.end, last.end);
+      previous.matches.push(place);
+    } else {
+      excerpts.push({ span: { start: first.start, end: last.end }, matches: [place] });
+    }
+  }
+  return excerpts.map(({ span, matches }) => ({
+    sentence: paragraph.slice(span.start, span.end),
+    matches: matches.map((m) => ({ start: m.start - span.start, end: m.end - span.start })),
+  }));
+}
+
+/**
+ * Where each sentence of a paragraph lies. A sentence ends at a full stop,
+ * question mark or exclamation mark, perhaps followed by a closing quote or
+ * bracket, when the next word begins with a capital letter or an opening
+ * mark. A semicolon or colon does not end one, so a list of incisos joined by
+ * them stays whole; nor does the period of a citation such as "Núm. 235",
+ * "Art. 45" or "L.P.R.A. sec. 2208", since a number or a small letter follows
+ * it, or the word before it has periods inside.
+ */
+function sentenceSpansOf(paragraph: string): Span[] {
+  const spans: Span[] = [];
+  let start = paragraph.length - paragraph.trimStart().length;
+  for (const end of paragraph.matchAll(/[.?!][”"’)\]]*(?=\s+(\S))/gu)) {
+    const after = end.index + end[0].length;
+    const next = end[1] ?? "";
+    const wordBefore = /\S*$/u.exec(paragraph.slice(start, end.index))?.[0] ?? "";
+    if (!/^[\p{Lu}“"‘(¿¡]/u.test(next) || wordBefore.includes(".")) continue;
+    spans.push({ start, end: after });
+    start = paragraph.indexOf(next, after);
+  }
+  spans.push({ start, end: paragraph.trimEnd().length });
+  return spans;
 }
 
 /** Where the folded words appear in a sentence, starting at the start of a word. */

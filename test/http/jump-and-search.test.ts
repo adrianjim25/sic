@@ -6,6 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { searchResults, visibleText } from "./search-results.ts";
 import { startTool } from "./tool.ts";
 
 const tool = await startTool(await copyOfFixture());
@@ -145,35 +146,3 @@ test("the Reader page loads its small script for the keyboard from the tool itse
   // The page's own rules allow only scripts from the tool, never one written into the page.
   assert.equal(script.headers.get("content-security-policy"), "default-src 'self'");
 });
-
-interface Result {
-  link: string;
-  heading: string;
-  /** The sentence as the lawyer sees it, with each marked match in brackets. */
-  sentence: string;
-}
-
-/** Each search result on a page, read as the lawyer would see it. */
-function searchResults(page: string): Result[] {
-  return [...page.matchAll(/<li class="result">([\s\S]*?)<\/li>/g)].map(([, inner]) => {
-    const link = /<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/.exec(inner);
-    const sentence = /<p class="sentence">([\s\S]*?)<\/p>/.exec(inner)?.[1] ?? "";
-    return {
-      link: link?.[1] ?? "",
-      heading: visibleText(link?.[2] ?? ""),
-      sentence: visibleText(sentence.replace(/<mark>/g, "[").replace(/<\/mark>/g, "]")),
-    };
-  });
-}
-
-function visibleText(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-}

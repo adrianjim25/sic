@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { searchResults } from "./search-results.ts";
 import { startTool } from "./tool.ts";
 
 const REPOSITORY = fileURLToPath(new URL("../../", import.meta.url));
@@ -109,5 +110,34 @@ test("searching \"apelacion\" finds \"apelación\", whatever the case", async ()
     const marked = [...page.matchAll(/<mark>([^<]*)<\/mark>/g)].map(([, words]) => words);
     assert.ok(marked.includes("apelación"), `searching ${q} marks "apelación"`);
     assert.ok(marked.every((words) => /^apelaci[oó]n$/i.test(words)), `searching ${q} marks only the word: ${marked.join(", ")}`);
+  }
+});
+
+test("a search for a citation with periods in it finds it, and shows its whole sentence", async () => {
+  const search = async (q: string) =>
+    searchResults(await (await fetch(new URL(`/search?q=${encodeURIComponent(q)}`, tool.url))).text());
+
+  // Regla 44.2, third sentence: the law's number follows "Núm.".
+  const fondo =
+    "Las cantidades recaudadas por sanciones económicas impuestas a las partes o a sus abogados o abogadas ingresarán en el Fondo Especial de la Rama Judicial creado mediante la Ley Núm. 235 de 12 de agosto de 1998, según enmendada, para ser utilizados de la forma y para los fines allí expuestos.";
+  assert.deepEqual(
+    (await search("ley num. 235")).filter((r) => r.link === "/#rpc-44.2"),
+    [{ link: "/#rpc-44.2", heading: "Regla 44.2 Costas y sanciones interlocutorias", sentence: fondo.replace("Ley Núm. 235", "[Ley Núm. 235]") }],
+  );
+  assert.deepEqual(
+    (await search("Fondo Especial")).filter((r) => r.link === "/#rpc-44.2").map((r) => r.sentence),
+    [fondo.replace("Fondo Especial", "[Fondo Especial]")],
+  );
+
+  // Regla 55.4(b) is one sentence, ending with a cite to the L.P.R.A.
+  const inciso =
+    "(b) Al Ministerio Fiscal, en todo caso en que, a los fines de lograr su posterior inscripción en el Registro de la Propiedad, se solicite la convalidación de las sentencias a las cuales se refiere el Art. 45 de la Ley Hipotecaria y del Registro de la Propiedad, 30 L.P.R.A. sec. 2208.";
+  for (const [q, printed] of [
+    ["Art. 45", "Art. 45"],
+    ["30 L.P.R.A. sec. 2208", "30 L.P.R.A. sec. 2208"],
+    ["lprA", undefined],
+  ] as const) {
+    const sentences = (await search(q)).filter((r) => r.link === "/#rpc-55.4").map((r) => r.sentence);
+    assert.deepEqual(sentences, printed === undefined ? [] : [inciso.replace(printed, `[${printed}]`)], `searching ${q}`);
   }
 });
