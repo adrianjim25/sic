@@ -492,17 +492,31 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
   const layout = layoutOf(definition);
   const tolerance = layout?.indentTolerance ?? 0;
   // The incisos open at this point, outermost first.
-  const open: { sequence: IncisoSequence; position: number; label: string; indent: number }[] = [];
+  const open: { sequence: IncisoSequence; position: number; label: string; indent: number; closed: boolean }[] = [];
+
+  const read = entry.paragraphs
+    .filter(({ lines }) => lines.length > 0)
+    .map(({ indent, lines }) => {
+      const words = joinLines(lines);
+      return { indent, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined };
+    });
+  // Whether a label after paragraph `index` is the next in this inciso's sequence.
+  const goesOn = (index: number, inciso: (typeof open)[number]) =>
+    read.slice(index + 1).some(({ label }) => label?.positions.get(inciso.sequence) === inciso.position + 1);
 
   const paragraphs: Paragraph[] = [];
-  for (const { indent, lines } of entry.paragraphs) {
-    if (lines.length === 0) continue;
-    const words = joinLines(lines);
-    const label = definition.incisos ? labelOf(definition.incisos, words) : undefined;
+  for (const [index, { indent, words, label }] of read.entries()) {
 
     // How far the original indents the paragraph, in steps beyond a paragraph's first line.
     const depth = layout ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep)) : 0;
     if (!label) {
+      // A paragraph without a label, printed no deeper than an inciso, closes
+      // it when its sequence does not go on: nothing after the paragraph sits
+      // inside it. While the sequence goes on, the paragraph belongs to the
+      // inciso, as "Además, la demanda deberá incluir…" belongs to 58.3(c).
+      if (layout) {
+        for (const inciso of open) if (inciso.indent >= indent - tolerance && !goesOn(index, inciso)) inciso.closed = true;
+      }
       paragraphs.push({ depth, words });
       continue;
     }
@@ -523,9 +537,12 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
     let level = follows(true);
     const starts = [...label.positions].find(([, position]) => position === 1)?.[0];
     if (level === -1 && starts !== undefined) {
-      // A new sequence sits inside the innermost open inciso whose label is indented less.
-      if (layout) while (open.length > 0 && (open.at(-1)?.indent ?? 0) >= indent - tolerance) open.pop();
-      open.push({ sequence: starts, position: 0, label: "", indent });
+      // A new sequence sits inside the innermost open inciso whose label is
+      // indented less, and that no paragraph without a label has closed.
+      if (layout) {
+        while (open.length > 0 && ((open.at(-1)?.indent ?? 0) >= indent - tolerance || open.at(-1)?.closed)) open.pop();
+      }
+      open.push({ sequence: starts, position: 0, label: "", indent, closed: false });
       level = open.length - 1;
     }
     if (level === -1) {
@@ -537,7 +554,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
     }
     open.length = level + 1;
     const position = label.positions.get(open[level].sequence) ?? 0;
-    open[level] = { ...open[level], position, label: label.text, indent };
+    open[level] = { ...open[level], position, label: label.text, indent, closed: false };
     paragraphs.push({ inciso: open.map((o) => o.label).join(""), depth, words });
   }
   return paragraphs;

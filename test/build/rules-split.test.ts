@@ -78,6 +78,19 @@ test("\"(i)\" is read as a letter or a roman numeral by its place in the sequenc
   );
 });
 
+test("a paragraph without a label, printed no deeper than the inciso before it, closes that inciso", () => {
+  // In 49.2, after (a) to (f), the paragraph "Las disposiciones de esta regla
+  // no aplicarán…" is printed at the incisos' own indent. The list (1) to (3)
+  // after it names powers of the court under the whole rule, not under (f).
+  // (In 58.3 a paragraph like it stays within (c), because (d) follows: the
+  // "(i)" test above checks that.)
+  const text = provision("49.2").text;
+  const after = text.findIndex((p) => p.words.startsWith("Las disposiciones de esta regla no aplicarán"));
+  assert.equal(text[after - 1].inciso, "(f)");
+  assert.equal(text[after].inciso, undefined);
+  assert.deepEqual(text.slice(after + 1, after + 4).map((p) => p.inciso), ["(1)", "(2)", "(3)"]);
+});
+
 test("Regla 47 has no incisos", () => {
   const rule = provision("47");
   assert.equal(rule.title, "Reconsideración");
