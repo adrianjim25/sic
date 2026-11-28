@@ -20,6 +20,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isCalendarDate } from "./calendar.ts";
+import { baseTextAddresses, checkHistory } from "./history.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
@@ -161,42 +162,37 @@ export function checkBaseTextNamed(register: RegisterContents, language: Languag
 }
 
 /**
- * Whether the provisions found in the base text are the register's identity
- * history, and every provision a law touches is in it. A difference no law
- * explains fails the body of law (issue #1, "Addresses and provision identity").
+ * Whether the provisions found in a base text are the register's identity
+ * history, read through the laws the register enters as included in that
+ * language's base text, and the history itself can be followed (history.ts).
+ * A difference no law explains fails the body of law (issue #1, "Addresses
+ * and provision identity"). Returns each found address's identity, in the
+ * order found, or what is wrong.
  */
-export function checkAgainstIdentities(register: Pick<RegisterContents, "laws" | "identities">, found: string[]): string | undefined {
-  const history = new Set(register.identities);
+export function readThroughHistory(
+  register: Pick<RegisterContents, "bodyOfLaw" | "laws" | "identities">,
+  language: Language,
+  found: string[],
+  source: string,
+): { kind: "read"; identities: string[] } | { kind: "problem"; problem: string } {
+  const problem = checkHistory(register);
+  if (problem !== undefined) return { kind: "problem", problem };
+  const expected = baseTextAddresses(register, language);
+  if (typeof expected === "string") return { kind: "problem", problem: expected };
   const foundSet = new Set(found);
-  const notInHistory = found.filter((i) => !history.has(i));
-  const notFound = register.identities.filter((i) => !foundSet.has(i));
+  // A provision the history does not expect is named by the identity it would take as a new provision of this base text.
+  const notInHistory = found.filter((address) => !expected.has(address)).map((address) => `${address} from ${source}`);
+  const notFound = [...expected].filter(([address]) => !foundSet.has(address)).map(([, identity]) => identity);
   if (notInHistory.length > 0 || notFound.length > 0) {
     const parts = [];
     if (notInHistory.length > 0) parts.push(`found but not in the history: ${notInHistory.join(", ")}`);
     if (notFound.length > 0) parts.push(`in the history but not found: ${notFound.join(", ")}`);
-    return `The provisions found in the base text differ from the identity history in the amendment register, and no law in the register explains it (${parts.join("; ")}).`;
+    return {
+      kind: "problem",
+      problem: `The provisions found in the base text differ from the identity history in the amendment register, and no law in the register explains it (${parts.join("; ")}).`,
+    };
   }
-  const added = new Set<string>();
-  for (const law of register.laws) {
-    for (const touch of law.touches) {
-      // The address shown to the lawyer must be the identity's own: until a
-      // renumbering is approved (issue #15), a provision's address is the
-      // number it entered with, perhaps with an inciso. Otherwise the lawyer
-      // could read one provision and sign another.
-      const entered = touch.identity.replace(/ from \S+$/, "");
-      if (touch.addressAtTheTime !== entered && !touch.addressAtTheTime.startsWith(`${entered}(`)) {
-        return `${law.law} names ${touch.identity} as ${touch.addressAtTheTime}, which is not that provision's address.`;
-      }
-      if (touch.operation === "add") {
-        if (history.has(touch.identity) || added.has(touch.identity)) return `${law.law} adds ${touch.identity}, which is already a provision identity.`;
-        if (!history.has(touch.after) && !added.has(touch.after)) return `${law.law} names ${touch.after}, which is not in the identity history.`;
-        added.add(touch.identity);
-      } else if (!history.has(touch.identity) && !added.has(touch.identity)) {
-        return `${law.law} names ${touch.identity}, which is not in the identity history.`;
-      }
-    }
-  }
-  return undefined;
+  return { kind: "read", identities: found.map((address) => expected.get(address) ?? `${address} from ${source}`) };
 }
 
 /** What is on disk before signing: the laws, and what an earlier signing left, read only as far as the lawyer is shown it. */

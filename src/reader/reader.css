@@ -207,6 +207,7 @@ details.official-page .page-problem {
    that lead nowhere in the Library are marked, never linked. */
 a.xref { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 a.xref.inciso-not-found { text-decoration-style: wavy; }
+a.xref.left-behind { text-decoration-style: double; text-decoration-color: var(--attention); }
 span.xref { border-bottom: 1px dotted var(--muted); }
 span.xref.missing { border-bottom-style: dashed; border-bottom-color: #b5482f; }
 span.xref.outside { color: var(--muted); }
@@ -336,6 +337,15 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
   font-weight: 600;
 }
 .provision p.superseded, .peek p.superseded, .result p.superseded {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--attention);
+  background: var(--paper);
+  font-size: 0.9rem;
+}
+/* A renumbered provision's former number, a reference a renumbering left behind, and the notice a link opens with (issue #15). */
+.provision p.renumbered, .rule-group p.renumbered { margin: 0.25rem 0; color: var(--muted); font-size: 0.9rem; }
+.provision p.left-behind, .rule-group p.left-behind, main > p.opened-notice {
   margin: 0.5rem 0;
   padding: 0.5rem 0.75rem;
   border-left: 3px solid var(--attention);

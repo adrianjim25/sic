@@ -36,8 +36,10 @@ import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
 import type { AppliedOperation } from "../library/amendments.ts";
 import type { RegisterContents } from "../library/register.ts";
-import { addedNotApprovedOf, referredToByOf, registersOf, wholeOf, type RegisterLine, type Referring } from "../library/served.ts";
-import type { LaterLaw, StatusMark, TextStatus } from "../library/status.ts";
+import { addedNotApprovedOf, openedBy, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
+import type { Renumbering } from "../library/history.ts";
+import { renumberingsInEffect } from "../library/history.ts";
+import type { StatusMark, TextStatus } from "../library/status.ts";
 import {
   describeBill,
   describeLaterLaw,
@@ -123,6 +125,37 @@ function structureAnchorOf(body: BuiltBodyOfLaw, unit: StructureUnit): string {
 /** Where a provision's or rule group's card sits on the Reader page: "rpc-52.2". */
 export function anchorOf(address: Address): string {
   return `${address.bodyOfLaw}-${address.number}`;
+}
+
+/**
+ * The notice at the top of the Reader when a link or a jump opened it
+ * (ADR 0003): a link made before a renumbering, or a number that belonged to
+ * another provision before one. It is made from the Library alone; the
+ * link's words are used only to look up what it names. Empty when there is
+ * nothing to say.
+ */
+export function renderOpenedNotice(build: LibraryBuild, link: ProvisionLink): string {
+  const opened = openedBy(build, link);
+  if (!opened) return "";
+  const name = (body: BuiltBodyOfLaw, numbered: NumberedText) =>
+    `<a href="#${escapeHtml(idOf(numbered.address))}">${escapeHtml(body.provisionWord)} ${escapeHtml(numbered.address.number)}</a>`;
+  if ("renumbered" in opened) {
+    const [first] = opened.renumbered;
+    if (!first) return "";
+    const laws = opened.renumbered.map((r) => `${escapeHtml(r.law)} renumbered it as ${escapeHtml(r.to)}`).join("; ");
+    return `<p class="opened-notice">The link you opened names this provision as ${escapeHtml(first.from)}. ${laws}, so it is ${name(opened.held.body, opened.held.numbered)} today.</p>`;
+  }
+  if (opened.formerHolders.length === 0) return "";
+  const today = opened.held ? `${escapeHtml(opened.address)} is ${name(opened.held.body, opened.held.numbered)} today.` : `No provision has the address ${escapeHtml(opened.address)} today.`;
+  const before = opened.formerHolders.map(
+    ({ renumbering, held }) => ` Before ${escapeHtml(renumbering.law)} renumbered it, the number belonged to another provision, which is ${name(held.body, held.numbered)} today.`,
+  );
+  return `<p class="opened-notice">${today}${before.join("")}</p>`;
+}
+
+/** The Reader's page with a notice at the top of its content. */
+export function withNotice(page: string, notice: string): string {
+  return notice === "" ? page : page.replace("<main>\n", () => `<main>\n${notice}\n`);
 }
 
 /** The answer to a typed jump that does not land on one card: nothing has that number, or more than one body of law has it. */
@@ -262,6 +295,9 @@ function renderBodyOfLaw(
     ]),
   );
 
+  // The renumberings in the served text: in its base text, or approved and applied.
+  const renumberings = renumberingsInEffect(register, body.baseText.language, applied);
+
   // A structure heading is shown where a provision's place differs from the one before.
   let previous: StructureUnit[] = [];
   for (const provision of body.provisions) {
@@ -270,8 +306,9 @@ function renderBodyOfLaw(
     }
     previous = provision.structure;
     const group = groupStartingAt.get(provision.address.number);
-    if (group) parts.push(renderRuleGroup(body, group, links));
-    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied), links, hasPages));
+    if (group) parts.push(renderRuleGroup(body, group, links, renumberings.filter((r) => r.identity === formatIdentity(group.identity)), register));
+    const moved = renumberings.filter((r) => r.identity === formatIdentity(provision.identity));
+    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied), links, hasPages, moved, register));
     // An added provision follows the one the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {
@@ -297,11 +334,13 @@ function renderAside(className: string, paragraphs: string[], label?: string): s
 }
 
 /** A rule group's heading, what refers to it, and its own words. Its card, listing its members, comes with issue #19. */
-function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links): string {
+function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, moved: Renumbering[], register: RegisterContents): string {
   const text = group.text.length > 0 ? `\n<div class="text">\n${renderParagraphs(group, links)}\n</div>` : "";
+  const renumbered = moved.length > 0 ? `\n${renderRenumbered(body, moved, register)}` : "";
+  const flags = links.renderLeftBehind(group);
   return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
-${renderHeading(body, group)}
-${links.renderReferredToBy(group)}${text}
+${renderHeading(body, group)}${renumbered}
+${links.renderReferredToBy(group)}${flags === "" ? "" : `\n${flags}`}${text}
 </div>`;
 }
 
@@ -368,8 +407,32 @@ function renderLawLink(law: string, link: string): string {
   return `<a class="law" href="${escapeHtml(link)}" rel="noreferrer">${escapeHtml(law)}</a>`;
 }
 
-function renderCard(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus, links: Links, hasPages: boolean): string {
+/** The line under a renumbered provision's heading for each law that renumbered it: "Formerly <word> 57.5: Ley 132-2025 renumbered it as <word> 57.6." */
+function renderRenumbered(body: BuiltBodyOfLaw, moved: Renumbering[], register: RegisterContents): string {
+  return moved
+    .map((r) => {
+      const link = register.laws[r.lawIndex]?.link ?? "";
+      return `<p class="renumbered">Formerly ${escapeHtml(body.provisionWord)} ${escapeHtml(numberIn(body, r.from))}: ${renderLawLink(r.law, link)} renumbered it as ${escapeHtml(body.provisionWord)} ${escapeHtml(numberIn(body, r.to))}.</p>`;
+    })
+    .join("\n");
+}
+
+/** The number in an address of this body of law: "3" in "riego 3". */
+function numberIn(body: BuiltBodyOfLaw, address: string): string {
+  return address.startsWith(`${body.shortName} `) ? address.slice(body.shortName.length + 1) : address;
+}
+
+function renderCard(
+  body: BuiltBodyOfLaw,
+  provision: Provision,
+  status: TextStatus,
+  links: Links,
+  hasPages: boolean,
+  moved: Renumbering[],
+  register: RegisterContents,
+): string {
   const paragraphs = renderParagraphs(provision, links);
+  const renumbered = moved.length > 0 ? `${renderRenumbered(body, moved, register)}\n` : "";
   return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
 <header class="card-head">
 ${renderHeading(body, provision)}
@@ -379,13 +442,14 @@ ${renderStatus(status, formatAddress(provision.address))}
 <button type="button" class="copy-text" title="Copy the words, with the address and the text status">Copy text</button>
 </div>
 </header>
-<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
+${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 ${links.renderReferredToBy(provision)}
 ${links.noticeOf(provision)}
+${links.renderLeftBehind(provision)}
 <div class="text">
 ${paragraphs}
 </div>
-${hasPages ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
+${hasPages && provision.pages.length > 0 ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
 </article>`;
 }
 
@@ -460,7 +524,9 @@ function renderStatus(status: TextStatus, address: string): string {
           ["Law's PDF on SUTRA", renderLawLink(`${handApplied.law} (PDF)`, handApplied.pdf)],
           text("Transcription", handApplied.transcribedBy),
           text("Approved against the scan on", handApplied.approvedOn),
-          text("Replaces the words of", `${source.compilation}, ${formatPages(source.pages)}`),
+          handApplied.operation === "add"
+            ? text("Added by", `${handApplied.law}; the ${source.compilation} does not hold it`)
+            : text("Replaces the words of", `${source.compilation}, ${formatPages(source.pages)}`),
         ];
   const rows: [string, string][] = [
     ...sourceRows,
@@ -544,6 +610,40 @@ ${items.join("\n")}
     return out + escapeHtml(paragraph.words.slice(at));
   }
 
+  /**
+   * The renumbering flag for each reference in a provision's words that a
+   * renumbering left behind: the words, the law, and both candidate
+   * provisions, each a link. It stands above the words, so the words copied
+   * from the card stay the provision's own.
+   */
+  renderLeftBehind(numbered: NumberedText): string {
+    const flags: string[] = [];
+    for (const reference of numbered.crossReferences) {
+      if (reference.kind !== "refers") continue;
+      const seen = new Set<string>();
+      for (const target of reference.targets) {
+        for (const left of target.leftBehind ?? []) {
+          const today = wholeOf(target.address);
+          const key = `${left.law} ${formatAddress(today)}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const holder = this.numbered.get(formatAddress(today));
+          const former = this.numbered.get(formatAddress(left.formerly));
+          const nowHeld = holder ? `It may name ${this.linkToCard(holder.body, today)}, which holds the number today, or ` : "No provision holds the number today; it may name ";
+          const before = `${former ? this.linkToCard(former.body, left.formerly) : escapeHtml(formatAddress(left.formerly))}, which held it before`;
+          flags.push(
+            `<p class="left-behind">Renumbering flag: “${escapeHtml(reference.words)}” was written before ${escapeHtml(left.law)} renumbered the provisions. ${nowHeld}${before}.</p>`,
+          );
+        }
+      }
+    }
+    return flags.join("\n");
+  }
+
+  private linkToCard(body: BuiltBodyOfLaw, address: Address): string {
+    return `<a href="#${escapeHtml(idOf(wholeOf(address)))}">${escapeHtml(this.nameOf(body, wholeOf(address)))}</a>`;
+  }
+
   /** Every popover a peek opens: each one holds the target's heading and words, and a link to its card. */
   renderPeeks(): string {
     const peeks = [...this.peeked].map((key) => {
@@ -608,10 +708,13 @@ ${renderParagraphs(numbered)}
       return `<span class="xref missing" title="${escapeHtml(`No provision has the address ${missing}.`)}">${escapeHtml(words)}</span>`;
     }
     const flags = held.flatMap((t) => (t.status === "inciso not found" ? [`${formatAddress(t.address)} has no inciso ${t.inciso}.`] : []));
-    const className = flags.length > 0 ? "xref inciso-not-found" : "xref";
-    const title = flags.length > 0 ? flags.join(" ") : formatAddress(first.address);
-    const link = `<a class="${className}" href="#${escapeHtml(idOf(first.address))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
-    const named = [...new Map(held.map((t) => [formatAddress(wholeOf(t.address)), wholeOf(t.address)])).values()];
+    const left = targets.flatMap((t) => t.leftBehind ?? []);
+    const renumbered = left.map((l) => `${l.law} renumbered the provisions after these words were written; the provision that held the number is ${formatAddress(l.formerly)} today.`);
+    const classes = ["xref", ...(flags.length > 0 ? ["inciso-not-found"] : []), ...(left.length > 0 ? ["left-behind"] : [])];
+    const title = flags.length + renumbered.length > 0 ? [...flags, ...renumbered].join(" ") : formatAddress(first.address);
+    const link = `<a class="${classes.join(" ")}" href="#${escapeHtml(idOf(first.address))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
+    // Both candidates can be peeked at: the provision that holds the number today, and the one that held it.
+    const named = [...new Map([...held.map((t) => wholeOf(t.address)), ...left.map((l) => wholeOf(l.formerly))].map((a) => [formatAddress(a), a])).values()];
     const peeks = named.map((address) => {
       const key = formatAddress(address);
       const found = this.numbered.get(key);

@@ -72,7 +72,7 @@ export function textStatusOf(
       if (touch.operation === "add" || touch.identity !== identity) return [];
       const state = law.includedInBaseText[language]
         ? "in the base text"
-        : touch.operation === "replace" && appliedHere.some((a) => a.law === law.law)
+        : appliedHere.some((a) => a.law === law.law && a.operation === touch.operation)
           ? "applied"
           : "not approved";
       return [{ law: law.law, link: law.link, touch, state }];
@@ -89,7 +89,7 @@ export function textStatusOf(
     },
     amendmentsCheckedThrough: watch?.amendmentsCheckedThrough,
     // The build applies each provision's operations in the register's order, so the last one applied gave it its words.
-    handApplied: appliedHere.at(-1),
+    handApplied: appliedHere.filter((a) => a.operation !== "renumber").at(-1),
     register: { number: register.number, signedOn: register.signedOn },
     laterLaws,
     pendingBills: watch?.flags.get(identity) ?? [],
@@ -121,6 +121,10 @@ export function supersededBy(law: LaterLaw): string {
 
 /** A later law as one sentence of the text status, without its link. */
 export function describeLaterLaw(law: LaterLaw): string {
+  if (law.touch.operation === "renumber" && law.state !== "not approved") {
+    const moved = `renumbered it from ${law.touch.addressAtTheTime} as ${law.touch.becomes}`;
+    return law.state === "applied" ? `${moved}; the renumbering is applied.` : `${moved}; the base text includes it.`;
+  }
   if (law.state === "in the base text") return "the base text includes it.";
   if (law.state === "applied") return "applied by hand.";
   return law.touch.operation === "renumber"
@@ -170,13 +174,17 @@ export function describeStatus(status: TextStatus): string {
         ]
       : [
           `Text status: hand-applied wording of ${handApplied.law} (${handApplied.pdf}), ${describeTranscription(handApplied)} on ${handApplied.approvedOn}.`,
-          `It replaces the words of the ${source.compilation} (${formatPages(source.pages)}).`,
+          handApplied.operation === "add"
+            ? `${handApplied.law} added this provision; the ${source.compilation} does not hold it.`
+            : `It replaces the words of the ${source.compilation} (${formatPages(source.pages)}).`,
         ]),
     amendmentsCheckedThrough === undefined ? "No check for amendments is recorded." : `Amendments checked through ${amendmentsCheckedThrough}.`,
     ...(status.laterLaws.length === 0
       ? [`No law in amendment register no. ${status.register.number} (signed on ${status.register.signedOn}) touches it.`]
       : status.laterLaws.map((law) =>
-          law.state === "in the base text"
+          law.touch.operation === "renumber" && law.state !== "not approved"
+            ? `${law.law} renumbered it from ${law.touch.addressAtTheTime} as ${law.touch.becomes}.`
+            : law.state === "in the base text"
             ? `${law.law} amended it; the base text includes it.`
             : law.state === "applied"
               ? `${law.law} amended it; its wording is applied by hand.`

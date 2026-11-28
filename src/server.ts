@@ -11,8 +11,8 @@ import { findByNumber, searchWords } from "./library/query.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import type { Watch } from "./library/watch.ts";
-import { registersOf } from "./library/served.ts";
-import { anchorOf, supersededNoticesOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
+import { heldAt, heldWithIdentity, openedBy, registersOf, type ProvisionLink } from "./library/served.ts";
+import { anchorOf, renderJumpAnswer, renderOpenedNotice, renderReaderPage, renderSearchAnswer, supersededNoticesOf, withNotice } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
@@ -65,7 +65,9 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
     } else if (path === "/search") {
       send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? ""), registers, notices));
     } else if (path === "/") {
-      send(response, 200, "text/html; charset=utf-8", page);
+      // A link or jump that opened the Reader may come with a notice of a renumbering (ADR 0003).
+      const notice = target.search === "" ? "" : renderOpenedNotice(build, linkOf(target.searchParams));
+      send(response, 200, "text/html; charset=utf-8", withNotice(page, notice));
     } else if (path === "/reader.css") {
       send(response, 200, "text/css; charset=utf-8", stylesheet);
     } else if (path === "/reader.js") {
@@ -105,7 +107,7 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
   const jump = (response: ServerResponse, typed: string) => {
     const found = findByNumber(build.library, typed);
     if (found.length === 1) {
-      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(found[0].numbered.address))}` }).end();
+      response.writeHead(303, { location: openingAt(build, { address: formatAddress(found[0].numbered.address) }, found[0].numbered.address) }).end();
     } else {
       send(response, found.length === 0 ? 404 : 200, "text/html; charset=utf-8", renderJumpAnswer(typed, found, registers));
     }
@@ -134,28 +136,48 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
 /**
  * Opens the provision a link names: the Reader's page, at its card. A link
  * made by the tool names the identity, which a renumbering never changes, so
- * it still opens the same provision. The notice that its number changed comes
- * with renumbering (issue #15).
+ * it still opens the same provision, with a notice of its former number. A
+ * link that gives only an address opens today's provision with it, and says
+ * so when the number once belonged to another provision (ADR 0003).
  */
 function openProvision(build: LibraryBuild, query: URLSearchParams, response: ServerResponse) {
-  const identity = query.get("identity") || undefined;
-  const address = query.get("address") || undefined;
-  if (identity === undefined && address === undefined) {
+  const link = linkOf(query);
+  if (link.identity === undefined && link.address === undefined) {
     send(response, 400, "text/plain; charset=utf-8", "A link to a provision must name its identity or its address.\n");
     return;
   }
-  const provisions = build.library.bodiesOfLaw.flatMap((body) => body.provisions);
-  // A link that gives only an address opens today's provision with it (ADR 0003).
-  const provision =
-    identity !== undefined
-      ? provisions.find((p) => formatIdentity(p.identity) === identity)
-      : provisions.find((p) => formatAddress(p.address) === address);
-  if (!provision) {
-    const named = identity !== undefined ? `the identity ${identity}` : `the address ${address}`;
+  const held = link.identity !== undefined ? heldWithIdentity(build, link.identity) : link.address !== undefined ? heldAt(build, link.address) : undefined;
+  // A number no provision holds today, which one held before a renumbering, opens that one, with the notice.
+  const opened = held ?? (link.identity === undefined ? openedFormerHolder(build, link.address) : undefined);
+  if (!opened) {
+    const named = link.identity !== undefined ? `the identity ${link.identity}` : `the address ${link.address}`;
     send(response, 404, "text/plain; charset=utf-8", `No provision with ${named} is in the Library.\n`);
     return;
   }
-  response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(provision.address))}`, "cache-control": "no-store" }).end();
+  response.writeHead(303, { location: openingAt(build, link, opened.numbered.address), "cache-control": "no-store" }).end();
+}
+
+/** The provision that held a number no provision holds today, if a renumbering moved one off it. */
+function openedFormerHolder(build: LibraryBuild, address: string | undefined) {
+  const opened = openedBy(build, { address });
+  return opened && "formerHolders" in opened ? opened.formerHolders[0]?.held : undefined;
+}
+
+/** Where a link or jump lands: the card, and the link itself when the Reader has a notice to show for it. */
+function openingAt(build: LibraryBuild, link: ProvisionLink, address: { bodyOfLaw: string; number: string }): string {
+  const anchor = `#${encodeURIComponent(anchorOf(address))}`;
+  if (renderOpenedNotice(build, link) === "") return `/${anchor}`;
+  const query = new URLSearchParams();
+  if (link.identity !== undefined) query.set("identity", link.identity);
+  if (link.address !== undefined) query.set("address", link.address);
+  return `/?${query.toString().replace(/\+/g, "%20")}${anchor}`;
+}
+
+/** What a link names: an identity, an address, or both. */
+function linkOf(query: URLSearchParams): ProvisionLink {
+  const identity = query.get("identity") || undefined;
+  const address = query.get("address") || undefined;
+  return { ...(identity !== undefined ? { identity } : {}), ...(address !== undefined ? { address } : {}) };
 }
 
 // The size a page is rendered at: readable beside a card, under half a second to render.

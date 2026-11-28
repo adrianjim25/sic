@@ -18,7 +18,7 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 import { formatAddress, provisionLink, type Address } from "../library/address.ts";
-import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGroup, StructureUnit } from "../library/build.ts";
+import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGroup, StructureUnit, Target } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
 import { inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
@@ -356,11 +356,13 @@ class Answers {
         const key = formatAddress(target.address);
         if (seen.has(key)) return [];
         seen.add(key);
-        if (target.status === "missing") return [{ namingWords: reference.words, address: key, statement: `No provision has the address ${key} in the Library.` }];
+        if (target.status === "missing") {
+          return [{ namingWords: reference.words, address: key, statement: `No provision has the address ${key} in the Library.`, ...renumberingFlagOf(reference.words, target) }];
+        }
         const held = this.library.at(target.address);
         if (!held) return [];
         const flag = target.status === "inciso not found" ? { statement: `${formatAddress(wholeOf(target.address))} has no inciso ${target.inciso}.` } : {};
-        return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), address: key, ...flag }];
+        return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), address: key, ...flag, ...renumberingFlagOf(reference.words, target) }];
       });
     });
   }
@@ -415,6 +417,23 @@ class Answers {
   private linkTo(numbered: NumberedText): string {
     return `${this.origin}${provisionLink(numbered.identity, numbered.address)}`;
   }
+}
+
+/**
+ * The renumbering flag on a reference a renumbering left behind (issue #15):
+ * the provision that holds the number today and each that held it before.
+ * The agent, like the lawyer, is told both and never which one is meant.
+ */
+function renumberingFlagOf(words: string, target: Target): { renumberingFlag?: { statement: string; candidates: string[] } } {
+  const left = target.leftBehind ?? [];
+  if (left.length === 0) return {};
+  const today = formatAddress(wholeOf(target.address));
+  const statements = left.map((l) => {
+    const holder = target.status === "missing" ? "No provision holds the number today; it may name " : `It may name ${today}, which holds the number today, or `;
+    return `“${words}” was written before ${l.law} renumbered the provisions. ${holder}${formatAddress(l.formerly)}, which held it before.`;
+  });
+  const candidates = [...(target.status === "missing" ? [] : [today]), ...left.map((l) => formatAddress(l.formerly))];
+  return { renumberingFlag: { statement: statements.join(" "), candidates } };
 }
 
 function json(answer: object): CallToolResult {

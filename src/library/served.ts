@@ -6,6 +6,7 @@
 
 import { formatAddress, formatIdentity, type Address } from "./address.ts";
 import type { BuiltBodyOfLaw, LibraryBuild, NumberedText } from "./build.ts";
+import { renumberingsInEffect, type Renumbering } from "./history.ts";
 import { latestLawOf, type RegisterContents } from "./register.ts";
 import { textStatusOf, type TextStatus } from "./status.ts";
 import type { Watch } from "./watch.ts";
@@ -99,10 +100,12 @@ export function isAddedNotApproved(item: NumberedText | AddedNotApproved): item 
 /** Each provision added by a law the base text does not include, by the identity of the provision it follows. */
 export function addedNotApprovedOf(body: BuiltBodyOfLaw, register: RegisterContents): Map<string, AddedNotApproved[]> {
   const addedAfter = new Map<string, AddedNotApproved[]>();
+  // A provision whose addition was approved is held, with its wording.
+  const held = new Set([...body.ruleGroups, ...body.provisions].map((n) => formatIdentity(n.identity)));
   for (const law of register.laws) {
     if (law.includedInBaseText[body.baseText.language]) continue;
     for (const touch of law.touches) {
-      if (touch.operation !== "add") continue;
+      if (touch.operation !== "add" || held.has(touch.identity)) continue;
       const added = { address: touch.addressAtTheTime, identity: touch.identity, after: touch.after, law: law.law, link: law.link };
       addedAfter.set(touch.after, [...(addedAfter.get(touch.after) ?? []), added]);
     }
@@ -132,4 +135,74 @@ export function inTextOrder(body: BuiltBodyOfLaw, register: RegisterContents): (
     follow(formatIdentity(provision.identity));
   }
   return order;
+}
+
+/** A provision or rule group, with its body of law. */
+export interface Held {
+  body: BuiltBodyOfLaw;
+  numbered: NumberedText;
+}
+
+/** Each renumbering in the served text of every body of law: in its base text, or approved and applied. */
+export function servedRenumberingsOf(build: LibraryBuild): { body: BuiltBodyOfLaw; renumbering: Renumbering }[] {
+  return build.library.bodiesOfLaw.flatMap((body) => {
+    const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === body.shortName);
+    if (!report?.register || report.problem !== undefined) return [];
+    return renumberingsInEffect(report.register, body.baseText.language, report.amendments?.applied ?? []).map((renumbering) => ({ body, renumbering }));
+  });
+}
+
+/** The provision or rule group with an identity, in any body of law. */
+export function heldWithIdentity(build: LibraryBuild, identity: string): Held | undefined {
+  for (const body of build.library.bodiesOfLaw) {
+    const numbered = [...body.ruleGroups, ...body.provisions].find((n) => formatIdentity(n.identity) === identity);
+    if (numbered) return { body, numbered };
+  }
+  return undefined;
+}
+
+/** The provision or rule group with an address today, in any body of law. */
+export function heldAt(build: LibraryBuild, address: string): Held | undefined {
+  for (const body of build.library.bodiesOfLaw) {
+    const numbered = [...body.ruleGroups, ...body.provisions].find((n) => formatAddress(n.address) === address);
+    if (numbered) return { body, numbered };
+  }
+  return undefined;
+}
+
+/** What a link to a provision names: the identity and the address at the time for a link the tool made, or an address alone. */
+export interface ProvisionLink {
+  identity?: string;
+  address?: string;
+}
+
+/**
+ * What the Reader says when a link or jump opens a provision (ADR 0003):
+ * - `renumbered`: a link made before a renumbering, which names the
+ *   provision by an address it had then, gives each law that has renumbered
+ *   it since;
+ * - `formerHolders`: a link or jump by number alone gives each provision that
+ *   held the number before a law renumbered it away.
+ * Both are made from the Library alone, never from the link's own words.
+ */
+export function openedBy(
+  build: LibraryBuild,
+  { identity, address }: ProvisionLink,
+): { held: Held; renumbered: Renumbering[] } | { address: string; held: Held | undefined; formerHolders: { renumbering: Renumbering; held: Held }[] } | undefined {
+  const renumberings = servedRenumberingsOf(build).map(({ renumbering }) => renumbering);
+  if (identity !== undefined) {
+    const held = heldWithIdentity(build, identity);
+    if (!held) return undefined;
+    const own = renumberings.filter((r) => r.identity === identity);
+    const since = own.findIndex((r) => r.from === address);
+    return { held, renumbered: since === -1 ? [] : own.slice(since) };
+  }
+  if (address === undefined) return undefined;
+  const held = heldAt(build, address);
+  const formerHolders = renumberings.flatMap((renumbering) => {
+    if (renumbering.from !== address || (held && formatIdentity(held.numbered.identity) === renumbering.identity)) return [];
+    const former = heldWithIdentity(build, renumbering.identity);
+    return former ? [{ renumbering, held: former }] : [];
+  });
+  return { address: held ? formatAddress(held.numbered.address) : address, held, formerHolders };
 }
