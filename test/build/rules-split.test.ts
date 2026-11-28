@@ -206,3 +206,27 @@ function bodyOfLaw(shortName: string): BuiltBodyOfLaw {
   assert.ok(body, `the Library holds ${shortName}`);
   return body;
 }
+
+test("the mechanical check passes on the Rules' PDF, read a second time by poppler in the order its content is drawn", () => {
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "rpc");
+  assert.equal(report?.check?.passed, true);
+  assert.match(report?.check?.on ?? "", /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(report?.check?.reading ?? "", /^poppler pdftotext \d+\.\d+\.\d+, -raw/);
+});
+
+test("the four words the PDF prints with a gap inside are read whole, by the definition's listed fixes", () => {
+  // Read by eye in the PDF, and by poppler's second reading.
+  const words = (number: string) => provision(number).text.map((p) => p.words).join(" ");
+  assert.ok(words("4.6").includes("(10) Término dentro del cual la persona así emplazada"));
+  assert.ok(words("10.6").includes("en los incisos (1) al (6) de la Regla 10.2 que deban"));
+  assert.ok(words("40.2").includes("por el Secretario o la Secretaria del tribunal"));
+  assert.ok(words("45.2").includes("(a) Por el Secretario o la Secretaria. Cuando la reclamación"));
+
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "rpc");
+  assert.deepEqual(report?.spacingFixes, [
+    { page: 21, printed: "(10 ) Término", reads: "(10) Término" },
+    { page: 31, printed: "d e la Regla 10.2", reads: "de la Regla 10.2" },
+    { page: 77, printed: "o l a Secretaria", reads: "o la Secretaria" },
+    { page: 86, printed: "o l a Secretaria", reads: "o la Secretaria" },
+  ]);
+});

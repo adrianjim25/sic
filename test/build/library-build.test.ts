@@ -141,3 +141,55 @@ async function rewrite(library: string, file: string, change: (text: string) => 
   assert.notEqual(after, before, `the test failed to change ${file}`);
   await writeFile(path, after);
 }
+
+test("the build runs the mechanical check on each base text, and the check report records the result, the date and the reading", async () => {
+  const { checkReport } = await buildLibrary(FIXTURE_LIBRARY, { now: new Date(2026, 10, 28, 23, 30) });
+
+  const huertos = checkReport.bodiesOfLaw.find((report) => report.shortName === "huertos");
+  assert.deepEqual(huertos?.check, { passed: true, on: "2026-11-28", reading: "the text file, read a second time" });
+});
+
+test("a failed mechanical check leaves that body of law out of the Library and says why; every other body of law is still built", async () => {
+  // A second body of law, "otro", with the same text and a declared fix that
+  // joins two words. The second reading has them apart, so the check fails.
+  const library = await copyOfFixture();
+  await mkdir(join(library, "bodies", "otro"));
+  await writeFile(join(library, "bodies", "otro", "texto.txt"), await readFile(join(library, "bodies", "huertos", "texto.txt")));
+  const huertos = await readFile(join(library, "bodies", "huertos", "definition.ts"), "utf8");
+  const otro = huertos
+    .replace('shortName: "huertos"', 'shortName: "otro"')
+    .replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Tres miembros", reads: "Tresmiembros" }]');
+  assert.notEqual(otro.replace('shortName: "otro"', ""), huertos.replace('shortName: "huertos"', ""), "the test declared the fix");
+  await writeFile(join(library, "bodies", "otro", "definition.ts"), otro);
+
+  const { library: built, checkReport } = await buildLibrary(library, { now: new Date(2026, 10, 28) });
+
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["huertos"]);
+  const report = checkReport.bodiesOfLaw.find((r) => r.shortName === "otro");
+  assert.equal(report?.check?.passed, false);
+  assert.equal(report?.check?.on, "2026-11-28");
+  assert.match(report?.problem ?? "", /mechanical check failed/);
+  assert.match(report?.problem ?? "", /otro 4-A has "[^"]*Tresmiembros/);
+  assert.match(report?.problem ?? "", /second reading has, at page 1, "[^"]*Tres miembros/);
+});
+
+test("a declared fix that matches no line of its page sets that base text aside, and says which fix", async () => {
+  const library = await copyOfFixture();
+  await rewrite(library, "definition.ts", (definition) =>
+    definition.replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Cuatro miem bros", reads: "Cuatro miembros" }]'),
+  );
+
+  const { library: built, checkReport } = await buildLibrary(library);
+
+  assert.deepEqual(built.bodiesOfLaw, []);
+  assert.match(checkReport.bodiesOfLaw[0].problem ?? "", /"Cuatro miem bros"[^\n]*page 1/);
+});
+
+test("a declared fix may only close gaps, never change a letter", async () => {
+  const library = await copyOfFixture();
+  await rewrite(library, "definition.ts", (definition) =>
+    definition.replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Tres miembros", reads: "Dos miembros" }]'),
+  );
+
+  await assert.rejects(buildLibrary(library), /"Dos miembros" is not "Tres miembros" with gaps closed/);
+});

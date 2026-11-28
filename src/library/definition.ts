@@ -134,4 +134,21 @@ export interface BodyOfLawDefinition {
   compilersNotes: readonly SetAsideRule[];
   /** Lines that are front matter: kept and shown apart, with no address. */
   frontMatter: readonly SetAsideRule[];
+  /**
+   * Places where the base text prints a word with a gap inside it, which the
+   * reading with the layout kept splits into two words. Each is read whole.
+   * The mechanical check's second reading must confirm every fix, or the check
+   * fails; the check report lists them.
+   */
+  spacingFixes: readonly SpacingFix[];
+}
+
+/** One word, or a few, that the base text prints with a gap inside: "o l a Secretaria", read as "o la Secretaria". */
+export interface SpacingFix {
+  /** The page it is on, counted from 1. */
+  page: number;
+  /** The words as the reading with the layout kept has them, within one line. They must appear once on the page. */
+  printed: string;
+  /** The same words with the gaps closed. It may differ from `printed` only by spaces taken out. */
+  reads: string;
 }

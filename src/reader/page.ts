@@ -1,13 +1,29 @@
 // The Reader's page: one continuous page of provision cards, each headed by
 // its number and title. It shows only what the Library holds, and knows
-// nothing about any one body of law.
+// nothing about any one body of law. Each body of law says when its mechanical
+// check ran and that it passed; one left out of the Library says why.
 
 import { formatAddress, formatIdentity } from "../library/address.ts";
-import type { BuiltBodyOfLaw, Library, NumberedText, Paragraph, Provision, RuleGroup, StructureUnit } from "../library/build.ts";
+import type {
+  BaseTextReport,
+  BuiltBodyOfLaw,
+  LibraryBuild,
+  MechanicalCheck,
+  NumberedText,
+  Paragraph,
+  Provision,
+  RuleGroup,
+  StructureUnit,
+} from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 
-export function renderReaderPage(library: Library): string {
-  const bodies = library.bodiesOfLaw.map(renderBodyOfLaw).join("\n");
+export function renderReaderPage({ library, checkReport }: LibraryBuild): string {
+  const bodies = checkReport.bodiesOfLaw
+    .map((report) => {
+      const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
+      return body && report.check?.passed ? renderBodyOfLaw(body, report.check) : renderNotServed(report);
+    })
+    .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
   return `<!doctype html>
 <html lang="es">
@@ -20,16 +36,27 @@ export function renderReaderPage(library: Library): string {
 <body>
 <header class="masthead"><span class="tool">Lex Workbench</span> <span class="place">Reader</span></header>
 <main>
-${library.bodiesOfLaw.length > 0 ? bodies : empty}
+${checkReport.bodiesOfLaw.length > 0 ? bodies : empty}
 </main>
 </body>
 </html>
 `;
 }
 
-function renderBodyOfLaw(body: BuiltBodyOfLaw): string {
+/** A body of law whose base text could not be read, split or checked: its name, and why none of its text is served. */
+function renderNotServed(report: BaseTextReport): string {
+  return `<section class="body-of-law not-served" data-body-of-law="${escapeHtml(report.shortName)}">
+<h1>${escapeHtml(report.title)}</h1>
+<p class="problem">No text of this body of law is served. ${escapeHtml(report.problem ?? "Its base text was not checked.")}</p>
+</section>`;
+}
+
+function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
+  parts.push(
+    `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
+  );
   // Front matter and compiler's notes are shown apart from the provisions and have no address.
   if (body.frontMatter.length > 0) parts.push(renderAside("front-matter", body.frontMatter));
   if (body.compilersNotes.length > 0) parts.push(renderAside("compilers-notes", body.compilersNotes, "Compiler's note"));

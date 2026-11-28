@@ -121,11 +121,18 @@ function formatCheckReport(report: CheckReport): string {
 
 function formatBaseTextReport(report: BaseTextReport): string[] {
   const out = [`## ${report.shortName}: ${report.file}`, ""];
+  if (report.extraction !== undefined) out.push(`Read with: ${report.extraction}`, "");
+  if (report.check !== undefined) {
+    const { passed, on, reading } = report.check;
+    out.push(`Mechanical check: ${passed ? "passed" : "failed"} on ${on}, against ${reading}.`, "");
+  }
   if (report.problem !== undefined) {
     out.push(`**Not built.** No text of ${report.shortName} is in the Library: ${report.problem}`);
-    return out;
+    // A base text that was read and split, then failed the check, keeps the
+    // rest of its report: what the split did is where to look for the cause.
+    if (report.check === undefined) return out;
+    out.push("");
   }
-  out.push(`Read with: ${report.extraction ?? "unknown"}`, "");
 
   if (report.setAside.length === 0) {
     out.push("No declared rule sets lines aside.");
@@ -139,6 +146,14 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
         ({ kind, rule, lines }) =>
           `| ${rule.name} | ${kind} | ${rule.pages ? pageRange(rule.pages.first, rule.pages.last) : "every page"} | ${linesTaken(rule)} | ${lines} |`,
       ),
+    );
+  }
+  if (report.spacingFixes.length > 0) {
+    out.push(
+      "",
+      "Words the base text prints with a gap inside, read whole by the definition's declared fixes. The mechanical check's second reading confirms each:",
+      "",
+      ...report.spacingFixes.map(({ page, printed, reads }) => `- page ${page}: "${printed}" read as "${reads}"`),
     );
   }
   if (report.readAsText.length > 0) {

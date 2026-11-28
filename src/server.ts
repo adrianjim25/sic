@@ -4,7 +4,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 
-import type { Library } from "./library/build.ts";
+import type { LibraryBuild } from "./library/build.ts";
 import { renderReaderPage } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
@@ -17,9 +17,9 @@ export interface ServingTool {
   url: string;
 }
 
-/** Serves the given Library, which must be the result of the build run at this start. */
-export async function serve(library: Library, port: number): Promise<ServingTool> {
-  const page = renderReaderPage(library);
+/** Serves the given build's Library, which must be the result of the build run at this start. */
+export async function serve(build: LibraryBuild, port: number): Promise<ServingTool> {
+  const page = renderReaderPage(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
