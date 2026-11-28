@@ -1,0 +1,498 @@
+// Cross-references: places where a provision's text names another provision
+// (issue #14). They are found by the fixed patterns each body of law's
+// definition gives, never by a model (ADR 0002), and resolved against the
+// Library itself. This module knows no body of law's wording: every word it
+// matches comes from a definition.
+//
+// What the build stores for each one is the naming words exactly as printed,
+// where they sit, and what they name. It never labels a reference as an
+// exception, a condition or anything else; the lawyer reads the words and
+// judges.
+
+import type { Address } from "./address.ts";
+import { formatAddress } from "./address.ts";
+import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
+import { BuildError } from "./build.ts";
+import type { BodyOfLawDefinition, CrossReferencePattern, IncisoForm } from "./definition.ts";
+
+/** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
+export interface Place {
+  paragraph: number;
+  start: number;
+  end: number;
+}
+
+/** One place where a provision's text names something. */
+export type CrossReference = {
+  /** The naming words, exactly as the text prints them. */
+  words: string;
+  /** Where they sit. */
+  at: Place;
+  /** The name of the definition's pattern that found them. */
+  pattern: string;
+} & (
+  | {
+      /** The words name provisions, rule groups or incisos the Library holds, or would hold if they existed. */
+      kind: "refers";
+      /** Each one named, in the order of the text; each provision covered by a range is one. */
+      targets: Target[];
+    }
+  | {
+      /** The words name a body of law the Library does not hold. They lead nowhere inside the Library. */
+      kind: "outside";
+      /** The body of law's name, as printed. */
+      body: string;
+    }
+  | {
+      /** The words name another body of law the Library holds, as a whole. */
+      kind: "body of law";
+      bodyOfLaw: string;
+    }
+  | {
+      /** The words point back to an earlier reference, such as "the said provision". They are listed and never linked. */
+      kind: "points back";
+    }
+);
+
+/** One provision, rule group or inciso that a cross-reference names. */
+export type Target = Resolved & {
+  /** Its own words inside the naming words, such as "47" in "Reglas 43.1, 47 y 52.2". A range's provisions share the range's words. */
+  words: string;
+  at: Place;
+};
+
+/** What a name resolves to. */
+export type Resolved =
+  | {
+      /** A provision or rule group, with its inciso where the inciso is found. */
+      address: Address;
+      status: "found";
+    }
+  | {
+      /** The provision itself: the inciso named is not in it. */
+      address: Address;
+      status: "inciso not found";
+      /** What named the inciso: its label as written, or the words of a positional reference. */
+      inciso: string;
+    }
+  | {
+      /** The address as written. No provision or rule group has it, and the build reports it. */
+      address: Address;
+      status: "missing";
+    };
+
+/** What the check report says about one body of law's cross-references. */
+export interface CrossReferenceReport {
+  /** Each pattern, with every example phrase the build ran through it. */
+  patterns: { name: string; reads: CrossReferencePattern["reads"]; examples: string[] }[];
+  /** Each phrase declared not to be a cross-reference, checked against every pattern. */
+  notCrossReferences: string[];
+  /** Each address named that the Library does not hold. */
+  missingTargets: { from: string; words: string; address: string }[];
+  /** Each inciso named that its provision does not have. */
+  incisosNotFound: { from: string; words: string; provision: string; inciso: string }[];
+  /** Each place words point back to an earlier reference. */
+  pointsBack: { from: string; words: string }[];
+  /** Each reference to a body of law the Library does not hold. */
+  outside: { from: string; words: string; body: string }[];
+}
+
+/**
+ * Runs every example phrase of a definition through its pattern, and every
+ * phrase declared not to be a cross-reference through all of them. A
+ * definition is the tool's own code, so one that fails stops the build.
+ */
+export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> {
+  const rules = definition.crossReferences;
+  const fail = (problem: string): never => {
+    throw new BuildError(`The definition of ${definition.shortName}: ${problem}`);
+  };
+  for (const pattern of rules.patterns) {
+    if (pattern.examples.length === 0) fail(`the cross-reference pattern "${pattern.name}" has no example phrase.`);
+    if (pattern.reads === "body of law" && pattern.examples.some((e) => e.body === undefined)) {
+      fail(`the cross-reference pattern "${pattern.name}" names a body of law, so each of its examples must give the body's name.`);
+    }
+    for (const example of pattern.examples) {
+      const matches = matchesOf(pattern, example.phrase);
+      const whole = matches.length === 1 && matches[0].start === 0 && matches[0].end === example.phrase.length;
+      if (!whole) {
+        fail(`the cross-reference pattern "${pattern.name}" does not match the whole of its example "${example.phrase}".`);
+      }
+      const reading = readMatch(definition, matches[0]);
+      const names = reading.pieces.map((piece) => writePiece(piece));
+      if (JSON.stringify(names) !== JSON.stringify(example.names) || reading.body !== example.body) {
+        const said = JSON.stringify({ names: example.names, body: example.body });
+        const read = JSON.stringify({ names, body: reading.body });
+        fail(`the cross-reference pattern "${pattern.name}" reads its example "${example.phrase}" as ${read}, not as it says, ${said}.`);
+      }
+    }
+  }
+  for (const phrase of rules.notCrossReferences) {
+    for (const pattern of rules.patterns) {
+      const found = matchesOf(pattern, phrase)[0];
+      if (found) fail(`"${phrase}" is declared not to be a cross-reference, but the pattern "${pattern.name}" finds "${found.words}" in it.`);
+    }
+  }
+  return {
+    patterns: rules.patterns.map((p) => ({ name: p.name, reads: p.reads, examples: p.examples.map((e) => e.phrase) })),
+    notCrossReferences: [...rules.notCrossReferences],
+  };
+}
+
+/** What the check report lists from the references found, apart from the patterns. */
+export type FoundReport = Omit<CrossReferenceReport, "patterns" | "notCrossReferences">;
+
+/**
+ * Finds and resolves every cross-reference in the given bodies of law, which
+ * are the whole Library, and stores each on the provision or rule group whose
+ * text holds it. Returns what each body of law's check report should list.
+ */
+export function linkCrossReferences(
+  bodies: { body: BuiltBodyOfLaw; definition: BodyOfLawDefinition }[],
+): Map<string, FoundReport> {
+  // Every name a held body of law is cited by, matched without regard to case or runs of spaces.
+  const held = new Map<string, string>();
+  for (const { definition } of bodies) {
+    for (const name of [definition.title, ...definition.citedAs]) {
+      const other = held.get(nameKey(name));
+      if (other !== undefined && other !== definition.shortName) {
+        throw new BuildError(`The definitions of ${other} and ${definition.shortName} are both cited as "${name}"; a cross-reference could not tell them apart.`);
+      }
+      held.set(nameKey(name), definition.shortName);
+    }
+  }
+  const libraries = new Map(bodies.map(({ body, definition }) => [body.shortName, new HeldBody(body, definition)]));
+
+  const reports = new Map<string, FoundReport>();
+  for (const { body, definition } of bodies) {
+    const report: FoundReport = {
+      missingTargets: [],
+      incisosNotFound: [],
+      pointsBack: [],
+      outside: [],
+    };
+    reports.set(body.shortName, report);
+    const own = libraries.get(body.shortName);
+    if (!own) continue;
+    for (const numbered of own.inOrder) {
+      const from = formatAddress(numbered.address);
+      numbered.crossReferences = [];
+      for (const [paragraph, { words: text }] of numbered.text.entries()) {
+        for (const match of findIn(definition, text)) {
+          const reading = readMatch(definition, match);
+          const at = { paragraph, start: match.start, end: match.end };
+          const base = { words: match.words, at, pattern: match.pattern.name };
+          const bodyNamed = reading.body === undefined ? body.shortName : held.get(nameKey(reading.body));
+
+          let reference: CrossReference | undefined;
+          if (match.pattern.reads === "points back") {
+            reference = { ...base, kind: "points back" };
+            report.pointsBack.push({ from, words: match.words });
+          } else if (bodyNamed === undefined) {
+            reference = { ...base, kind: "outside", body: reading.body ?? "" };
+            report.outside.push({ from, words: match.words, body: reading.body ?? "" });
+          } else if (match.pattern.reads === "body of law") {
+            // The body of law the words are in, named as a whole, is no cross-reference.
+            if (bodyNamed !== body.shortName) reference = { ...base, kind: "body of law", bodyOfLaw: bodyNamed };
+          } else {
+            const target = libraries.get(bodyNamed);
+            if (!target) continue;
+            const targets = resolve(match, reading, target, own, numbered, paragraph, text);
+            reference = { ...base, kind: "refers", targets };
+            for (const t of targets) {
+              if (t.status === "missing") report.missingTargets.push({ from, words: match.words, address: formatAddress(t.address) });
+              if (t.status === "inciso not found") {
+                report.incisosNotFound.push({ from, words: match.words, provision: formatAddress(t.address), inciso: t.inciso });
+              }
+            }
+          }
+          if (reference) numbered.crossReferences.push(reference);
+        }
+      }
+    }
+  }
+  return reports;
+}
+
+/** A pattern's match in a text. */
+interface Match {
+  pattern: CrossReferencePattern;
+  start: number;
+  end: number;
+  words: string;
+  groups: Partial<Record<"numbers" | "incisos" | "body", { text: string; start: number }>>;
+}
+
+/** A number, perhaps with labels, or labels alone, where the text names it. */
+interface Item {
+  number?: string;
+  labels: string[];
+  start: number;
+  end: number;
+}
+
+/** One thing named: an item, or the two ends of a range. */
+interface Piece {
+  from: Item;
+  to?: Item;
+}
+
+interface Reading {
+  pieces: Piece[];
+  body?: string;
+}
+
+/** Every match of one pattern in a text, left to right. */
+function matchesOf(pattern: CrossReferencePattern, text: string): Match[] {
+  const matches: Match[] = [];
+  for (const m of text.matchAll(new RegExp(pattern.pattern.source, "dgu"))) {
+    if (m[0] === "") continue;
+    const start = m.index;
+    const groups: Match["groups"] = {};
+    for (const name of ["numbers", "incisos", "body"] as const) {
+      const span = m.indices?.groups?.[name];
+      if (span) groups[name] = { text: text.slice(span[0], span[1]), start: span[0] };
+    }
+    matches.push({ pattern, start, end: start + m[0].length, words: m[0], groups });
+  }
+  return matches;
+}
+
+/** The matches of every pattern in a text that do not overlap: the one that starts first wins, and of two that start together the longer, then the earlier pattern. */
+function findIn(definition: BodyOfLawDefinition, text: string): Match[] {
+  const all = definition.crossReferences.patterns.flatMap((pattern, order) => matchesOf(pattern, text).map((m) => ({ m, order })));
+  all.sort((a, b) => a.m.start - b.m.start || b.m.end - a.m.end || a.order - b.order);
+  const kept: Match[] = [];
+  let reached = 0;
+  for (const { m } of all) {
+    if (m.start < reached) continue;
+    kept.push(m);
+    reached = m.end;
+  }
+  return kept;
+}
+
+/** What a match names, as written, before anything is resolved. */
+function readMatch(definition: BodyOfLawDefinition, match: Match): Reading {
+  const body = match.groups.body?.text;
+  const numbers = match.groups.numbers ? itemsIn(definition, match.groups.numbers) : [];
+  const incisos = match.groups.incisos ? itemsIn(definition, match.groups.incisos) : [];
+  if (numbers.length > 0 && incisos.length > 0) {
+    // Incisos of the one provision the numbers name.
+    const provision = numbers[0].from;
+    const of = (item: Item): Item => ({ ...item, number: provision.number, labels: [...provision.labels, ...item.labels] });
+    return { body, pieces: incisos.map((p) => ({ from: of(p.from), to: p.to && of(p.to) })) };
+  }
+  return { body, pieces: numbers.length > 0 ? numbers : incisos };
+}
+
+/** The items a group of a match lists, with ranges told apart. A label standing alone continues the number before it. */
+function itemsIn(definition: BodyOfLawDefinition, group: { text: string; start: number }): Piece[] {
+  const label = labelPattern(definition.incisos);
+  const token = new RegExp(`(?<number>${definition.provision.number.source})(?<labels>(?:\\s?${label})*)|(?<bare>${label}(?:\\s?${label})*)`, "gu");
+  const pieces: Piece[] = [];
+  let previous: Item | undefined;
+  let gapStart = 0;
+  for (const m of group.text.matchAll(token)) {
+    const start = group.start + m.index;
+    const gap = group.text.slice(gapStart, m.index).trim();
+    gapStart = m.index + m[0].length;
+    const labelsIn = (text: string) => [...text.matchAll(new RegExp(label, "gu"))].map((l) => l[0].replace(/\s+/g, ""));
+    let item: Item;
+    if (m.groups?.number !== undefined) {
+      item = { number: m.groups.number, labels: labelsIn(m.groups.labels ?? ""), start, end: start + m[0].length };
+    } else {
+      const own = labelsIn(m.groups?.bare ?? "");
+      item = previous
+        ? { number: previous.number, labels: [...previous.labels.slice(0, -1), ...own], start, end: start + m[0].length }
+        : { labels: own, start, end: start + m[0].length };
+    }
+    const last = pieces.at(-1);
+    if (last && !last.to && definition.crossReferences.range.test(gap)) last.to = item;
+    else pieces.push({ from: item });
+    previous = item;
+  }
+  return pieces;
+}
+
+/** An inciso label as the definition prints it, with no groups: "\(\s*[0-9a-z]+\s*\)". A body of law without incisos has a pattern that matches nothing. */
+function labelPattern(incisos: false | IncisoForm): string {
+  if (!incisos) return "(?!)";
+  return `${escapeRegExp(incisos.open)}\\s*[0-9a-z]+\\s*${escapeRegExp(incisos.close)}`;
+}
+
+/** A piece as an example writes it: "52.2(e)", "(a)", "2.1 to 2.12". */
+function writePiece(piece: Piece): string {
+  const item = (i: Item) => `${i.number ?? ""}${i.labels.join("")}`;
+  return piece.to ? `${item(piece.from)} to ${item(piece.to)}` : item(piece.from);
+}
+
+/** A body of law the Library holds, with its provisions and rule groups in the order of the text, a rule group just before its first member. */
+class HeldBody {
+  readonly inOrder: NumberedText[] = [];
+  private readonly byNumber = new Map<string, NumberedText>();
+  private readonly ruleGroups: Set<NumberedText>;
+
+  readonly body: BuiltBodyOfLaw;
+  readonly definition: BodyOfLawDefinition;
+
+  constructor(body: BuiltBodyOfLaw, definition: BodyOfLawDefinition) {
+    this.body = body;
+    this.definition = definition;
+    this.ruleGroups = new Set<NumberedText>(body.ruleGroups);
+    const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
+    for (const provision of body.provisions) {
+      const group = groupStartingAt.get(provision.address.number);
+      if (group) this.inOrder.push(group);
+      this.inOrder.push(provision);
+    }
+    for (const numbered of this.inOrder) this.byNumber.set(numbered.address.number, numbered);
+  }
+
+  isRuleGroup(numbered: NumberedText): boolean {
+    return this.ruleGroups.has(numbered);
+  }
+
+  get(number: string): NumberedText | undefined {
+    return this.byNumber.get(number);
+  }
+
+  /** The labels of an inciso's full label: "(c)(i)" is ["(c)", "(i)"]. */
+  labelsOf(chain: string): string[] {
+    return [...chain.matchAll(new RegExp(labelPattern(this.definition.incisos), "gu"))].map((m) => m[0]);
+  }
+}
+
+/** Resolves what a match names against the Library. Each target sits on its own piece's words, or on the whole match where it has none. */
+function resolve(
+  match: Match,
+  reading: Reading,
+  target: HeldBody,
+  own: HeldBody,
+  numbered: NumberedText,
+  paragraph: number,
+  text: string,
+): Target[] {
+  const placed = (resolved: Resolved, piece?: Piece): Target => {
+    const span = piece ? { start: piece.from.start, end: (piece.to ?? piece.from).end } : { start: match.start, end: match.end };
+    return { ...resolved, at: { paragraph, ...span }, words: text.slice(span.start, span.end) };
+  };
+  const { pattern } = match;
+  if (pattern.reads === "incisos here") {
+    const context = contextOf(own, numbered, paragraph);
+    return reading.pieces.flatMap((piece) => resolveIncisos(numbered, own, piece, context).map((r) => placed(r, piece)));
+  }
+  if (pattern.reads === "inciso before") {
+    const before = incisoBefore(numbered, own, contextOf(own, numbered, paragraph), pattern.level);
+    if (before === undefined) return [placed({ address: numbered.address, status: "inciso not found", inciso: match.words })];
+    if (reading.pieces.length === 0) return [placed({ address: { ...numbered.address, inciso: before.join("") }, status: "found" })];
+    return reading.pieces.flatMap((piece) => resolveIncisos(numbered, own, piece, before, true).map((r) => placed(r, piece)));
+  }
+  return reading.pieces.flatMap((piece) => resolveNumbered(target, piece).map((r) => placed(r, piece)));
+}
+
+/** Provisions named by number, perhaps with incisos, one item or a range. */
+function resolveNumbered(body: HeldBody, piece: Piece): Resolved[] {
+  const { from, to } = piece;
+  if (!to) return [resolveItem(body, from)];
+  const sameNumber = to.number === undefined || to.number === from.number;
+  const numbered = from.number === undefined ? undefined : body.get(from.number);
+  if (sameNumber && numbered) {
+    // A range of incisos inside one provision: "63.1(a) a (i)".
+    return resolveIncisos(numbered, body, piece, [], true);
+  }
+  // A range of provisions, expanded against the Library's order and never by arithmetic.
+  const first = from.number === undefined ? -1 : body.inOrder.findIndex((n) => n.address.number === from.number);
+  const last = to.number === undefined ? -1 : body.inOrder.findIndex((n) => n.address.number === to.number);
+  if (first === -1 || last === -1 || last < first) return [resolveItem(body, from), resolveItem(body, to)];
+  // A rule group's heading inside the range is not one of the provisions it covers; an end that names a group is.
+  const ends = new Set([first, last]);
+  return body.inOrder
+    .slice(first, last + 1)
+    .filter((n, i) => ends.has(first + i) || !body.isRuleGroup(n))
+    .map((n) => ({ address: n.address, status: "found" as const }));
+}
+
+/** One provision or rule group by number, with its inciso where one is named. */
+function resolveItem(body: HeldBody, item: Item): Resolved {
+  const address: Address = { bodyOfLaw: body.body.shortName, number: item.number ?? "" };
+  const chain = item.labels.join("");
+  const numbered = item.number === undefined ? undefined : body.get(item.number);
+  if (!numbered) return { address: chain === "" ? address : { ...address, inciso: chain }, status: "missing" };
+  if (chain === "") return { address, status: "found" };
+  if (numbered.text.some((p) => p.inciso === chain)) return { address: { ...address, inciso: chain }, status: "found" };
+  return { address, status: "inciso not found", inciso: chain };
+}
+
+/**
+ * Incisos named by label inside one provision, one or a range. Each label is
+ * looked for inside the incisos that hold the words, innermost first, so that
+ * "(5)" in 4.5(b) is 4.5(b)(5); then anywhere in the provision, nearest the
+ * words first. With `exact`, the labels are inside `context` and nowhere else.
+ */
+function resolveIncisos(numbered: NumberedText, body: HeldBody, piece: Piece, context: string[], exact = false): Resolved[] {
+  const chains = numbered.text.map((p) => p.inciso);
+  const find = (labels: string[]): string | undefined => {
+    const has = (chain: string) => chains.includes(chain);
+    for (let depth = context.length; depth >= 0; depth--) {
+      const chain = [...context.slice(0, depth), ...labels].join("");
+      if (has(chain)) return chain;
+      if (exact) break;
+    }
+    if (exact) return undefined;
+    const suffix = labels.join("");
+    return chains.find((c): c is string => c !== undefined && c.endsWith(suffix) && body.labelsOf(c).length >= labels.length);
+  };
+  const one = (item: Item): Resolved => {
+    const chain = find(item.labels);
+    const written = item.labels.join("");
+    return chain === undefined
+      ? { address: numbered.address, status: "inciso not found", inciso: written }
+      : { address: { ...numbered.address, inciso: chain }, status: "found" };
+  };
+  if (!piece.to) return [one(piece.from)];
+  const [first, last] = [find(piece.from.labels), find(piece.to.labels)];
+  const firstAt = first === undefined ? -1 : chains.indexOf(first);
+  const lastAt = last === undefined ? -1 : chains.indexOf(last);
+  if (first === undefined || last === undefined || lastAt < firstAt) return [one(piece.from), one(piece.to)];
+  // Every inciso between the two ends at the same level, in the order of the text.
+  const parent = body.labelsOf(first).slice(0, -1).join("");
+  const depth = body.labelsOf(first).length;
+  const between = chains
+    .slice(firstAt, lastAt + 1)
+    .filter((c): c is string => c !== undefined && c.startsWith(parent) && body.labelsOf(c).length === depth);
+  return [...new Set(between)].map((chain) => ({ address: { ...numbered.address, inciso: chain }, status: "found" as const }));
+}
+
+/** The labels of the inciso that holds a paragraph: its own, or those of the nearest labelled paragraph before it. */
+function contextOf(body: HeldBody, numbered: NumberedText, paragraph: number): string[] {
+  for (let i = paragraph; i >= 0; i--) {
+    const chain = numbered.text[i]?.inciso;
+    if (chain !== undefined) return body.labelsOf(chain);
+  }
+  return [];
+}
+
+/** The inciso at the given level that comes just before the one holding the words, or undefined when there is none. */
+function incisoBefore(numbered: NumberedText, body: HeldBody, context: string[], level: number): string[] | undefined {
+  if (context.length < level) return undefined;
+  const holding = context.slice(0, level).join("");
+  const parent = context.slice(0, level - 1).join("");
+  const siblings: string[] = [];
+  for (const p of numbered.text) {
+    if (p.inciso === undefined || !p.inciso.startsWith(parent) || body.labelsOf(p.inciso).length !== level) continue;
+    if (p.inciso === holding) break;
+    siblings.push(p.inciso);
+  }
+  const before = siblings.at(-1);
+  return before === undefined ? undefined : body.labelsOf(before);
+}
+
+/** A body of law's name as names are compared: without regard to case or runs of spaces. */
+function nameKey(name: string): string {
+  return name.replace(/\s+/g, " ").trim().toLocaleLowerCase();
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

@@ -33,7 +33,7 @@ test("a base text swapped for another serves no text, says why, and every other 
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["otro"]);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["otro", "riego"]);
   const huertos = checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos");
   assert.match(huertos?.problem ?? "", /^texto\.txt does not match its signed fingerprint\./);
   // The fingerprint the lawyer signed, as sha256sum gives it for the fixture's texto.txt.
@@ -54,7 +54,7 @@ test("a signed record made with another key does not verify, and that base text 
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw, []);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["riego"], "riego, signed, is still built");
   assert.match(
     checkReport.bodiesOfLaw[0].problem ?? "",
     /^The signed fingerprint of texto\.txt \(texto\.txt\.signature\.json\) was not signed with the lawyer's passphrase/,
@@ -74,7 +74,7 @@ test("a signed record rewritten by hand to name a swapped base text does not ver
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw, []);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["riego"], "riego, signed, is still built");
   assert.match(checkReport.bodiesOfLaw[0].problem ?? "", /was not signed with the lawyer's passphrase/);
 });
 
@@ -84,7 +84,7 @@ test("a base text with no signed record serves no text, and the report says how 
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw, []);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["riego"], "riego, signed, is still built");
   assert.equal(
     checkReport.bodiesOfLaw[0].problem,
     "texto.txt has no signed fingerprint (texto.txt.signature.json). The lawyer signs it with: npm run passphrase -- sign <path to texto.txt>",
@@ -97,7 +97,7 @@ test("a signed record that is not a signed record at all is reported, and does n
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["otro"]);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["otro", "riego"]);
   assert.equal(
     checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem,
     "The signed fingerprint of texto.txt (texto.txt.signature.json) could not be read.",
@@ -122,7 +122,7 @@ test("a signed record that cannot be read at all is reported, and every other bo
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["otro"]);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["otro", "riego"]);
   assert.match(
     checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem ?? "",
     /^The signed fingerprint of texto\.txt \(texto\.txt\.signature\.json\) could not be read: /,

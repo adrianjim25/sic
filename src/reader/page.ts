@@ -2,10 +2,16 @@
 // its number and title. It shows only what the Library holds, and knows
 // nothing about any one body of law. Each body of law says when its mechanical
 // check ran and that it passed; one left out of the Library says why.
+//
+// Each cross-reference in a provision's words is a link to the card it names,
+// with a peek button beside it that opens the target's words in a popover on
+// the same page, so the lawyer need not leave the card. Every card shows at its
+// top what refers to it, each entry with the words that make the reference.
 
 import type { Address } from "../library/address.ts";
 import { formatAddress, formatIdentity } from "../library/address.ts";
 import type {
+  CrossReference,
   BaseTextReport,
   BuiltBodyOfLaw,
   LibraryBuild,
@@ -15,24 +21,28 @@ import type {
   Provision,
   RuleGroup,
   StructureUnit,
+  Target,
 } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
 
 export function renderReaderPage({ library, checkReport }: LibraryBuild): string {
+  const links = new Links(library.bodiesOfLaw);
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
       const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
       if (!body || !report.check?.passed) return renderNotServed(report);
       served.push(body);
-      return renderBodyOfLaw(body, report.check);
+      return renderBodyOfLaw(body, report.check, links);
     })
     .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
   const rail = served.length > 0 ? `${renderRail(served)}\n` : "";
   const keys = `<p class="keys">Keys: <kbd>j</kbd> next provision, <kbd>k</kbd> previous, <kbd>g</kbd> go to a number, <kbd>/</kbd> search.</p>\n`;
-  return renderPage("Reader", `${rail}${keys}${checkReport.bodiesOfLaw.length > 0 ? bodies : empty}`);
+  // The peeks are rendered last: rendering the cards is what finds the provisions they show.
+  const content = `${rail}${keys}${checkReport.bodiesOfLaw.length > 0 ? bodies : empty}`;
+  return renderPage("Reader", content, "", links.renderPeeks());
 }
 
 /** The rail: each served body of law's outermost units of structure, such as the Rules' chapters, each a link to its heading. */
@@ -119,8 +129,8 @@ function hrefOf(numbered: NumberedText): string {
   return escapeHtml(`/#${encodeURIComponent(anchorOf(numbered.address))}`);
 }
 
-/** Every page of the Reader: the masthead with its jump and search boxes, then the given content. */
-function renderPage(place: string, content: string, searched = ""): string {
+/** Every page of the Reader: the masthead with its jump and search boxes, then the given content, then anything that sits outside it, such as peeks. */
+function renderPage(place: string, content: string, searched = "", outside = ""): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -139,6 +149,7 @@ function renderPage(place: string, content: string, searched = ""): string {
 <main>
 ${content}
 </main>
+${outside}
 </body>
 </html>
 `;
@@ -152,7 +163,7 @@ function renderNotServed(report: BaseTextReport): string {
 </section>`;
 }
 
-function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck): string {
+function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck, links: Links): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
   parts.push(
@@ -172,8 +183,8 @@ function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck): string {
     }
     previous = provision.structure;
     const group = groupStartingAt.get(provision.address.number);
-    if (group) parts.push(renderRuleGroup(body, group));
-    parts.push(renderCard(body, provision));
+    if (group) parts.push(renderRuleGroup(body, group, links));
+    parts.push(renderCard(body, provision, links));
   }
   parts.push(`</section>`);
   return parts.join("\n");
@@ -190,11 +201,12 @@ function renderAside(className: string, paragraphs: string[], label?: string): s
   return `<aside class="${className}">\n${heading}${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}\n</aside>`;
 }
 
-/** A rule group's heading and its own words. Its card, listing its members, comes with issue #19. */
-function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup): string {
-  const text = group.text.length > 0 ? `\n<div class="text">\n${renderParagraphs(group.text)}\n</div>` : "";
-  return `<div class="rule-group" id="${escapeHtml(anchorOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
-${renderHeading(body, group)}${text}
+/** A rule group's heading, what refers to it, and its own words. Its card, listing its members, comes with issue #19. */
+function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links): string {
+  const text = group.text.length > 0 ? `\n<div class="text">\n${renderParagraphs(group, links)}\n</div>` : "";
+  return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
+${renderHeading(body, group)}
+${links.renderReferredToBy(group)}${text}
 </div>`;
 }
 
@@ -202,12 +214,24 @@ function renderHeading(body: BuiltBodyOfLaw, numbered: NumberedText): string {
   return `<h3><span class="number">${escapeHtml(body.provisionWord)} ${escapeHtml(numbered.address.number)}</span> <span class="title">${escapeHtml(numbered.title)}</span></h3>`;
 }
 
-/** Each paragraph indented as the original indents it, so the lawyer sees which paragraph belongs to which inciso. */
-function renderParagraphs(paragraphs: Paragraph[]): string {
-  return paragraphs
-    .map((p) => {
-      const inciso = p.inciso === undefined ? "" : ` data-inciso="${escapeHtml(p.inciso)}"`;
-      return `<p class="depth-${Math.min(p.depth, MAX_DEPTH)}"${inciso}>${escapeHtml(p.words)}</p>`;
+/**
+ * Each paragraph indented as the original indents it, so the lawyer sees which
+ * paragraph belongs to which inciso. With `links`, its cross-references are
+ * marked in its words; an inciso's first paragraph carries the inciso's id.
+ */
+function renderParagraphs(numbered: NumberedText, links?: Links): string {
+  const ids = new Set<string>();
+  return numbered.text
+    .map((p, index) => {
+      let attributes = "";
+      if (p.inciso !== undefined) {
+        attributes += ` data-inciso="${escapeHtml(p.inciso)}"`;
+        const id = idOf({ ...numbered.address, inciso: p.inciso });
+        if (links && !ids.has(id)) attributes += ` id="${escapeHtml(id)}"`;
+        ids.add(id);
+      }
+      const words = links ? links.renderWords(numbered, index, p) : escapeHtml(p.words);
+      return `<p class="depth-${Math.min(p.depth, MAX_DEPTH)}"${attributes}>${words}</p>`;
     })
     .join("\n");
 }
@@ -215,14 +239,179 @@ function renderParagraphs(paragraphs: Paragraph[]): string {
 // The stylesheet indents up to this many steps; anything deeper shows at the deepest.
 const MAX_DEPTH = 4;
 
-function renderCard(body: BuiltBodyOfLaw, provision: Provision): string {
-  const paragraphs = renderParagraphs(provision.text);
-  return `<article class="provision" id="${escapeHtml(anchorOf(provision.address))}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
+function renderCard(body: BuiltBodyOfLaw, provision: Provision, links: Links): string {
+  const paragraphs = renderParagraphs(provision, links);
+  return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
 ${renderHeading(body, provision)}
+${links.renderReferredToBy(provision)}
 <div class="text">
 ${paragraphs}
 </div>
 </article>`;
+}
+
+/** The id of an address's card, or of an inciso's first paragraph: "rpc-52.2", "rpc-52.2(e)". */
+function idOf(address: Address): string {
+  return `${anchorOf(address)}${address.inciso ?? ""}`;
+}
+
+/** The address of the provision or rule group itself, without any inciso. */
+function wholeOf(address: Address): Address {
+  return { bodyOfLaw: address.bodyOfLaw, number: address.number };
+}
+
+/** The cross-references between the Library's provisions, read both ways, and the peeks they need. */
+class Links {
+  /** Each provision and rule group by its address, with its body of law. */
+  private readonly numbered = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
+  /** For each address, every provision or rule group that refers to it, with the words of each reference, in the Library's order. */
+  private readonly referredToBy = new Map<string, { from: NumberedText; body: BuiltBodyOfLaw; words: string[] }[]>();
+  /** The addresses whose words some peek shows, in the order first needed. */
+  private readonly peeked = new Set<string>();
+
+  constructor(bodies: BuiltBodyOfLaw[]) {
+    for (const body of bodies) {
+      for (const numbered of [...body.ruleGroups, ...body.provisions]) {
+        this.numbered.set(formatAddress(numbered.address), { body, numbered });
+      }
+    }
+    for (const body of bodies) {
+      for (const from of [...body.ruleGroups, ...body.provisions]) {
+        for (const reference of from.crossReferences) {
+          if (reference.kind !== "refers") continue;
+          for (const target of reference.targets) {
+            const key = formatAddress(wholeOf(target.address));
+            // A provision naming its own incisos is not shown as referring to itself.
+            if (target.status === "missing" || key === formatAddress(from.address)) continue;
+            const entries = this.referredToBy.get(key) ?? [];
+            let entry = entries.find((e) => e.from === from);
+            if (!entry) entries.push((entry = { from, body, words: [] }));
+            if (!entry.words.includes(reference.words)) entry.words.push(reference.words);
+            this.referredToBy.set(key, entries);
+          }
+        }
+      }
+    }
+  }
+
+  /** The "Referred to by" section at the top of a card, each entry linking back, with the words that make the reference. */
+  renderReferredToBy(numbered: NumberedText): string {
+    const entries = this.referredToBy.get(formatAddress(numbered.address)) ?? [];
+    if (entries.length === 0) {
+      return `<div class="referred-to-by" data-empty><span class="label">Referred to by:</span> none</div>`;
+    }
+    const items = entries.map(
+      ({ from, body, words }) =>
+        `<li><a href="#${escapeHtml(idOf(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a> ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}</li>`,
+    );
+    return `<div class="referred-to-by">
+<span class="label">Referred to by</span>
+<ul>
+${items.join("\n")}
+</ul>
+</div>`;
+  }
+
+  /** A paragraph's words, each cross-reference in them marked: a link with peeks, or words shown as not linked. */
+  renderWords(numbered: NumberedText, index: number, paragraph: Paragraph): string {
+    const references = numbered.crossReferences.filter((r) => r.at.paragraph === index).sort((a, b) => a.at.start - b.at.start);
+    let out = "";
+    let at = 0;
+    for (const reference of references) {
+      if (reference.at.start < at) continue;
+      out += escapeHtml(paragraph.words.slice(at, reference.at.start));
+      out += this.renderReference(reference, paragraph.words);
+      at = reference.at.end;
+    }
+    return out + escapeHtml(paragraph.words.slice(at));
+  }
+
+  /** Every popover a peek opens: each one holds the target's heading and words, and a link to its card. */
+  renderPeeks(): string {
+    const peeks = [...this.peeked].map((key) => {
+      const found = this.numbered.get(key);
+      if (!found) return "";
+      const { body, numbered } = found;
+      return `<div class="peek" id="${escapeHtml(peekIdOf(numbered.address))}" popover>
+${renderHeading(body, numbered)}
+<div class="text">
+${renderParagraphs(numbered)}
+</div>
+<p class="go"><a href="#${escapeHtml(idOf(numbered.address))}">Go to ${escapeHtml(this.nameOf(body, numbered.address))}</a></p>
+</div>`;
+    });
+    return peeks.join("\n");
+  }
+
+  private renderReference(reference: CrossReference, words: string): string {
+    const marked = (className: string, title: string) =>
+      `<span class="xref ${className}" title="${escapeHtml(title)}">${escapeHtml(reference.words)}</span>`;
+    switch (reference.kind) {
+      case "points back":
+        return marked("points-back", "These words point back to an earlier reference. They are not linked.");
+      case "outside":
+        return marked("outside", `Outside reference: the Library does not hold ${reference.body}.`);
+      case "body of law":
+        return marked("body-of-law", `A reference to ${reference.bodyOfLaw} as a whole.`);
+      case "refers":
+        break;
+    }
+    // Targets that share their words, as a range's provisions do, make one link.
+    const places = new Map<string, Target[]>();
+    for (const target of reference.targets) {
+      const key = `${target.at.start}:${target.at.end}`;
+      places.set(key, [...(places.get(key) ?? []), target]);
+    }
+    // A reference that names one place is a link on all its words; one that names several, a link on each.
+    if (places.size === 1) return this.renderLink(reference.words, reference.targets);
+    let out = "";
+    let at = reference.at.start;
+    for (const targets of places.values()) {
+      const { start, end } = targets[0].at;
+      if (start < at) continue;
+      out += escapeHtml(words.slice(at, start)) + this.renderLink(words.slice(start, end), targets);
+      at = end;
+    }
+    return out + escapeHtml(words.slice(at, reference.at.end));
+  }
+
+  /**
+   * A link to the first target, and a peek button for each provision or rule
+   * group named. The button holds no text, so text copied from the card has the
+   * provision's words only; the stylesheet draws its mark. A target that does
+   * not exist is shown as missing.
+   */
+  private renderLink(words: string, targets: Target[]): string {
+    const held = targets.filter((t) => t.status !== "missing");
+    const first = held[0];
+    if (!first) {
+      const missing = targets.map((t) => formatAddress(t.address)).join(", ");
+      return `<span class="xref missing" title="${escapeHtml(`No provision has the address ${missing}.`)}">${escapeHtml(words)}</span>`;
+    }
+    const flags = held.flatMap((t) => (t.status === "inciso not found" ? [`${formatAddress(t.address)} has no inciso ${t.inciso}.`] : []));
+    const className = flags.length > 0 ? "xref inciso-not-found" : "xref";
+    const title = flags.length > 0 ? flags.join(" ") : formatAddress(first.address);
+    const link = `<a class="${className}" href="#${escapeHtml(idOf(first.address))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
+    const named = [...new Map(held.map((t) => [formatAddress(wholeOf(t.address)), wholeOf(t.address)])).values()];
+    const peeks = named.map((address) => {
+      const key = formatAddress(address);
+      const found = this.numbered.get(key);
+      if (!found) return "";
+      this.peeked.add(key);
+      return `<button type="button" class="peek-button" popovertarget="${escapeHtml(peekIdOf(address))}" aria-label="${escapeHtml(`Peek at ${this.nameOf(found.body, address)}`)}" title="${escapeHtml(`Peek at ${this.nameOf(found.body, address)}`)}"></button>`;
+    });
+    return link + peeks.join("");
+  }
+
+  /** How the Reader names a provision: its heading word and number. */
+  private nameOf(body: BuiltBodyOfLaw, address: Address): string {
+    return `${body.provisionWord} ${address.number}${address.inciso ?? ""}`;
+  }
+}
+
+/** The id of the popover that peeks at an address's words. */
+function peekIdOf(address: Address): string {
+  return `peek-${idOf(wholeOf(address))}`;
 }
 
 function escapeHtml(text: string): string {

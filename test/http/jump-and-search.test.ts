@@ -130,6 +130,9 @@ test("the rail lists the outermost units of structure and jumps to each one's he
   assert.deepEqual(links, [
     { href: "#huertos-titulo-I", text: "Título I DISPOSICIONES GENERALES" },
     { href: "#huertos-titulo-II", text: "Título II ADMINISTRACIÓN DE LOS HUERTOS" },
+    // The fixture Library also holds riego, the second fixture body of law.
+    { href: "#riego-capitulo-I", text: "Capítulo I DISPOSICIONES GENERALES" },
+    { href: "#riego-capitulo-II", text: "Capítulo II EXCEPCIONES Y SANCIONES" },
   ]);
   assert.match(page, /<h2\b[^>]*\bid="huertos-titulo-I"[^>]*>[\s\S]*?DISPOSICIONES GENERALES/);
   assert.match(page, /<h2\b[^>]*\bid="huertos-titulo-II"[^>]*>[\s\S]*?ADMINISTRACIÓN DE LOS HUERTOS/);

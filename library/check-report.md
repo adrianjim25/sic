@@ -38,3 +38,44 @@ Lines printed in a heading's form but read as text, because the line before them
 Inciso labels that skip ahead in their sequence, because the base text leaves one out or prints it where no paragraph begins. Check each against the PDF:
 
 - 4.5 (d) follows (b)
+
+### Cross-references
+
+Found by the definition's fixed patterns. Every example phrase was run through its pattern and read as the definition says:
+
+- A rule by number (provisions): "Regla 47", "Reglas 43.1, 44.1, 47, 48.2, 48.4, 49.2 y 52.2", "Regla 15.2(b)", "Regla 4.3(b)(2) y (5)", "Regla 20.2(a) o (b)", "Reglas 27.6 ó 28", "Regla 63.1 (a) a (i)", "Regla 72 de Procedimiento Civil de 1979"
+- Incisos of a rule (provisions): "inciso (b) de la Regla 34.3", "incisos (1) al (6) de la Regla 10.2"
+- An inciso of this rule (incisos here): "inciso (a) de esta regla", "incisos (a) y (b) de esta regla", "incisos (a) al (e) que anteceden", "subinciso (5) anterior", "inciso (a) que antecede", "subincisos (1), (2) y (3) de este inciso", "inciso (j)"
+- The inciso before (inciso before): "inciso anterior", "subincisos (1), (2) y (3) del inciso anterior"
+- A rule or inciso named before (points back): "dicha regla", "dicho inciso"
+- A body of law the Library does not hold (body of law): "Reglas de Evidencia", "Reglas de Procedimiento Civil de 1979", "Código de Enjuiciamiento Civil", "Ley Núm. 39 de 20 de abril de 1942"
+
+No pattern finds anything in: "estas reglas", "Estas reglas", "esta regla", "este inciso".
+
+Missing targets: numbers named in a body of law the Library holds that no provision there has. Check each against the PDF: None.
+
+Incisos not found: each reference resolves to its provision instead. Check each against the PDF:
+
+- rpc 63.2: "inciso (j)"; rpc 63.2 has no inciso (j)
+
+Words that point back to an earlier reference, listed and not linked:
+
+- rpc 6.2: "dicho inciso"
+- rpc 10.2: "dicha regla"
+- rpc 58.1: "dicha regla"
+- rpc 58.6: "dicha regla"
+
+Outside references, to bodies of law the Library does not hold:
+
+- rpc 29.1: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 30.2: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 41.3: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 44.2: "Ley Núm. 235 de 12 de agosto de 1998" names Ley Núm. 235 de 12 de agosto de 1998
+- rpc 55.3: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 57.6: "Ley Núm. 50 de 4 de agosto de 1947" names Ley Núm. 50 de 4 de agosto de 1947
+- rpc 73: "Reglas de Procedimiento Civil de 1979" names Reglas de Procedimiento Civil de 1979
+- rpc 73: "Código de Enjuiciamiento Civil" names Código de Enjuiciamiento Civil
+- rpc 73: "Regla 72 de Procedimiento Civil de 1979" names Procedimiento Civil de 1979
+- rpc 73: "Código de Enjuiciamiento Civil" names Código de Enjuiciamiento Civil
+- rpc 73: "Ley Núm. 39 de 20 de abril de 1942" names Ley Núm. 39 de 20 de abril de 1942
+- rpc 73: "Ley Núm. 433 de 14 de mayo de 1951" names Ley Núm. 433 de 14 de mayo de 1951
