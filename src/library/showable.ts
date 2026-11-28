@@ -20,21 +20,23 @@ function codeOf(character: string): string {
 /**
  * The first such character anywhere in a value, as "U+001B", or undefined when
  * there is none. Every string inside the value is looked at, keys included.
+ * The value comes from a file anyone on the computer may have written, before
+ * its shape is checked, so it is walked with a list of what is left to look
+ * at rather than by recursion: nesting however deep cannot exhaust the stack
+ * and stop the build (CODING_STANDARDS.md, "One bad input fails alone").
  */
 export function unshowableIn(value: unknown): string | undefined {
-  if (typeof value === "string") {
-    const found = UNSHOWABLE.exec(value)?.[0];
-    return found === undefined ? undefined : codeOf(found);
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = unshowableIn(item);
-      if (found !== undefined) return found;
-    }
-  } else if (typeof value === "object" && value !== null) {
-    for (const [key, item] of Object.entries(value)) {
-      const found = unshowableIn(key) ?? unshowableIn(item);
-      if (found !== undefined) return found;
+  const left: unknown[] = [value];
+  while (left.length > 0) {
+    const next = left.pop();
+    if (typeof next === "string") {
+      const found = UNSHOWABLE.exec(next)?.[0];
+      if (found !== undefined) return codeOf(found);
+    } else if (Array.isArray(next)) {
+      // Pushed in reverse, so the first character found is the first in the file's order.
+      for (let i = next.length - 1; i >= 0; i--) left.push(next[i]);
+    } else if (typeof next === "object" && next !== null) {
+      for (const [key, item] of Object.entries(next).reverse()) left.push(item, key);
     }
   }
   return undefined;

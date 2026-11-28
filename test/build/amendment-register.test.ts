@@ -136,3 +136,13 @@ test("a signed register holding a character a terminal acts on is not served, si
     'The amendment register (registers/huertos.json) could not be read: law 1 in "laws" has a character that a terminal could act on instead of showing (U+001B).',
   );
 });
+
+test("a register nested thousands of levels deep is reported, and does not stop the build", async () => {
+  const library = await copyOfFixture();
+  const register = await readFile(REGISTER(library), "utf8");
+  const deep = "[".repeat(100_000) + "]".repeat(100_000);
+  await writeFile(REGISTER(library), register.replace(/"laws": \[/, `"laws": [${deep}, `));
+
+  assert.deepEqual(await served(library), ["riego"]);
+  assert.match((await problemOf(library)) ?? "", /^The amendment register \(registers\/huertos\.json\) could not be read: /);
+});

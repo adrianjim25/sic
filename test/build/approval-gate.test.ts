@@ -169,6 +169,22 @@ test("a record whose wording holds characters a terminal acts on is not applied,
   );
 });
 
+test("an amendment record nested thousands of levels deep is reported, and every body of law is still built", async () => {
+  // Anything on the computer may write a record; one shaped to exhaust the stack must fail alone.
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  const record = await addLaw3Record(library);
+  const text = await readFile(record, "utf8");
+  const deep = "[".repeat(100_000) + "]".repeat(100_000);
+  await writeFile(record, text.replace(/"scan": \{[^}]*\}/, `"scan": ${deep}`));
+
+  const build = await buildLibrary(library);
+
+  assert.deepEqual(build.library.bodiesOfLaw.map((b) => b.shortName), ["huertos", "riego"]);
+  assert.deepEqual(wordsOf(build, "6"), [COMPILATION_WORDING]);
+  assert.match(problems(build).join("\n"), /^The amendment record amendments\/huertos\/ley-3-2026\.json could not be read, and nothing in it is applied: /);
+});
+
 test("an approval written without the passphrase is not applied, and is reported", async () => {
   const library = await copyOfFixture();
   const record = await approveLaw3(library);
