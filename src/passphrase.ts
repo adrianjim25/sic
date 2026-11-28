@@ -25,7 +25,8 @@ import { readBodyOfLawForRegister } from "./library/build.ts";
 import type { RegisterContents } from "./library/register.ts";
 import { checkAgainstIdentities, describeTouch, readRegisterDraft, signRegister } from "./library/register.ts";
 import { calendarDate } from "./library/calendar.ts";
-import { approveRecord, readAmendmentRecord, scanFingerprintOf, visible } from "./library/amendments.ts";
+import { approveRecord, readAmendmentRecord, scanFingerprintOf } from "./library/amendments.ts";
+import { visible } from "./library/showable.ts";
 
 const DEFAULT_LIBRARY = "library";
 
@@ -126,7 +127,12 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
       `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}`,
       `  Provision identities: ${identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
       laws.length === 0 ? "  Laws: none" : `  Laws (${laws.length}), latest last:\n${laws.join("\n")}`,
-    ].join("\n"),
+    ]
+      .join("\n")
+      .split("\n")
+      // The register was refused if it held a character that could hide what is shown; this makes sure of it.
+      .map(visible)
+      .join("\n"),
   );
   const passphrase = await input.ask("Passphrase: ");
   const outcome = await signRegister(libraryDir, register, passphrase);

@@ -37,6 +37,8 @@ Each body of law is served only under its amendment register, `registers/<short 
 - A law the base text does not include, with no approved operation (see below), is known but not approved: a provision it replaces shows its old wording under a "superseded" notice with a link to the law, and a provision it adds shows no wording.
 - Every page of the Reader shows each register's number, signing date and latest law. The Reader remembers in the browser the newest register it has shown, and warns on every page if it is later shown an older one.
 
+A register holding a character that a terminal could act on instead of showing (an escape sequence, a bidirectional override, an invisible character) is refused by the register command before it asks for the passphrase, and is not read by the build, so the lawyer always signs what was on the screen.
+
 To add a law, enter it in the file's `laws` list, then sign the register again with `npm run passphrase -- register <short name>` (see the [README](../README.md)). Until then, the edited register does not verify, and no text of that body of law is served.
 
 ## Amendment records and approvals

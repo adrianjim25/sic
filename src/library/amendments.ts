@@ -33,6 +33,7 @@ import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
 import type { RegisterContents } from "./register.ts";
 import { isObject } from "./record.ts";
+import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
 import { sha256Of } from "./signed-base-text.ts";
 
 export const AMENDMENTS_FOLDER = "amendments";
@@ -369,61 +370,21 @@ async function readApprovals(
   return { kind: "approvals", verified, setAside };
 }
 
-/**
- * Characters a terminal or a page may act on instead of showing: control
- * characters (escape sequences, carriage returns, backspaces), format
- * characters (bidirectional overrides and isolates, zero-width characters),
- * line and paragraph separators, and private-use characters. Any of them
- * could hide, overwrite or reorder wording while the lawyer reads it, so the
- * lawyer would sign words they were not shown.
- */
-const UNSHOWABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Co}]/u;
-
-/** The first character in a text that could hide what the lawyer reads, as "U+001B", or undefined when there is none. */
-export function unshowableIn(text: string): string | undefined {
-  const found = UNSHOWABLE.exec(text)?.[0];
-  return found === undefined ? undefined : `U+${(found.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`;
-}
-
-/** A text with every such character written out as ⟨U+001B⟩, so that printing it can hide nothing. */
-export function visible(text: string): string {
-  return text.replace(new RegExp(UNSHOWABLE.source, "gu"), (c) => `⟨U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}⟩`);
-}
-
-const UNSHOWABLE_SAYS = "a character that a terminal could act on instead of showing";
-
-/** What is wrong with a field holding such a character, or undefined. Strings anywhere inside the value are checked. */
-function unshowableField(value: unknown): string | undefined {
-  if (typeof value === "string") return unshowableIn(value);
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = unshowableField(item);
-      if (found !== undefined) return found;
-    }
-  } else if (isObject(value)) {
-    for (const [key, item] of Object.entries(value)) {
-      const found = unshowableIn(key) ?? unshowableField(item);
-      if (found !== undefined) return found;
-    }
-  }
-  return undefined;
-}
-
 function parseRecord(value: unknown): { record: AmendmentRecord; skipped: string[] } | string {
   if (!isObject(value)) return "it is not a JSON object.";
   const { bodyOfLaw, law, lawApprovedOn, effectiveDate, pdf, scan, operations } = value;
   // Checked before anything else, so that no such character reaches the lawyer's screen in a message either.
   for (const [field, held] of Object.entries({ bodyOfLaw, law, lawApprovedOn, effectiveDate, pdf, scan })) {
-    const found = unshowableField(held);
+    const found = unshowableIn(held);
     if (found !== undefined) return `"${field}" has ${UNSHOWABLE_SAYS} (${found}).`;
   }
   if (Array.isArray(operations)) {
     for (const [i, operation] of operations.entries()) {
       const where = `operation ${i + 1} in "operations"`;
       if (!isObject(operation)) continue;
-      const inWording = unshowableField(operation.wording);
+      const inWording = unshowableIn(operation.wording);
       if (inWording !== undefined) return `${where} has wording with ${UNSHOWABLE_SAYS} (${inWording}).`;
-      const elsewhere = unshowableField({ ...operation, wording: undefined });
+      const elsewhere = unshowableIn({ ...operation, wording: undefined });
       if (elsewhere !== undefined) return `${where} has ${UNSHOWABLE_SAYS} (${elsewhere}).`;
     }
   }
