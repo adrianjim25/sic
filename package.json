@@ -1,0 +1,13 @@
+{
+  "name": "lex-workbench",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "start:fixture": "node src/main.ts test/fixtures/library",
+    "test": "node --test \"test/**/*.test.ts\""
+  }
+}

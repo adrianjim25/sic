@@ -1,0 +1,201 @@
+{
+  "bodiesOfLaw": [
+    {
+      "shortName": "huertos",
+      "title": "Ley de Huertos Comunitarios de Villa Inventada",
+      "provisionWord": "Artículo",
+      "provisions": [
+        {
+          "address": {
+            "bodyOfLaw": "huertos",
+            "number": "1"
+          },
+          "identity": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "1",
+            "source": "compilacion-2025"
+          },
+          "title": "Título breve.",
+          "structure": [
+            {
+              "level": "Título",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            },
+            {
+              "level": "Capítulo",
+              "number": "1",
+              "name": "Nombre y propósito"
+            }
+          ],
+          "text": [
+            "Esta Ley se conocerá como la Ley de Huertos Comunitarios de Villa Inventada."
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "huertos",
+            "number": "2"
+          },
+          "identity": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "2",
+            "source": "compilacion-2025"
+          },
+          "title": "Propósito.",
+          "structure": [
+            {
+              "level": "Título",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            },
+            {
+              "level": "Capítulo",
+              "number": "1",
+              "name": "Nombre y propósito"
+            }
+          ],
+          "text": [
+            "El propósito de esta Ley es fomentar el cultivo de alimentos en terrenos públicos en desuso.",
+            "Se reconoce el derecho de los vecinos a organizarse para ese fin."
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "huertos",
+            "number": "3"
+          },
+          "identity": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "3",
+            "source": "compilacion-2025"
+          },
+          "title": "Definiciones.",
+          "structure": [
+            {
+              "level": "Título",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            },
+            {
+              "level": "Capítulo",
+              "number": "2",
+              "name": "Definiciones"
+            }
+          ],
+          "text": [
+            "Para fines de esta Ley, “huerto” significa un terreno público que la Junta asigna a un grupo de vecinos para el cultivo."
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "huertos",
+            "number": "4"
+          },
+          "identity": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "4",
+            "source": "compilacion-2025"
+          },
+          "title": "Creación de la Junta.",
+          "structure": [
+            {
+              "level": "Título",
+              "number": "II",
+              "name": "ADMINISTRACIÓN DE LOS HUERTOS"
+            },
+            {
+              "level": "Capítulo",
+              "number": "1",
+              "name": "La Junta"
+            }
+          ],
+          "text": [
+            "Se crea la Junta de Huertos Comunitarios, compuesta por cinco miembros nombrados por el Alcalde."
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "huertos",
+            "number": "4-A"
+          },
+          "identity": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "4-A",
+            "source": "compilacion-2025"
+          },
+          "title": "Quórum.",
+          "structure": [
+            {
+              "level": "Título",
+              "number": "II",
+              "name": "ADMINISTRACIÓN DE LOS HUERTOS"
+            },
+            {
+              "level": "Capítulo",
+              "number": "1",
+              "name": "La Junta"
+            }
+          ],
+          "text": [
+            "Tres miembros constituirán quórum. Las decisiones se tomarán por mayoría de los presentes, salvo lo dispuesto en el Artículo 6 de esta Ley."
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "huertos",
+            "number": "5"
+          },
+          "identity": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "5",
+            "source": "compilacion-2025"
+          },
+          "title": "Solicitud de permiso.",
+          "structure": [
+            {
+              "level": "Título",
+              "number": "II",
+              "name": "ADMINISTRACIÓN DE LOS HUERTOS"
+            },
+            {
+              "level": "Capítulo",
+              "number": "2",
+              "name": "Permisos"
+            }
+          ],
+          "text": [
+            "Todo grupo de vecinos podrá solicitar a la Junta un permiso para cultivar un huerto & cuidarlo por un término de dos años."
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "huertos",
+            "number": "6"
+          },
+          "identity": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "6",
+            "source": "compilacion-2025"
+          },
+          "title": "Revocación.",
+          "structure": [
+            {
+              "level": "Título",
+              "number": "II",
+              "name": "ADMINISTRACIÓN DE LOS HUERTOS"
+            },
+            {
+              "level": "Capítulo",
+              "number": "2",
+              "name": "Permisos"
+            }
+          ],
+          "text": [
+            "La Junta podrá revocar un permiso por voto unánime de sus miembros cuando el huerto quede abandonado por más de seis meses."
+          ]
+        }
+      ]
+    }
+  ]
+}
