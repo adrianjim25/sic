@@ -3,7 +3,7 @@
 //
 // The Reader writes two kinds of thing: an approval, from the review page
 // (issue #13), and the lawyer's additions, from the forms on each card
-// (issue #21). Every request that writes is refused unless it comes from the
+// (issues #21 and #23). Every request that writes is refused unless it comes from the
 // Reader's own pages, so another website open in the lawyer's browser cannot
 // approve or add anything. For approvals, the passphrase is what keeps out
 // programs on this computer; for additions, that refusal and git history are
@@ -85,7 +85,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       void approve(request, response, { shortName: approving[1], name: approving[2] });
       return;
     }
-    const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|compared)$/.exec(target.pathname);
+    const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared)$/.exec(target.pathname);
     if (adding) {
       if (request.method !== "POST") {
         response.writeHead(405, { allow: "POST" }).end();
@@ -233,7 +233,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
 
   /**
    * Makes one change to the lawyer's additions, from a form on a card: adds,
-   * edits or removes an also-read link, or records that the lawyer compared a
+   * edits or removes an also-read link or a note, or records that the lawyer compared a
    * provision with its page today. A change that is made returns the lawyer
    * to the card; one that is refused says why, and changes nothing.
    */
@@ -251,7 +251,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       }
       const form = await formOf(request);
       if (form === undefined) return refuse(413, "The change sent more than a form on the Reader's page holds. Nothing was changed.");
-      const from = heldWithIdentity(build, form.get(what === "compared" ? "identity" : "from") ?? "");
+      const from = heldWithIdentity(build, form.get(what.startsWith("also-read/") ? "from" : "identity") ?? "");
       if (!from) return refuse(404, "The provision the form was on is not in the Library. Nothing was changed.");
       const fromBody = from.body.shortName;
       const fromIdentity = formatIdentity(from.numbered.identity);
@@ -273,6 +273,12 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
         change = await additions.editAlsoRead(fromBody, fromIdentity, form.get("to") ?? "", form.get("reason") ?? "");
       } else if (what === "also-read/remove") {
         change = await additions.removeAlsoRead(fromBody, fromIdentity, form.get("to") ?? "");
+      } else if (what === "note/add") {
+        change = await additions.addNote(fromBody, { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address), text: form.get("text") ?? "" });
+      } else if (what === "note/edit") {
+        change = await additions.editNote(fromBody, fromIdentity, form.get("text") ?? "");
+      } else if (what === "note/remove") {
+        change = await additions.removeNote(fromBody, fromIdentity);
       } else {
         // The record names the words compared, so it never passes for a comparison of words that replace them.
         const status = statusOf(build, watch, additions, from.body, from.numbered);
@@ -481,7 +487,8 @@ function fromTheReader(request: IncomingMessage): boolean {
   return request.headers.origin === `http://${request.headers.host}` && (site === undefined || site === "same-origin");
 }
 
-// The review page's form holds a passphrase and one fingerprint for each operation.
+// The review page's form holds a passphrase and one fingerprint for each operation; a note's
+// form holds up to LONGEST_NOTE characters, each at most nine bytes once the browser encodes it.
 const LONGEST_FORM = 64 * 1024;
 
 /** A form sent by POST, or undefined when it is longer than the review page's form can be. Held only in memory. */

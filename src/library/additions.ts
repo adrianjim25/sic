@@ -1,5 +1,5 @@
-// The lawyer's additions (GLOSSARY.md; issue #21), so far also-read links, and
-// beside them the lawyer's records of comparing a provision with its PDF page,
+// The lawyer's additions (GLOSSARY.md): also-read links (issue #21) and notes
+// (issue #23), and beside them the lawyer's records of comparing a provision with its PDF page,
 // which are the lawyer's too but are not additions. Each body of law's are
 // kept in one plain file, <library>/additions/<short name>.json,
 // laid out to be read without the tool and committed, so git holds their
@@ -36,6 +36,9 @@ export const ADDITIONS_FOLDER = "additions";
 /** The longest reason an also-read link may have: one line. */
 export const LONGEST_REASON = 300;
 
+/** The longest note the lawyer may write on one provision. */
+export const LONGEST_NOTE = 5_000;
+
 /** A provision an addition attaches to: its identity, and its address when the addition was made. */
 export interface Attached {
   identity: string;
@@ -49,6 +52,11 @@ export interface AlsoReadLink {
   reason: string;
 }
 
+/** The lawyer's plain note on a provision or rule group. There is at most one on each. */
+export interface Note extends Attached {
+  text: string;
+}
+
 /** The lawyer's record that they compared a provision's words with its PDF page, on the date given, and which words they were (status.ts). */
 export interface PageComparison extends Attached {
   on: string;
@@ -58,6 +66,7 @@ export interface PageComparison extends Attached {
 /** What one body of law's file holds. */
 interface AdditionsFile {
   alsoRead: AlsoReadLink[];
+  notes: Note[];
   comparedWithPage: PageComparison[];
 }
 
@@ -118,6 +127,16 @@ export class Additions {
     return [...this.files.values()].flatMap((file) => file.alsoRead.filter((link) => link.from.identity === identity && this.held.has(identity)));
   }
 
+  /** The lawyer's note on a provision, if they have written one. */
+  noteOn(identity: string): Note | undefined {
+    if (!this.held.has(identity)) return undefined;
+    for (const file of this.files.values()) {
+      const found = file.notes.find((note) => note.identity === identity);
+      if (found) return found;
+    }
+    return undefined;
+  }
+
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
   comparisonOf(identity: string): PageComparison | undefined {
     if (!this.held.has(identity)) return undefined;
@@ -157,6 +176,38 @@ export class Additions {
       const at = file.alsoRead.findIndex(sameLink(from, to));
       if (at < 0) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
       file.alsoRead.splice(at, 1);
+      return undefined;
+    });
+  }
+
+  addNote(shortName: string, note: Note): Promise<Change> {
+    const text = noteText(note.text);
+    if (typeof text !== "string") return Promise.resolve(text);
+    return this.change(shortName, (file) => {
+      if (file.notes.some((n) => n.identity === note.identity)) {
+        return refused(409, `There is already a note on ${note.addressAtTheTime}. Edit it instead. Nothing was changed.`);
+      }
+      file.notes.push({ ...note, text });
+      return undefined;
+    });
+  }
+
+  editNote(shortName: string, identity: string, typed: string): Promise<Change> {
+    const text = noteText(typed);
+    if (typeof text !== "string") return Promise.resolve(text);
+    return this.change(shortName, (file) => {
+      const note = file.notes.find((n) => n.identity === identity);
+      if (!note) return refused(404, "That note is not in the additions file. Nothing was changed.");
+      note.text = text;
+      return undefined;
+    });
+  }
+
+  removeNote(shortName: string, identity: string): Promise<Change> {
+    return this.change(shortName, (file) => {
+      const at = file.notes.findIndex((n) => n.identity === identity);
+      if (at < 0) return refused(404, "That note is not in the additions file. Nothing was changed.");
+      file.notes.splice(at, 1);
       return undefined;
     });
   }
@@ -225,7 +276,7 @@ export class Additions {
     try {
       text = await readFile(this.pathOf(shortName), "utf8");
     } catch (error) {
-      if (isObject(error) && error.code === "ENOENT") return { alsoRead: [], comparedWithPage: [] };
+      if (isObject(error) && error.code === "ENOENT") return { alsoRead: [], notes: [], comparedWithPage: [] };
       return `${error instanceof Error ? error.message : error}.`;
     }
     return parseAdditionsFile(text);
@@ -240,6 +291,9 @@ export class Additions {
           problems.push(`The also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime} names ${end.identity}, which is not in the Library.`);
         }
       }
+    }
+    for (const note of file.notes) {
+      if (!this.held.has(note.identity)) problems.push(`The note on ${note.addressAtTheTime} names ${note.identity}, which is not in the Library.`);
     }
     for (const comparison of file.comparedWithPage) {
       if (!this.held.has(comparison.identity)) problems.push(`The comparison recorded on ${comparison.on} names ${comparison.identity}, which is not in the Library.`);
@@ -307,6 +361,20 @@ function refused(status: number, reason: string): Change {
   return { kind: "refused", status, reason };
 }
 
+/**
+ * A note as it is kept: line breaks written as one newline, with the blank
+ * space around it trimmed. It may run to several lines and paragraphs, and
+ * holds no other character that hides what is written.
+ */
+function noteText(typed: string): string | Change {
+  const text = typed.replace(/\r\n?/g, "\n").trim();
+  return isNoteText(text) ? text : refused(400, `A note needs some text, up to ${LONGEST_NOTE} characters. Nothing was changed.`);
+}
+
+function isNoteText(value: unknown): value is string {
+  return typeof value === "string" && value.trim() !== "" && value.length <= LONGEST_NOTE && !/[\p{Cf}\p{Zl}\p{Zp}]|(?![\n\t])\p{Cc}/u.test(value);
+}
+
 function checkReason(reason: string): Change | undefined {
   return isLine(reason.trim(), LONGEST_REASON) ? undefined : refused(400, `An also-read link needs a reason of one line, up to ${LONGEST_REASON} characters. Nothing was changed.`);
 }
@@ -317,6 +385,7 @@ function laidOut(file: AdditionsFile): string {
     {
       about: "The lawyer's own additions, written from the Reader. They are the lawyer's judgment, never the text of the law.",
       alsoRead: file.alsoRead,
+      notes: file.notes,
       comparedWithPage: file.comparedWithPage,
     },
     null,
@@ -333,14 +402,16 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     return "it is not JSON.";
   }
   if (!isObject(value)) return "it is not a JSON object.";
-  const unknown = unknownFieldOf(value, ["about", "alsoRead", "comparedWithPage"]);
+  const unknown = unknownFieldOf(value, ["about", "alsoRead", "notes", "comparedWithPage"]);
   if (unknown !== undefined) return `it has a field the tool does not know: "${unknown}".`;
   const links: unknown = value.alsoRead ?? [];
+  const notes: unknown = value.notes ?? [];
   const comparisons: unknown = value.comparedWithPage ?? [];
   if (!Array.isArray(links)) return `"alsoRead" is not a list.`;
+  if (!Array.isArray(notes)) return `"notes" is not a list.`;
   if (!Array.isArray(comparisons)) return `"comparedWithPage" is not a list.`;
 
-  const file: AdditionsFile = { alsoRead: [], comparedWithPage: [] };
+  const file: AdditionsFile = { alsoRead: [], notes: [], comparedWithPage: [] };
   for (const [i, link] of links.entries()) {
     const from = isObject(link) ? attachedOf(link.from) : undefined;
     const to = isObject(link) ? attachedOf(link.to) : undefined;
@@ -350,6 +421,16 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     const unknown = unknownFieldOf(link, ["from", "to", "reason"]) ?? unknownFieldOf(link.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(link.to, ["identity", "addressAtTheTime"]);
     if (unknown !== undefined) return `link ${i + 1} in "alsoRead" has a field the tool does not know: "${unknown}".`;
     file.alsoRead.push({ from, to, reason: link.reason });
+  }
+  for (const [i, note] of notes.entries()) {
+    const attached = attachedOf(note);
+    if (!isObject(note) || !attached || !isNoteText(note.text)) {
+      return `note ${i + 1} in "notes" does not have an "identity", an "addressAtTheTime" and a "text" of up to ${LONGEST_NOTE} characters.`;
+    }
+    const unknown = unknownFieldOf(note, ["identity", "addressAtTheTime", "text"]);
+    if (unknown !== undefined) return `note ${i + 1} in "notes" has a field the tool does not know: "${unknown}".`;
+    if (file.notes.some((n) => n.identity === attached.identity)) return `note ${i + 1} in "notes" is a second note on ${attached.addressAtTheTime}; a provision has one note.`;
+    file.notes.push({ ...attached, text: note.text });
   }
   for (const [i, comparison] of comparisons.entries()) {
     const attached = attachedOf(comparison);
