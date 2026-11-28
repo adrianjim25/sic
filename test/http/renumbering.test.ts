@@ -16,7 +16,7 @@ import { copyOfFixture } from "../fixtures/copy.ts";
 import { readFile, writeFile } from "node:fs/promises";
 
 import { approve } from "../fixtures/amendments.ts";
-import { addLaw7Record, approveLaw7, enterRiegoLaw, replaceRiegoWithRevisionContainingLaw7 } from "../fixtures/renumbering.ts";
+import { addLaw7Record, approveLaw7, enterRiegoLaw, replaceRiegoWithRevisionContainingLaw7, replaceRiegoWithRevisionMoving25 } from "../fixtures/renumbering.ts";
 import { cardOf, statusOf, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -166,4 +166,40 @@ test("a renumbered rule group shows its former number and the law, and its membe
   assert.equal(visibleText(/<p\b[^>]*class="renumbered"[^>]*>([\s\S]*?)<\/p>/.exec(group)?.[1] ?? ""), "Formerly Norma 2: Ley 8-2026 renumbered it as Norma 7.");
   assert.ok(html.indexOf('data-rule-group="riego 7"') < html.indexOf('data-address="riego 7.1"'));
   assert.equal(visibleText(/<p\b[^>]*class="renumbered"[^>]*>([\s\S]*?)<\/p>/.exec(cardOf(html, "riego 7.12"))?.[1] ?? ""), "Formerly Norma 2.12: Ley 8-2026 renumbered it as Norma 7.12.");
+});
+
+test("a range a renumbering moved a provision out of carries a flag naming it, in the Reader and for agents", async (t) => {
+  const moved = await copyOfFixture();
+  await replaceRiegoWithRevisionMoving25(moved);
+  const other = await startTool(moved);
+  t.after(() => other.stop());
+
+  const html = await (await fetch(other.url)).text();
+  const card = cardOf(html, "riego 3");
+  assert.match(card, /<a class="xref[^"]*\bleft-behind\b[^"]*"[^>]*>Normas 2\.1 a 2\.12<\/a>/);
+  assert.match(card, /popovertarget="peek-riego-7"/);
+  const flag = /<p\b[^>]*class="left-behind"[^>]*>([\s\S]*?)<\/p>/.exec(card)?.[1] ?? "";
+  assert.equal(
+    visibleText(flag).replace(/ ,/g, ","),
+    "Renumbering flag: “Normas 2.1 a 2.12” was written before Ley 8-2026 renumbered the provisions. It covered riego 2.5, which is Norma 7 today and outside it.",
+  );
+  assert.match(flag, /<a\b[^>]*href="#riego-7"[^>]*>Norma 7<\/a>/);
+
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", other.url)));
+  t.after(() => agent.close());
+  const result = await agent.callTool({ name: "get_provision", arguments: { address: "riego 3" } });
+  const answer = JSON.parse((result.content as { type: string; text: string }[])[0]?.text ?? "") as {
+    refersTo: { namingWords: string; address?: string; renumberingFlag?: { statement: string; candidates: string[] } }[];
+  };
+  const flagged = answer.refersTo.filter((r) => r.namingWords === "Normas 2.1 a 2.12" && r.renumberingFlag);
+  assert.deepEqual(flagged, [
+    {
+      namingWords: "Normas 2.1 a 2.12",
+      renumberingFlag: {
+        statement: "“Normas 2.1 a 2.12” was written before Ley 8-2026 renumbered the provisions. It covered riego 2.5, which is riego 7 today and outside it.",
+        candidates: ["riego 7"],
+      },
+    },
+  ]);
 });

@@ -29,6 +29,7 @@ import {
   enterRiegoLaw,
   law7Touches,
   replaceRiegoWithRevisionContainingLaw7,
+  replaceRiegoWithRevisionMoving25,
 } from "../fixtures/renumbering.ts";
 
 const REGISTER = (library: string) => join(library, "registers", "riego.json");
@@ -327,4 +328,22 @@ test("a law that renumbers a rule group and adds a member under its new number a
   assert.deepEqual(report(build)?.amendments?.problems, []);
   assert.equal(identityAt(build, "7.13"), "riego 7.13 from ley-8-2026");
   assert.deepEqual(riego(build)?.ruleGroups.find((g) => g.address.number === "7")?.members.slice(-2), ["7.12", "7.13"]);
+});
+
+test("a range that a renumbering left behind names each provision it covered that the renumbering moved out of it", async () => {
+  // “Las Normas 2.1 a 2.12” in Norma 3(a) was written when 2.5 was among them; Ley 8-2026 makes it Norma 7.
+  const library = await copyOfFixture();
+  await replaceRiegoWithRevisionMoving25(library);
+
+  const build = await buildLibrary(library);
+
+  assert.equal(report(build)?.problem, undefined);
+  const range = riego(build)?.provisions.find((p) => p.address.number === "3")?.crossReferences.find((r) => r.words === "Normas 2.1 a 2.12");
+  assert.ok(range?.kind === "refers");
+  assert.equal(range.targets.length, 11, "today's range does not reach Norma 7");
+  assert.deepEqual(range.leftOut, [{ law: "Ley 8-2026", identity: "riego 2.5 from reglamento-2025", from: "riego 2.5", now: { bodyOfLaw: "riego", number: "7" } }]);
+  // A reference to a single number no law moved has nothing left out.
+  const single = riego(build)?.provisions.find((p) => p.address.number === "4")?.crossReferences.find((r) => r.words === "Norma 3(b)");
+  assert.ok(single?.kind === "refers");
+  assert.equal(single.leftOut, undefined);
 });

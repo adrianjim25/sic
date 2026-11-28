@@ -120,3 +120,27 @@ export async function replaceRiegoWithRevisionContainingLaw7(library: string, ed
   await rm(`${law7RecordOf(library)}.approval.json`, { force: true });
   await signRegisterWithTestPassphrase(library, "riego");
 }
+
+/**
+ * Replaces riego's base text with a revision that already contains Ley
+ * 8-2026, which moves Norma 2.5 out of the rule group 2 to a Norma 7 at the
+ * end, and signs it and the register, as the lawyer would.
+ */
+export async function replaceRiegoWithRevisionMoving25(library: string): Promise<void> {
+  const file = join(library, "bodies", "riego", "texto.txt");
+  const text = await readFile(file, "utf8");
+  const moved = "Norma 2.5. Quinto turno.\nEl quinto turno comienza a las nueve.\n\n";
+  if (!text.includes(moved)) throw new Error("the fixture no longer prints Norma 2.5 as this helper expects");
+  await writeFile(file, `${text.replace(moved, "")}\nNorma 7. Quinto turno.\nEl quinto turno comienza a las nueve.\n`);
+  await signWithTestPassphrase(library, file);
+  const registerFile = join(library, "registers", "riego.json");
+  const register = JSON.parse(await readFile(registerFile, "utf8"));
+  register.laws.push({
+    law: "Ley 8-2026",
+    link: "https://leyes.villa-inventada.example/ley-8-2026",
+    includedInBaseText: { es: true },
+    touches: [{ operation: "renumber", identity: "riego 2.5 from reglamento-2025", addressAtTheTime: "riego 2.5", becomes: "riego 7" }],
+  });
+  await writeFile(registerFile, JSON.stringify(register, null, 2));
+  await signRegisterWithTestPassphrase(library, "riego");
+}

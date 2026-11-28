@@ -352,7 +352,15 @@ class Answers {
           break;
       }
       const seen = new Set<string>();
-      return reference.targets.flatMap((target): object[] => {
+      // A provision a range covered when its words were written, which a renumbering moved out of it: named apart, since the range does not name it today.
+      const leftOut = (reference.leftOut ?? []).map((out) => ({
+        namingWords: reference.words,
+        renumberingFlag: {
+          statement: `“${reference.words}” was written before ${out.law} renumbered the provisions. It covered ${out.from}, which is ${formatAddress(out.now)} today and outside it.`,
+          candidates: [formatAddress(out.now)],
+        },
+      }));
+      const named = reference.targets.flatMap((target): object[] => {
         const key = formatAddress(target.address);
         if (seen.has(key)) return [];
         seen.add(key);
@@ -364,6 +372,7 @@ class Answers {
         const flag = target.status === "inciso not found" ? { statement: `${formatAddress(wholeOf(target.address))} has no inciso ${target.inciso}.` } : {};
         return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), address: key, ...flag, ...renumberingFlagOf(reference.words, target) }];
       });
+      return [...named, ...leftOut];
     });
   }
 

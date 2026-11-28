@@ -123,7 +123,7 @@ export interface NumberedText {
   crossReferences: CrossReference[];
 }
 
-export type { CrossReference, CrossReferenceReport, Place, Resolved, Target } from "./cross-references.ts";
+export type { CrossReference, CrossReferenceReport, LeftOut, Place, Resolved, Target } from "./cross-references.ts";
 
 export type Provision = NumberedText;
 

@@ -13,7 +13,8 @@
 
 import { formatAddress, formatIdentity } from "./address.ts";
 import type { AppliedOperation } from "./amendments.ts";
-import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
+import type { BuiltBodyOfLaw, NumberedText, Target } from "./build.ts";
+import type { LeftOut } from "./cross-references.ts";
 import type { BodyOfLawDefinition } from "./definition.ts";
 import type { Language, RegisterContents, RegisterLaw } from "./register.ts";
 
@@ -61,6 +62,34 @@ export function baseTextAddresses(register: Pick<RegisterContents, "bodyOfLaw" |
   return new Map([...walked].map(([identity, address]) => [address, identity]));
 }
 
+/**
+ * Every identity in the history, in the order of the text as the laws left
+ * it, renumbering aside: the first base text's order, with each provision a
+ * law adds just after the one it follows. A renumbering changes numbers, not
+ * this order, so it says which provisions a range covered at any time.
+ */
+export function identitiesInOrder(register: Pick<RegisterContents, "laws" | "identities">): string[] {
+  const order = [...register.identities];
+  for (const law of register.laws) {
+    const lastAfter = new Map<string, string>();
+    for (const touch of law.touches) {
+      if (touch.operation !== "add" || order.includes(touch.identity)) continue;
+      const at = order.indexOf(lastAfter.get(touch.after) ?? touch.after);
+      if (at === -1) continue;
+      order.splice(at + 1, 0, touch.identity);
+      lastAfter.set(touch.after, touch.identity);
+    }
+  }
+  return order;
+}
+
+/** Each identity's address just before the law at `lawIndex` (every earlier law applied): address → identity. */
+function addressesBefore(register: Pick<RegisterContents, "bodyOfLaw" | "laws" | "identities">, lawIndex: number): Map<string, string> | string {
+  const walked = walk(register, (_law, index) => index < lawIndex, false);
+  if (typeof walked === "string") return walked;
+  return new Map([...walked].map(([identity, address]) => [address, identity]));
+}
+
 /** Every renumbering in the register, in the order of its laws. */
 export function renumberingsOf(register: Pick<RegisterContents, "laws">): Renumbering[] {
   return register.laws.flatMap((law, lawIndex) =>
@@ -104,6 +133,19 @@ export function flagReferencesLeftBehind(served: ServedBody[]): void {
       moves.set(renumbering.from, [...(moves.get(renumbering.from) ?? []), { renumbering, formerly }]);
     }
   }
+  // For a range, which provisions it covered when its words were written: the history's order, and the numbers before each law.
+  const rangeHistory = new Map(
+    served.map(({ body, register, applied }) => [
+      body.shortName,
+      {
+        register,
+        order: identitiesInOrder(register),
+        renumberings: renumberingsInEffect(register, body.baseText.language, applied),
+        before: new Map<number, Map<string, string>>(),
+        byIdentity: new Map([...body.ruleGroups, ...body.provisions].map((n) => [formatIdentity(n.identity), n])),
+      },
+    ]),
+  );
   if (moves.size === 0) return;
   for (const { body, definition, register, applied } of served) {
     const byNumber = new Set(definition.crossReferences.patterns.filter((p) => p.reads === "provisions").map((p) => p.name));
@@ -119,13 +161,14 @@ export function flagReferencesLeftBehind(served: ServedBody[]): void {
       );
       for (const reference of numbered.crossReferences) {
         if (reference.kind !== "refers" || !byNumber.has(reference.pattern)) continue;
+        // Whether the words were written before a law: no law from it on replaced them.
+        const writtenBefore = (bodyOfLaw: string, renumbering: Renumbering) =>
+          bodyOfLaw === body.shortName ? !replacedBy.some((r) => r.index >= renumbering.lawIndex) : !replacedBy.some((r) => r.law === renumbering.law);
+        const leftOut = rangeLeftOut(reference.targets, rangeHistory, writtenBefore);
+        if (leftOut.length > 0) reference.leftOut = leftOut;
         for (const target of reference.targets) {
           const named = `${target.address.bodyOfLaw} ${target.address.number}`;
-          const leftBehind = (moves.get(named) ?? []).filter(({ renumbering }) =>
-            target.address.bodyOfLaw === body.shortName
-              ? !replacedBy.some((r) => r.index >= renumbering.lawIndex)
-              : !replacedBy.some((r) => r.law === renumbering.law),
-          );
+          const leftBehind = (moves.get(named) ?? []).filter(({ renumbering }) => writtenBefore(target.address.bodyOfLaw, renumbering));
           if (leftBehind.length > 0) {
             target.leftBehind = leftBehind.map(({ renumbering, formerly }) => ({ law: renumbering.law, identity: renumbering.identity, formerly: { ...formerly.address } }));
           }
@@ -135,6 +178,62 @@ export function flagReferencesLeftBehind(served: ServedBody[]): void {
   }
 }
 
+interface RangeHistory {
+  register: Pick<RegisterContents, "bodyOfLaw" | "laws" | "identities">;
+  order: string[];
+  renumberings: Renumbering[];
+  /** Addresses before each law, by the law's index, worked out once. */
+  before: Map<number, Map<string, string>>;
+  byIdentity: Map<string, NumberedText>;
+}
+
+/**
+ * The provisions a range covered when its words were written that a law
+ * has since renumbered out of it. A range is a run of targets that share the
+ * range's words; its ends are the numbers as written. For each renumbering
+ * made after the words, the range is read as it stood just before that law:
+ * the provisions between its ends, in the history's order. Any the law moved
+ * that the range does not name today is left out.
+ */
+function rangeLeftOut(
+  targets: Target[],
+  histories: Map<string, RangeHistory>,
+  writtenBefore: (bodyOfLaw: string, renumbering: Renumbering) => boolean,
+): LeftOut[] {
+  const ranges = new Map<string, Target[]>();
+  for (const target of targets) {
+    const key = `${target.at.start}:${target.at.end}`;
+    ranges.set(key, [...(ranges.get(key) ?? []), target]);
+  }
+  const leftOut: LeftOut[] = [];
+  for (const range of ranges.values()) {
+    const [first, last] = [range[0], range.at(-1)];
+    if (!first || !last || range.length < 2) continue;
+    const bodyOfLaw = first.address.bodyOfLaw;
+    const history = histories.get(bodyOfLaw);
+    if (!history) continue;
+    const today = new Set(range.map((t) => `${t.address.bodyOfLaw} ${t.address.number}`));
+    for (const renumbering of history.renumberings) {
+      if (!writtenBefore(bodyOfLaw, renumbering)) continue;
+      let before = history.before.get(renumbering.lawIndex);
+      if (!before) {
+        const walked = addressesBefore(history.register, renumbering.lawIndex);
+        if (typeof walked === "string") continue;
+        history.before.set(renumbering.lawIndex, (before = walked));
+      }
+      const start = history.order.indexOf(before.get(`${bodyOfLaw} ${first.address.number}`) ?? "");
+      const end = history.order.indexOf(before.get(`${bodyOfLaw} ${last.address.number}`) ?? "");
+      const at = history.order.indexOf(renumbering.identity);
+      if (start === -1 || end === -1 || at < start || at > end) continue;
+      const moved = history.byIdentity.get(renumbering.identity);
+      if (!moved || today.has(formatAddress(moved.address))) continue;
+      if (leftOut.some((l) => l.identity === renumbering.identity && l.law === renumbering.law)) continue;
+      leftOut.push({ law: renumbering.law, identity: renumbering.identity, from: renumbering.from, now: { ...moved.address } });
+    }
+  }
+  return leftOut;
+}
+
 /**
  * Walks the laws the filter takes, from the first base text's identities.
  * With `check`, every touch is checked against the addresses of its time.
@@ -142,18 +241,18 @@ export function flagReferencesLeftBehind(served: ServedBody[]): void {
  */
 function walk(
   register: Pick<RegisterContents, "bodyOfLaw" | "laws" | "identities">,
-  takes: (law: RegisterLaw) => boolean,
+  takes: (law: RegisterLaw, index: number) => boolean,
   check: boolean,
 ): Map<string, string> | string {
   const addresses = new Map<string, string>();
   for (const identity of register.identities) addresses.set(identity, entryAddressOf(identity));
   const shared = sharedAddress(addresses);
   if (shared !== undefined) return `The identity history gives two provisions the address ${shared}.`;
-  for (const law of register.laws) {
+  for (const [index, law] of register.laws.entries()) {
     // A law the walk does not take is skipped whole: a later law that it does
     // not take either may name a provision this one adds, which the walk never
     // holds. The full walk, which takes every law, checks every touch.
-    if (!takes(law)) continue;
+    if (!takes(law, index)) continue;
     const moves = new Map<string, string>();
     const added = new Map<string, string>();
     const known = (identity: string) => addresses.has(identity) || added.has(identity);

@@ -21,6 +21,7 @@ import type { Address } from "../library/address.ts";
 import { formatAddress, formatIdentity, provisionLink } from "../library/address.ts";
 import type {
   CrossReference,
+  LeftOut,
   BaseTextReport,
   BuiltBodyOfLaw,
   LibraryBuild,
@@ -620,6 +621,14 @@ ${items.join("\n")}
     const flags: string[] = [];
     for (const reference of numbered.crossReferences) {
       if (reference.kind !== "refers") continue;
+      // A provision a range covered when its words were written, which a renumbering moved out of it.
+      for (const out of reference.leftOut ?? []) {
+        const now = this.numbered.get(formatAddress(out.now));
+        const today = now ? this.linkToCard(now.body, out.now) : escapeHtml(formatAddress(out.now));
+        flags.push(
+          `<p class="left-behind">Renumbering flag: “${escapeHtml(reference.words)}” was written before ${escapeHtml(out.law)} renumbered the provisions. It covered ${escapeHtml(out.from)}, which is ${today} today and outside it.</p>`,
+        );
+      }
       const seen = new Set<string>();
       for (const target of reference.targets) {
         for (const left of target.leftBehind ?? []) {
@@ -682,7 +691,7 @@ ${renderParagraphs(numbered)}
       places.set(key, [...(places.get(key) ?? []), target]);
     }
     // A reference that names one place is a link on all its words; one that names several, a link on each.
-    if (places.size === 1) return this.renderLink(reference.words, reference.targets);
+    if (places.size === 1) return this.renderLink(reference.words, reference.targets, reference.leftOut ?? []);
     let out = "";
     let at = reference.at.start;
     for (const targets of places.values()) {
@@ -700,7 +709,7 @@ ${renderParagraphs(numbered)}
    * provision's words only; the stylesheet draws its mark. A target that does
    * not exist is shown as missing.
    */
-  private renderLink(words: string, targets: Target[]): string {
+  private renderLink(words: string, targets: Target[], leftOut: LeftOut[] = []): string {
     const held = targets.filter((t) => t.status !== "missing");
     const first = held[0];
     if (!first) {
@@ -709,12 +718,17 @@ ${renderParagraphs(numbered)}
     }
     const flags = held.flatMap((t) => (t.status === "inciso not found" ? [`${formatAddress(t.address)} has no inciso ${t.inciso}.`] : []));
     const left = targets.flatMap((t) => t.leftBehind ?? []);
-    const renumbered = left.map((l) => `${l.law} renumbered the provisions after these words were written; the provision that held the number is ${formatAddress(l.formerly)} today.`);
-    const classes = ["xref", ...(flags.length > 0 ? ["inciso-not-found"] : []), ...(left.length > 0 ? ["left-behind"] : [])];
+    const renumbered = [
+      ...left.map((l) => `${l.law} renumbered the provisions after these words were written; the provision that held the number is ${formatAddress(l.formerly)} today.`),
+      ...leftOut.map((l) => `${l.law} renumbered ${l.from}, which these words covered, as ${formatAddress(l.now)}.`),
+    ];
+    const classes = ["xref", ...(flags.length > 0 ? ["inciso-not-found"] : []), ...(renumbered.length > 0 ? ["left-behind"] : [])];
     const title = flags.length + renumbered.length > 0 ? [...flags, ...renumbered].join(" ") : formatAddress(first.address);
     const link = `<a class="${classes.join(" ")}" href="#${escapeHtml(idOf(first.address))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
     // Both candidates can be peeked at: the provision that holds the number today, and the one that held it.
-    const named = [...new Map([...held.map((t) => wholeOf(t.address)), ...left.map((l) => wholeOf(l.formerly))].map((a) => [formatAddress(a), a])).values()];
+    const named = [
+      ...new Map([...held.map((t) => wholeOf(t.address)), ...left.map((l) => wholeOf(l.formerly)), ...leftOut.map((l) => wholeOf(l.now))].map((a) => [formatAddress(a), a])).values(),
+    ];
     const peeks = named.map((address) => {
       const key = formatAddress(address);
       const found = this.numbered.get(key);
