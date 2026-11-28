@@ -76,3 +76,38 @@ test("the check report and the Reader show that the mechanical check passed on t
   const section = /<section\b[^>]*data-body-of-law="rpc"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
   assert.match(section, /<p\b[^>]*class="check passed"[^>]*>Mechanical check passed on <time datetime="\d{4}-\d{2}-\d{2}">/);
 });
+
+test("the chapter rail lists the ten chapters of the Rules, and each one jumps to its heading", async () => {
+  const page = await (await fetch(tool.url)).text();
+  const rail = /<nav class="rail"[^>]*>([\s\S]*?)<\/nav>/.exec(page)?.[1] ?? "";
+  const hrefs = [...rail.matchAll(/href="#([^"]*)"/g)].map(([, id]) => id);
+  assert.deepEqual(hrefs, ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"].map((n) => `rpc-capitulo-${n}`));
+  for (const id of hrefs) assert.match(page, new RegExp(`<h2\\b[^>]*\\bid="${id}"`));
+  assert.ok(rail.includes("Capítulo I</span> <span class=\"name\">ALCANCE DE ESTAS REGLAS"));
+});
+
+test("typing 52.2 jumps to Regla 52.2, and a rule group's number to the group", async () => {
+  const jump = (to: string) => fetch(new URL(`/jump?to=${encodeURIComponent(to)}`, tool.url), { redirect: "manual" });
+  assert.equal((await jump("52.2")).headers.get("location"), "/#rpc-52.2");
+  assert.equal((await jump("Regla 47")).headers.get("location"), "/#rpc-47");
+  assert.equal((await jump("36")).headers.get("location"), "/#rpc-36");
+  const page = await (await fetch(tool.url)).text();
+  assert.match(page, /<article\b[^>]*\bid="rpc-52\.2"/);
+  assert.match(page, /<div class="rule-group" id="rpc-36"/);
+
+  // There is no Regla 52.9 and no Regla 75; neither lands on a neighbour.
+  for (const to of ["52.9", "75"]) {
+    const response = await jump(to);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("location"), null);
+  }
+});
+
+test("searching \"apelacion\" finds \"apelación\", whatever the case", async () => {
+  for (const q of ["apelacion", "APELACIÓN"]) {
+    const page = await (await fetch(new URL(`/search?q=${encodeURIComponent(q)}`, tool.url))).text();
+    const marked = [...page.matchAll(/<mark>([^<]*)<\/mark>/g)].map(([, words]) => words);
+    assert.ok(marked.includes("apelación"), `searching ${q} marks "apelación"`);
+    assert.ok(marked.every((words) => /^apelaci[oó]n$/i.test(words)), `searching ${q} marks only the word: ${marked.join(", ")}`);
+  }
+});

@@ -106,3 +106,73 @@ p.check {
   font: 0.9rem/1.5 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
+
+/* The masthead's boxes: go to a number, and search by words. */
+.masthead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
+.masthead a.tool { color: inherit; text-decoration: none; }
+.masthead form { margin: 0; font-weight: 400; color: var(--muted); }
+.masthead form.jump { margin-left: auto; }
+.masthead input {
+  font: 0.85rem/1.4 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.2rem 0.45rem;
+}
+.masthead input[name="q"] { width: 14rem; }
+
+/* A jump lands a heading or card just under the sticky masthead, not behind it. */
+.provision, .rule-group, h2.structure { scroll-margin-top: 4.5rem; }
+
+/* The chapter rail: a list of links in the margin on a wide screen, above the text on a narrow one. */
+.rail { font: 0.8rem/1.4 system-ui, sans-serif; margin: 0 0 1.5rem; }
+.rail .rail-body { margin: 0 0 0.4rem; font-weight: 600; color: var(--muted); }
+.rail ol { list-style: none; margin: 0; padding: 0; }
+.rail li { margin: 0 0 0.3rem; }
+.rail a { color: var(--ink); text-decoration: none; }
+.rail a:hover .name { text-decoration: underline; }
+.rail .level { color: var(--accent); font-weight: 600; margin-right: 0.25rem; }
+.rail .name { text-transform: lowercase; }
+.rail .name::first-letter { text-transform: uppercase; }
+@media (min-width: 78rem) {
+  .rail {
+    position: fixed;
+    top: 4rem;
+    left: 1.5rem;
+    width: 14rem;
+    max-height: calc(100vh - 5rem);
+    overflow-y: auto;
+  }
+}
+
+.keys { font: 0.75rem/1.4 system-ui, sans-serif; color: var(--muted); margin: 0 0 1rem; }
+.keys kbd {
+  font: 600 0.75rem/1 ui-monospace, monospace;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0.05rem 0.3rem;
+  background: var(--card);
+}
+
+/* What a jump or a search answers. */
+.nothing-found {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  background: var(--card);
+  font: 0.95rem/1.5 system-ui, sans-serif;
+}
+.found { font: 0.9rem/1.4 system-ui, sans-serif; color: var(--muted); }
+ol.results { list-style: none; margin: 0; padding: 0; }
+li.result {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.75rem 1.1rem;
+  margin: 0 0 0.75rem;
+}
+li.result a { color: var(--accent); font-weight: 600; text-decoration: none; }
+li.result a .title { color: var(--ink); font-weight: 400; }
+li.result .sentence { margin: 0.35rem 0 0; }
+mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: inherit; border-radius: 2px; padding: 0 0.1rem; }

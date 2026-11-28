@@ -5,12 +5,14 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { readFile } from "node:fs/promises";
 
 import type { LibraryBuild } from "./library/build.ts";
-import { renderReaderPage } from "./reader/page.ts";
+import { findByNumber, searchWords } from "./library/query.ts";
+import { anchorOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
 
 const STYLESHEET = new URL("./reader/reader.css", import.meta.url);
+const SCRIPT = new URL("./reader/reader.js", import.meta.url);
 
 export interface ServingTool {
   server: Server;
@@ -21,6 +23,7 @@ export interface ServingTool {
 export async function serve(build: LibraryBuild, port: number): Promise<ServingTool> {
   const page = renderReaderPage(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
+  const script = await readFile(SCRIPT, "utf8");
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (!fromThisMachine(request)) {
@@ -31,15 +34,33 @@ export async function serve(build: LibraryBuild, port: number): Promise<ServingT
       response.writeHead(405, { allow: "GET, HEAD" }).end();
       return;
     }
-    const path = pathOf(request.url);
-    if (path === undefined) {
+    const target = targetOf(request.url);
+    const path = target?.pathname;
+    if (target === undefined) {
       send(response, 400, "text/plain; charset=utf-8", "Bad request\n");
+    } else if (path === "/jump") {
+      jump(response, target.searchParams.get("to") ?? "");
+    } else if (path === "/search") {
+      send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? "")));
     } else if (path === "/") {
       send(response, 200, "text/html; charset=utf-8", page);
     } else if (path === "/reader.css") {
       send(response, 200, "text/css; charset=utf-8", stylesheet);
+    } else if (path === "/reader.js") {
+      send(response, 200, "text/javascript; charset=utf-8", script);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
+    }
+  };
+
+  // A number held once goes straight to its card. Any other answer is a page
+  // that says what was found, and never sends the lawyer to a near guess.
+  const jump = (response: ServerResponse, typed: string) => {
+    const found = findByNumber(build.library, typed);
+    if (found.length === 1) {
+      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(found[0].numbered.address))}` }).end();
+    } else {
+      send(response, found.length === 0 ? 404 : 200, "text/html; charset=utf-8", renderJumpAnswer(typed, found));
     }
   };
 
@@ -63,11 +84,11 @@ export async function serve(build: LibraryBuild, port: number): Promise<ServingT
   return { server, url: `http://${LOOPBACK}:${boundPort}/` };
 }
 
-/** The path a request asks for, or undefined when its target is not a path at all. */
-function pathOf(target: string | undefined): string | undefined {
+/** What a request asks for, or undefined when its target is not a path at all. */
+function targetOf(target: string | undefined): URL | undefined {
   if (!target?.startsWith("/")) return undefined;
   try {
-    return new URL(target, "http://localhost").pathname;
+    return new URL(target, "http://localhost");
   } catch {
     return undefined;
   }
