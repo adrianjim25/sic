@@ -322,3 +322,24 @@ test("a removal sent from a page that showed an older note is refused and remove
   assert.equal(current.status, 303);
   assert.deepEqual(await storedNotes(library, "huertos"), []);
 });
+
+test("after another copy of the tool changes a note, a refused change lets the lawyer read the newer note and edit it", async (t) => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "additions"));
+  await writeFile(join(library, "additions", "huertos.json"), JSON.stringify({ notes: [{ identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6", text: "La nota original." }] }));
+  const [first, second] = await Promise.all([startTool(library), startTool(library)]);
+  t.after(() => Promise.all([first.stop(), second.stop()]).then(() => undefined));
+
+  const edited = await submit(first, formOn(cardOf(await readerPage(first), "huertos 6"), "edit-note"), { text: "La nota corregida en la primera copia." });
+  assert.equal(edited.status, 303);
+
+  const stale = await submit(second, formOn(cardOf(await readerPage(second), "huertos 6"), "edit-note"), { text: "Un borrador en la segunda copia." });
+  assert.equal(stale.status, 409, "the second copy's page showed the original note");
+
+  // Reading the page again, as the refusal says, shows the newer note, and an edit from it is made.
+  const again = cardOf(await readerPage(second), "huertos 6");
+  assert.ok(noteOf(again).includes("La nota corregida en la primera copia."), noteOf(again));
+  const retried = await submit(second, formOn(again, "edit-note"), { text: "Un borrador en la segunda copia." });
+  assert.equal(retried.status, 303);
+  assert.deepEqual((await storedNotes(library, "huertos")).map((n) => n.text), ["Un borrador en la segunda copia."]);
+});

@@ -264,7 +264,15 @@ export class Additions {
       return refused(409, `The additions file for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
     }
     const refusal = apply(read);
-    if (refusal) return refusal;
+    if (refusal) {
+      // A change refuses before it alters anything, so `read` is still the file as it is. This copy
+      // shows it from now on: a change another copy made since appears once the lawyer reads the
+      // page again, and the same refusal is not repeated against an old view.
+      this.files.set(shortName, read);
+      this.problemsOf.set(shortName, { shortName, problems: this.unheld(read) });
+      this.version++;
+      return refusal;
+    }
     const path = this.pathOf(shortName);
     // Written whole and then moved into place, so the file is never left half written.
     const temporary = `${path}.${process.pid}.writing`;
