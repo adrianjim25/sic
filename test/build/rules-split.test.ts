@@ -128,29 +128,54 @@ test("a rule group holds its own words before its first member, and lists its me
   assert.ok(fifty?.text[0].words.startsWith("Ningún error en la admisión o exclusión de prueba"));
 });
 
-test("the title page and the Secretariado's note are front matter, not a provision", () => {
-  assert.equal(rules.frontMatter.length, 2);
-  assert.ok(rules.frontMatter[1].endsWith("contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023."));
+test("the titles are front matter and the Secretariado's footnote is a compiler's note, neither a provision", () => {
+  assert.deepEqual(rules.frontMatter, [
+    "REGLAS DE PROCEDIMIENTO CIVIL DE PUERTO RICO (según enmendadas)1",
+    // Page 15, above Capítulo I.
+    "REGLAS DE PROCEDIMIENTO CIVIL DE PUERTO RICO",
+  ]);
+  assert.equal(rules.compilersNotes.length, 1);
+  assert.ok(rules.compilersNotes[0].startsWith("1 Aprobadas por el Tribunal Supremo de Puerto Rico mediante Resolución ER-2009-03"));
+  assert.ok(rules.compilersNotes[0].endsWith("contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023."));
 });
 
 test("the check report lists each excluding rule, the lines it took, and the poppler version", () => {
   const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "rpc");
   assert.ok(report);
+  assert.equal(report.problem, undefined);
   assert.equal(report.file, "reglas-de-procedimiento-civil-marzo-2023.es.pdf");
-  assert.match(report.extraction, /^poppler pdftotext \d+\.\d+\.\d+, -layout/);
+  assert.match(report.extraction ?? "", /^poppler pdftotext \d+\.\d+\.\d+, -layout/);
   assert.deepEqual(
-    report.setAside.map(({ kind, rule, lines }) => ({ kind, rule, lines })),
+    report.setAside.map(({ kind, rule, lines }) => ({ kind, rule: rule.name, lines })),
     [
       // Pages 2 to 14.
       { kind: "exclusion", rule: "Table of contents", lines: 389 },
+      // One on each page of the Rules after the first, pages 16 to 126.
+      { kind: "exclusion", rule: "Running header", lines: 111 },
       // One on each page of the Rules, pages 15 to 126.
-      { kind: "exclusion", rule: "Running header", lines: 112 },
       { kind: "exclusion", rule: "Page number", lines: 112 },
-      { kind: "front matter", rule: "Title page and the Secretariado's note", lines: 9 },
+      // The footnote's six lines.
+      { kind: "compiler's note", rule: "The Secretariado's note on the title page", lines: 6 },
+      // The title's three lines.
+      { kind: "front matter", rule: "Title page", lines: 3 },
+      { kind: "front matter", rule: "Title above the first chapter", lines: 1 },
+    ],
+  );
+});
+
+test("the check report lists each line in a heading's form that was read as text, and each skipped inciso label", () => {
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "rpc");
+  assert.deepEqual(
+    report?.readAsText.map(({ page, words }) => ({ page, words })),
+    [
+      { page: 23, words: "Regla 9." },
+      { page: 43, words: "Regla 22.1." },
+      { page: 115, words: "Regla 45. Si se demuestra al Tribunal que la parte demandada tiene alguna reclamación" },
+      { page: 124, words: "Regla 56.7." },
     ],
   );
   // The PDF prints 4.5's "(c)" in the middle of a line, so no paragraph begins with it.
-  assert.deepEqual(report.skippedLabels, ["4.5 (d) follows (b)"]);
+  assert.deepEqual(report?.skippedLabels, [{ number: "4.5", label: "(d)", follows: "(b)" }]);
 });
 
 function provision(number: string): Provision {

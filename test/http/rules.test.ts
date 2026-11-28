@@ -41,9 +41,11 @@ test("starting the tool writes the check report, with the excluding rules and th
   const report = await readFile(join(library, "check-report.md"), "utf8");
   assert.match(report, /poppler pdftotext \d+\.\d+\.\d+/);
   assert.ok(report.includes("| Table of contents | exclusion | 2–14 | every line | 389 |"));
-  assert.ok(report.includes("| Running header | exclusion | every page | `/^Reglas de Procedimiento Civil de Puerto Rico$/i` | 112 |"));
+  assert.ok(report.includes("| Running header | exclusion | every page | `/^Reglas de Procedimiento Civil de Puerto Rico$/` | 111 |"));
   assert.ok(report.includes("| Page number | exclusion | every page | `/^\\d+$/` | 112 |"));
-  assert.ok(report.includes("| Title page and the Secretariado's note | front matter | 1 | every line | 9 |"));
+  assert.ok(report.includes("| The Secretariado's note on the title page | compiler's note | 1 | from `/^1 Aprobadas por el Tribunal Supremo/` to the end of the page | 6 |"));
+  assert.ok(report.includes("| Title page | front matter | 1 | every line | 3 |"));
+  assert.ok(report.includes("- page 115, line 7: Regla 45. Si se demuestra al Tribunal que la parte demandada tiene alguna reclamación"));
   assert.ok(report.includes("- 4.5 (d) follows (b)"));
 });
 

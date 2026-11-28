@@ -25,6 +25,9 @@ async function main(args: string[]) {
   console.log(
     `Built the Library from ${libraryDir}: ${count(library.bodiesOfLaw.length, "body of law", "bodies of law")}, ${count(provisions, "provision", "provisions")}.`,
   );
+  for (const report of build.checkReport.bodiesOfLaw) {
+    if (report.problem !== undefined) console.error(`No text of ${report.shortName} is served: ${report.problem}`);
+  }
   console.log(describeRecordReport(await reconcileRecord(libraryDir, library)));
   await writeBuildFiles(libraryDir, build);
   console.log(`The check report is in ${CHECK_REPORT_FILE}, and the list of provisions found is in ${PROVISION_LISTS_FOLDER}/.`);

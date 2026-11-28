@@ -11,9 +11,18 @@ Lines set aside by the definition's declared rules, never part of a provision:
 | Rule | Kind | Pages | Lines it takes | Lines with words taken |
 |---|---|---|---|---|
 | Table of contents | exclusion | 2–14 | every line | 389 |
-| Running header | exclusion | every page | `/^Reglas de Procedimiento Civil de Puerto Rico$/i` | 112 |
+| Running header | exclusion | every page | `/^Reglas de Procedimiento Civil de Puerto Rico$/` | 111 |
 | Page number | exclusion | every page | `/^\d+$/` | 112 |
-| Title page and the Secretariado's note | front matter | 1 | every line | 9 |
+| The Secretariado's note on the title page | compiler's note | 1 | from `/^1 Aprobadas por el Tribunal Supremo/` to the end of the page | 6 |
+| Title page | front matter | 1 | every line | 3 |
+| Title above the first chapter | front matter | 15 | `/^REGLAS DE PROCEDIMIENTO CIVIL DE PUERTO RICO$/` | 1 |
+
+Lines printed in a heading's form but read as text, because the line before them does not end a sentence. Check each against the PDF:
+
+- page 23, line 28: Regla 9.
+- page 43, line 24: Regla 22.1.
+- page 115, line 7: Regla 45. Si se demuestra al Tribunal que la parte demandada tiene alguna reclamación
+- page 124, line 13: Regla 56.7.
 
 Inciso labels that skip ahead in their sequence, because the base text leaves one out or prints it where no paragraph begins. Check each against the PDF:
 

@@ -25,8 +25,10 @@ const definition: BodyOfLawDefinition = {
   ],
   ruleGroups: false,
   paragraphs: { startsAt: "blank line" },
+  sentenceEnd: /[.:;]$/,
   incisos: false,
   exclusions: [],
+  compilersNotes: [],
   frontMatter: [],
 };
 

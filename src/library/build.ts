@@ -4,7 +4,8 @@
 // it at every start and serves only its result (ADR 0004).
 //
 // Splitting is by fixed rules taken from each body of law's definition, and
-// no model takes part in it (ADR 0002).
+// no model takes part in it (ADR 0002). A base text that cannot be read or
+// split is reported and set aside; every other body of law is still built.
 
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -14,7 +15,14 @@ import { promisify } from "node:util";
 
 import type { Address, ProvisionIdentity } from "./address.ts";
 import { formatAddress } from "./address.ts";
-import type { BodyOfLawDefinition, HeadingForm, IncisoForm, IncisoSequence, SetAsideRule } from "./definition.ts";
+import type {
+  BodyOfLawDefinition,
+  HeadingForm,
+  IncisoForm,
+  IncisoSequence,
+  ParagraphRule,
+  SetAsideRule,
+} from "./definition.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -27,6 +35,8 @@ export interface BuiltBodyOfLaw {
   provisionWord: string;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
   frontMatter: string[];
+  /** Compiler's notes set aside by the definition's rules, one string per paragraph. They are never a provision's words. */
+  compilersNotes: string[];
   /** The rule groups, in the order of the text. Each one's members are among the provisions. */
   ruleGroups: RuleGroup[];
   /** Every provision, in the order of the text. */
@@ -58,22 +68,25 @@ export interface Paragraph {
   words: string;
 }
 
-export interface Provision {
+/** What a provision and a rule group share: each is cited by its number, under a heading of its own. */
+export interface NumberedText {
   address: Address;
   identity: ProvisionIdentity;
   /** The title as printed after the heading's separator. */
   title: string;
-  /** Where the provision sits, outermost level first. */
+  /** Where it sits, outermost level first. */
   structure: StructureUnit[];
-  /** The base text's pages the provision came from, counted from 1, in order. */
+  /** The base text's pages it came from, counted from 1, in order. */
   pages: number[];
-  /** The provision's words, one entry per paragraph. */
+  /** Its words, one entry per paragraph. */
   text: Paragraph[];
 }
 
-/** A rule heading with numbered provisions beneath it, cited as a whole. */
-export interface RuleGroup extends Provision {
-  /** Its members' numbers, in order. The text is the group's own words before its first member. */
+export type Provision = NumberedText;
+
+/** A rule heading with numbered provisions beneath it, cited as a whole. Its text is its own words before its first member. */
+export interface RuleGroup extends NumberedText {
+  /** Its members' numbers, in order. */
   members: string[];
 }
 
@@ -82,16 +95,22 @@ export interface CheckReport {
   bodiesOfLaw: BaseTextReport[];
 }
 
+export type SetAsideKind = "exclusion" | "compiler's note" | "front matter";
+
 export interface BaseTextReport {
   shortName: string;
   /** The base text's file name. */
   file: string;
+  /** Why no text from this base text is in the Library, when it could not be read or split. */
+  problem?: string;
   /** How its text was read: the poppler version and options for a PDF. */
-  extraction: string;
+  extraction?: string;
   /** Each declared rule that set lines aside, and how many lines with words it took. */
-  setAside: { kind: "exclusion" | "front matter"; rule: string; pages?: string; line?: string; lines: number }[];
-  /** Each inciso label that skips ahead in its sequence, by provision number: "4.5 (d) follows (b)". */
-  skippedLabels: string[];
+  setAside: { kind: SetAsideKind; rule: SetAsideRule; lines: number }[];
+  /** Each line printed in a heading's form that was read as text, because the line before it does not end a sentence. */
+  readAsText: { page: number; line: number; words: string }[];
+  /** Each inciso label that skips ahead in its sequence. */
+  skippedLabels: { number: string; label: string; follows: string }[];
 }
 
 export interface LibraryBuild {
@@ -113,7 +132,9 @@ export async function buildLibrary(libraryDir: string): Promise<LibraryBuild> {
     const entries = await readdir(bodiesDir, { withFileTypes: true });
     folders = entries.filter((e) => e.isDirectory()).map((e) => e.name);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { library: { bodiesOfLaw: [] }, checkReport: { bodiesOfLaw: [] } };
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return { library: { bodiesOfLaw: [] }, checkReport: { bodiesOfLaw: [] } };
+    }
     throw error;
   }
   // A fixed order that does not depend on the file system.
@@ -123,16 +144,24 @@ export async function buildLibrary(libraryDir: string): Promise<LibraryBuild> {
   const reports: BaseTextReport[] = [];
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
+    // A definition is the tool's own code (ADR 0004), so a wrong one stops the build.
     const definition = await loadDefinition(dir);
     if (definition.shortName !== folder) {
       throw new BuildError(
         `The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`,
       );
     }
-    const baseText = await readBaseText(join(dir, definition.baseText.file));
-    const { body, report } = splitBodyOfLaw(definition, baseText.text);
-    bodiesOfLaw.push(body);
-    reports.push({ ...report, extraction: baseText.extraction });
+    const file = basename(definition.baseText.file);
+    try {
+      const baseText = await readBaseText(join(dir, definition.baseText.file));
+      const { body, report } = splitBodyOfLaw(definition, baseText.text);
+      bodiesOfLaw.push(body);
+      reports.push({ ...report, extraction: baseText.extraction });
+    } catch (error) {
+      // A base text is not the tool's own: one that cannot be split fails alone.
+      if (!(error instanceof BuildError)) throw error;
+      reports.push({ shortName: definition.shortName, file, problem: error.message, setAside: [], readAsText: [], skippedLabels: [] });
+    }
   }
   return { library: { bodiesOfLaw }, checkReport: { bodiesOfLaw: reports } };
 }
@@ -146,6 +175,15 @@ export class BuildError extends Error {
   override name = "BuildError";
 }
 
+/** The structure units a provision is in that the provision before it was not, each with its depth. */
+export function unitsEntered(previous: StructureUnit[], structure: StructureUnit[]): { unit: StructureUnit; depth: number }[] {
+  const same = (a: StructureUnit, b: StructureUnit | undefined) =>
+    b !== undefined && a.level === b.level && a.number === b.number && a.name === b.name;
+  const firstChange = structure.findIndex((unit, i) => !same(unit, previous[i]));
+  if (firstChange === -1) return [];
+  return structure.slice(firstChange).map((unit, i) => ({ unit, depth: firstChange + i }));
+}
+
 async function loadDefinition(dir: string): Promise<BodyOfLawDefinition> {
   const module = await import(pathToFileURL(join(dir, "definition.ts")).href);
   return module.default as BodyOfLawDefinition;
@@ -155,19 +193,26 @@ const run = promisify(execFile);
 
 /** A base text's words with its layout kept, and how they were read. */
 async function readBaseText(path: string): Promise<{ text: string; extraction: string }> {
-  if (!path.toLowerCase().endsWith(".pdf")) return { text: await readFile(path, "utf8"), extraction: "plain text" };
+  const file = basename(path);
+  if (!path.toLowerCase().endsWith(".pdf")) {
+    try {
+      return { text: await readFile(path, "utf8"), extraction: "plain text" };
+    } catch (error) {
+      throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  const options = ["-layout", "-enc", "UTF-8"];
   try {
-    const options = ["-layout", "-enc", "UTF-8"];
     const { stdout } = await run("pdftotext", [...options, path, "-"], { maxBuffer: 256 * 1024 * 1024 });
     // pdftotext prints its version on standard error.
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
     const version = /version\s+(\S+)/.exec(stderr + out)?.[1] ?? "of unknown version";
     return { text: stdout, extraction: `poppler pdftotext ${version}, ${options.join(" ")}` };
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new BuildError(`Reading ${basename(path)} needs poppler's pdftotext, which was not found. Install poppler.`);
+    if ((error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "pdftotext") {
+      throw new BuildError(`Reading ${file} needs poppler's pdftotext, which was not found. Install poppler.`);
     }
-    throw new BuildError(`pdftotext could not read ${basename(path)}: ${error instanceof Error ? error.message : error}`);
+    throw new BuildError(`pdftotext could not read ${file}: ${error instanceof Error ? error.message : error}`);
   }
 }
 
@@ -194,34 +239,53 @@ interface Entry {
   members: Entry[];
 }
 
-// A heading never continues a sentence. A line printed in a heading's form
-// right after a line of text that does not end a sentence is that sentence's
-// next line, such as a reference that happens to start a line.
-const SENTENCE_END = /[.:;][”"’)]*$/u;
+type Layout = Extract<ParagraphRule, { startsAt: "indent" }>;
+
+/** The layout rules, when the base text keeps a PDF's layout. */
+function layoutOf(definition: BodyOfLawDefinition): Layout | undefined {
+  return definition.paragraphs.startsAt === "indent" ? definition.paragraphs : undefined;
+}
+
+/** Paragraphs of set-aside lines. A blank line or a new page ends one. */
+class SetAsideParagraphs {
+  readonly paragraphs: string[] = [];
+  private open: string[] = [];
+  private page = 0;
+
+  add(line: Line): void {
+    if (line.page !== this.page || line.words === "") this.close();
+    this.page = line.page;
+    if (line.words !== "") this.open.push(line.words);
+  }
+
+  close(): void {
+    if (this.open.length > 0) this.paragraphs.push(joinLines(this.open));
+    this.open = [];
+  }
+}
 
 /** Splits one body of law's base text into provisions, using its definition only. */
-export function splitBodyOfLaw(
+function splitBodyOfLaw(
   definition: BodyOfLawDefinition,
   rawText: string,
 ): { body: BuiltBodyOfLaw; report: Omit<BaseTextReport, "extraction"> } {
   const provisionHeading = headingPattern(definition.provision);
   const levelHeadings = definition.structure.map(headingPattern);
-  const layout = definition.paragraphs.startsAt === "indent" ? definition.paragraphs : undefined;
+  const layout = layoutOf(definition);
   const file = basename(definition.baseText.file);
 
   const where = (line: Line) => `${definition.shortName}, ${file} page ${line.page} line ${line.lineOnPage}`;
 
+  const frontMatter = new SetAsideParagraphs();
+  const compilersNotes = new SetAsideParagraphs();
   const setAside = [
-    ...definition.exclusions.map((rule) => ({ kind: "exclusion" as const, rule, lines: 0 })),
-    ...definition.frontMatter.map((rule) => ({ kind: "front matter" as const, rule, lines: 0 })),
+    ...definition.exclusions.map((rule) => ({ kind: "exclusion" as const, rule, lines: 0, into: undefined })),
+    ...definition.compilersNotes.map((rule) => ({ kind: "compiler's note" as const, rule, lines: 0, into: compilersNotes })),
+    ...definition.frontMatter.map((rule) => ({ kind: "front matter" as const, rule, lines: 0, into: frontMatter })),
   ];
-
-  const frontMatter: string[] = [];
-  let frontMatterOpen: string[] = [];
-  const closeFrontMatter = () => {
-    if (frontMatterOpen.length > 0) frontMatter.push(joinLines(frontMatterOpen));
-    frontMatterOpen = [];
-  };
+  // The page on which each rule with a "from" line has begun to take lines.
+  const takingFrom = new Map<SetAsideRule, number>();
+  const readAsText: BaseTextReport["readAsText"] = [];
 
   const entries: Entry[] = [];
   const path: (StructureUnit | undefined)[] = [];
@@ -233,16 +297,14 @@ export function splitBodyOfLaw(
   let previousWasHeading = false;
 
   for (const line of linesOf(rawText)) {
-    const rule = setAside.find((r) => takes(r.rule, line));
-    if (rule) {
-      if (line.words !== "") rule.lines++;
-      if (rule.kind === "front matter") {
-        if (line.words === "") closeFrontMatter();
-        else frontMatterOpen.push(line.words);
-      }
+    const taker = setAside.find((r) => takes(r.rule, line, takingFrom));
+    if (taker) {
+      if (line.words !== "") taker.lines++;
+      taker.into?.add(line);
       continue;
     }
-    closeFrontMatter();
+    frontMatter.close();
+    compilersNotes.close();
 
     if (line.words === "") {
       runOn = undefined;
@@ -255,50 +317,52 @@ export function splitBodyOfLaw(
       continue;
     }
 
-    if (previous === undefined || previousWasHeading || SENTENCE_END.test(previous)) {
-      const levelIndex = levelHeadings.findIndex((pattern) => readHeading(pattern, line.words) !== undefined);
-      const levelHeading = levelIndex === -1 ? undefined : readHeading(levelHeadings[levelIndex], line.words);
-      if (levelHeading) {
-        current = undefined;
-        for (let outer = 0; outer < levelIndex; outer++) {
-          if (!path[outer]) {
-            throw new BuildError(
-              `${where(line)}: a ${definition.structure[levelIndex].name} heading comes before any ${definition.structure[outer].name}.`,
-            );
-          }
-        }
-        path.length = levelIndex;
-        const unit = { level: definition.structure[levelIndex].name, number: levelHeading.number, name: levelHeading.name };
-        path[levelIndex] = unit;
-        runOn = (words) => (unit.name = joinLines([unit.name, words]));
-        previous = line.words;
-        previousWasHeading = true;
-        continue;
-      }
+    // A heading never continues a sentence.
+    const mayBeHeading = previous === undefined || previousWasHeading || definition.sentenceEnd.test(previous);
 
-      const heading = readHeading(provisionHeading, line.words);
-      if (heading) {
-        const entry: Entry = {
-          number: heading.number,
-          title: heading.name,
-          structure: path.filter((unit): unit is StructureUnit => unit !== undefined),
-          firstPage: line.page,
-          lastPage: line.page,
-          paragraphs: [],
-          where: where(line),
-          members: [],
-        };
-        entries.push(entry);
-        current = entry;
-        runOn = (words) => (entry.title = joinLines([entry.title, words]));
-        previous = line.words;
-        previousWasHeading = true;
-        continue;
+    const levelIndex = levelHeadings.findIndex((pattern) => readHeading(pattern, line.words) !== undefined);
+    const levelHeading = levelIndex === -1 ? undefined : readHeading(levelHeadings[levelIndex], line.words);
+    const heading = levelHeading ? undefined : readHeading(provisionHeading, line.words);
+    if ((levelHeading || heading) && !mayBeHeading) {
+      readAsText.push({ page: line.page, line: line.lineOnPage, words: line.words });
+    } else if (levelHeading) {
+      current = undefined;
+      for (let outer = 0; outer < levelIndex; outer++) {
+        if (!path[outer]) {
+          throw new BuildError(
+            `${where(line)}: a ${definition.structure[levelIndex].name} heading comes before any ${definition.structure[outer].name}.`,
+          );
+        }
       }
+      path.length = levelIndex;
+      const unit = { level: definition.structure[levelIndex].name, number: levelHeading.number, name: levelHeading.name };
+      path[levelIndex] = unit;
+      runOn = (words) => (unit.name = joinLines([unit.name, words]));
+      previous = line.words;
+      previousWasHeading = true;
+      continue;
+    } else if (heading) {
+      const entry: Entry = {
+        number: heading.number,
+        title: heading.name,
+        structure: path.filter((unit): unit is StructureUnit => unit !== undefined),
+        firstPage: line.page,
+        lastPage: line.page,
+        paragraphs: [],
+        where: where(line),
+        members: [],
+      };
+      entries.push(entry);
+      current = entry;
+      runOn = (words) => (entry.title = joinLines([entry.title, words]));
+      previous = line.words;
+      previousWasHeading = true;
+      continue;
     }
 
     // A heading's name runs on where the line is not where a paragraph begins.
-    if (runOn && layout && (line.indent === 0 || line.indent >= layout.headingNameIndent)) {
+    const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
+    if (runOn && layout && !beginsParagraph) {
       runOn(line.words);
       previous = line.words;
       continue;
@@ -315,19 +379,20 @@ export function splitBodyOfLaw(
     }
     current.lastPage = line.page;
     const last = current.paragraphs.at(-1);
-    const startsParagraph = layout ? line.indent > 0 || !last : !last || last.lines.length === 0;
-    if (startsParagraph || !last) current.paragraphs.push({ indent: line.indent, lines: [line.words] });
+    const starts = layout ? line.indent > layout.indentTolerance : last?.lines.length === 0;
+    if (starts || !last) current.paragraphs.push({ indent: line.indent, lines: [line.words] });
     else last.lines.push(line.words);
   }
-  closeFrontMatter();
+  frontMatter.close();
+  compilersNotes.close();
 
   const { ruleGroups, provisions } = tellRuleGroupsApart(definition, entries);
   const seen = new Set<string>();
-  const skippedLabels: string[] = [];
-  const build = (entry: Entry): Provision => {
+  const skippedLabels: BaseTextReport["skippedLabels"] = [];
+  const build = (entry: Entry): NumberedText => {
     const address: Address = { bodyOfLaw: definition.shortName, number: entry.number };
     const key = formatAddress(address);
-    if (seen.has(key)) throw new BuildError(`${entry.where}: a second provision has the address ${key}.`);
+    if (seen.has(key)) throw new BuildError(`${entry.where}: a second heading has the address ${key}.`);
     seen.add(key);
     return {
       address,
@@ -336,7 +401,7 @@ export function splitBodyOfLaw(
       identity: { bodyOfLaw: definition.shortName, numberOnEntry: entry.number, source: definition.baseText.source },
       title: entry.title,
       structure: entry.structure.map((unit) => ({ ...unit })),
-      pages: pageRange(entry.firstPage, entry.lastPage),
+      pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
       text: paragraphsOf(entry, definition, skippedLabels),
     };
   };
@@ -352,22 +417,16 @@ export function splitBodyOfLaw(
       shortName: definition.shortName,
       title: definition.title,
       provisionWord: definition.provision.word,
-      frontMatter,
+      frontMatter: frontMatter.paragraphs,
+      compilersNotes: compilersNotes.paragraphs,
       ruleGroups: builtGroups,
       provisions: builtProvisions,
     },
     report: {
       shortName: definition.shortName,
       file,
-      setAside: setAside.map(({ kind, rule, lines }) => ({
-        kind,
-        rule: rule.name,
-        ...(rule.pages
-          ? { pages: rule.pages.first === rule.pages.last ? `${rule.pages.first}` : `${rule.pages.first}–${rule.pages.last}` }
-          : {}),
-        ...(rule.line ? { line: String(rule.line) } : {}),
-        lines,
-      })),
+      setAside: setAside.map(({ kind, rule, lines }) => ({ kind, rule, lines })),
+      readAsText,
       skippedLabels,
     },
   };
@@ -387,9 +446,15 @@ function linesOf(rawText: string): Line[] {
   );
 }
 
-function takes(rule: SetAsideRule, line: Line): boolean {
+/** Whether a declared rule takes a line. */
+function takes(rule: SetAsideRule, line: Line, takingFrom: Map<SetAsideRule, number>): boolean {
   if (rule.pages && (line.page < rule.pages.first || line.page > rule.pages.last)) return false;
   if (rule.line) return line.words !== "" && new RegExp(rule.line.source, rule.line.flags).test(line.words);
+  if (rule.from) {
+    if (takingFrom.get(rule) === line.page) return true;
+    if (line.words === "" || !new RegExp(rule.from.source, rule.from.flags).test(line.words)) return false;
+    takingFrom.set(rule, line.page);
+  }
   return true;
 }
 
@@ -422,9 +487,9 @@ function tellRuleGroupsApart(
   };
 }
 
-/** A provision's paragraphs, with each inciso's label and how far in each paragraph sits. */
-function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: string[]): Paragraph[] {
-  const layout = definition.paragraphs.startsAt === "indent" ? definition.paragraphs : undefined;
+/** A provision's paragraphs, with each inciso's label and how far the original indents each paragraph. */
+function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: BaseTextReport["skippedLabels"]): Paragraph[] {
+  const layout = layoutOf(definition);
   const tolerance = layout?.indentTolerance ?? 0;
   // The incisos open at this point, outermost first.
   const open: { sequence: IncisoSequence; position: number; label: string; indent: number }[] = [];
@@ -435,7 +500,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: st
     const words = joinLines(lines);
     const label = definition.incisos ? labelOf(definition.incisos, words) : undefined;
 
-    // How far in the original indents the paragraph, in steps beyond a paragraph's first line.
+    // How far the original indents the paragraph, in steps beyond a paragraph's first line.
     const depth = layout ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep)) : 0;
     if (!label) {
       paragraphs.push({ depth, words });
@@ -443,13 +508,17 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: st
     }
 
     // An ambiguous label, such as "(i)", is read by its place: it continues
-    // the innermost open sequence it can follow, or else begins a new one.
+    // an open sequence it can follow, the one indented like it first and
+    // otherwise the innermost, or else it begins a new sequence.
     const follows = (exactly: boolean) => {
+      const candidates: number[] = [];
       for (let i = open.length - 1; i >= 0; i--) {
         const position = label.positions.get(open[i].sequence);
-        if (position !== undefined && (exactly ? position === open[i].position + 1 : position > open[i].position)) return i;
+        if (position !== undefined && (exactly ? position === open[i].position + 1 : position > open[i].position)) {
+          candidates.push(i);
+        }
       }
-      return -1;
+      return candidates.find((i) => layout && Math.abs(open[i].indent - indent) <= tolerance) ?? candidates[0] ?? -1;
     };
     let level = follows(true);
     const starts = [...label.positions].find(([, position]) => position === 1)?.[0];
@@ -464,7 +533,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: st
       // The label is read as the next in its sequence, and the skip is reported.
       level = follows(false);
       if (level === -1) throw new BuildError(`${entry.where}: the inciso ${label.text} follows no inciso it could come after.`);
-      skipped.push(`${entry.number} ${label.text} follows ${open[level].label}`);
+      skipped.push({ number: entry.number, label: label.text, follows: open[level].label });
     }
     open.length = level + 1;
     const position = label.positions.get(open[level].sequence) ?? 0;
@@ -476,7 +545,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: st
 
 /** The inciso label that opens a paragraph, with its place in each sequence it could belong to. */
 function labelOf(form: IncisoForm, words: string): { text: string; positions: Map<IncisoSequence, number> } | undefined {
-  const match = new RegExp(`^${escapeRegExp(form.open)}\\s*([0-9A-Za-z]+)\\s*${escapeRegExp(form.close)}`, "u").exec(words);
+  const match = new RegExp(`^${escapeRegExp(form.open)}\\s*([0-9a-z]+)\\s*${escapeRegExp(form.close)}`, "u").exec(words);
   const token = match?.[1];
   if (token === undefined) return undefined;
   const positions = new Map<IncisoSequence, number>();
@@ -493,14 +562,10 @@ function positionIn(sequence: IncisoSequence, token: string): number | undefined
   switch (sequence) {
     case "a":
       return /^[a-z]$/.test(token) ? token.charCodeAt(0) - 96 : undefined;
-    case "A":
-      return /^[A-Z]$/.test(token) ? token.charCodeAt(0) - 64 : undefined;
     case "1":
       return /^[1-9]\d*$/.test(token) ? Number(token) : undefined;
     case "i":
       return /^[ivxlc]+$/.test(token) ? romanValue(token.toUpperCase()) : undefined;
-    case "I":
-      return /^[IVXLC]+$/.test(token) ? romanValue(token) : undefined;
   }
 }
 
@@ -526,10 +591,6 @@ function toRoman(value: number): string {
     }
   }
   return result;
-}
-
-function pageRange(first: number, last: number): number[] {
-  return Array.from({ length: last - first + 1 }, (_, i) => first + i);
 }
 
 /** Lines joined into running text. Line breaks and runs of spaces left by justified text are not significant. */

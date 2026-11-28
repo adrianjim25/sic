@@ -55,10 +55,8 @@ export type ParagraphRule =
 /** The first label of a sequence of inciso labels, which names the sequence. */
 export type IncisoSequence =
   | "a" // a, b, c … z
-  | "A" // A, B, C … Z
   | "1" // 1, 2, 3 …
-  | "i" // i, ii, iii, iv …
-  | "I"; // I, II, III, IV …
+  | "i"; // i, ii, iii, iv …
 
 /** How an inciso's label is printed at the start of a paragraph: "(a)", "(1)". */
 export interface IncisoForm {
@@ -70,15 +68,23 @@ export interface IncisoForm {
 
 /**
  * A declared rule that sets lines of the base text aside: they are never part
- * of a provision. The check report lists each rule and how many lines it took.
+ * of a provision. The rules are tried in order, exclusions first, then
+ * compiler's notes, then front matter, and the first that takes a line has it.
+ * The check report lists each rule and how many lines it took.
  */
 export interface SetAsideRule {
   /** What the rule sets aside, as the check report names it. */
   name: string;
   /** The base text's pages it applies to, counted from 1; every page when omitted. */
   pages?: { first: number; last: number };
-  /** The lines it takes, matched against the line without its indentation; every line on its pages when omitted. */
+  /**
+   * The lines it takes, matched against each line without its indentation.
+   * Give at most one of `line` and `from`; with neither, it takes every line
+   * on its pages.
+   */
   line?: RegExp;
+  /** The first line on a page that this matches, without its indentation, and every line after it on that page, as for a footnote. */
+  from?: RegExp;
 }
 
 export interface BodyOfLawDefinition {
@@ -113,10 +119,19 @@ export interface BodyOfLawDefinition {
   ruleGroups: false | { member: RegExp };
   /** How the base text marks where a paragraph begins. */
   paragraphs: ParagraphRule;
+  /**
+   * How a line that ends a sentence ends. A heading never continues a
+   * sentence: a line printed in a heading's form right after a line of text
+   * that does not end this way is read as that sentence's next line, and the
+   * check report lists it.
+   */
+  sentenceEnd: RegExp;
   /** How incisos are labelled, or false when the body of law has none. */
   incisos: false | IncisoForm;
   /** Lines that are no part of the body of law's text, such as running headers and page numbers. */
   exclusions: readonly SetAsideRule[];
+  /** Lines that are compiler's notes: the compilation's publisher's own words, kept and shown apart, never a provision's words. */
+  compilersNotes: readonly SetAsideRule[];
   /** Lines that are front matter: kept and shown apart, with no address. */
   frontMatter: readonly SetAsideRule[];
 }
