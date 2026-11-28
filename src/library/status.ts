@@ -19,6 +19,8 @@ export interface TextStatus {
    * recorded, and the status says so rather than suggest there are none.
    */
   laterLaws: "not recorded";
+  /** The date the legislature's record was last checked for amendments to the body of law, when it has been. */
+  amendmentsCheckedThrough: string | undefined;
   /** Each bill awaiting the Governor's signature that would amend it. Never the bill's wording. */
   pendingBills: PendingBillFlag[];
 }
@@ -37,10 +39,11 @@ export function textStatusOf(body: BuiltBodyOfLaw, provision: NumberedText, watc
     source: {
       compilation: body.baseText.compilation,
       publisher: body.baseText.publisher,
-      currency: body.baseText.currency,
+      upToDate: body.baseText.upToDate,
       official: body.baseText.official,
       pages: provision.pages,
     },
+    amendmentsCheckedThrough: watch?.amendmentsCheckedThrough,
     laterLaws: "not recorded",
     pendingBills: watch?.flags.get(formatIdentity(provision.identity)) ?? [],
   };
@@ -57,6 +60,7 @@ export function describeBill(flag: PendingBillFlag): string {
 
 /** Pages as a lawyer writes them: "p. 88", "pp. 71–72". */
 export function formatPages(pages: number[]): string {
+  if (pages.length === 0) return "page not recorded";
   const [first, last] = [pages[0], pages.at(-1) ?? pages[0]];
   return first === last ? `p. ${first}` : `pp. ${first}–${last}`;
 }
@@ -74,10 +78,10 @@ export function describeOfficial(official: BaseTextSource["official"]): string {
 }
 
 /** The text status as one paragraph, for copy text. */
-export function describeStatus(status: TextStatus, amendmentsCheckedThrough: string | undefined): string {
-  const { source } = status;
+export function describeStatus(status: TextStatus): string {
+  const { source, amendmentsCheckedThrough } = status;
   const parts = [
-    `Text status: ${source.compilation}, published by ${source.publisher}, which says: “${source.currency}”.`,
+    `Text status: ${source.compilation}, published by ${source.publisher}, which says: “${source.upToDate}”.`,
     describeOfficial(source.official),
     `${formatPages(source.pages)}.`,
     amendmentsCheckedThrough === undefined

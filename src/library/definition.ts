@@ -163,8 +163,8 @@ export interface BaseTextSource {
   compilation: string;
   /** Who published it. */
   publisher: string;
-  /** The publisher's own statement of how current the text is, in its words: "hasta marzo de 2023". */
-  currency: string;
+  /** The publisher's own statement of how up to date the text is, in its words: "hasta marzo de 2023". */
+  upToDate: string;
   /** Whether the publisher calls the text official, with its own words when it says either. */
   official: { says: "official" | "not official"; words: string } | { says: "nothing" };
 }

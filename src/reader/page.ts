@@ -129,7 +129,7 @@ ${renderStatus(status, formatAddress(provision.address))}
 <button type="button" class="copy-text" title="Copy the words, with the address and the text status">Copy text</button>
 </div>
 </header>
-<template class="copy-text-content">${escapeHtml(copyText(body, provision, status, watch?.amendmentsCheckedThrough))}</template>
+<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 <div class="text">
 ${paragraphs}
 </div>
@@ -153,14 +153,14 @@ ${images}
 }
 
 /** What copy text copies: the heading, the words as paragraphs indented as the card shows them, the address, and the text status. */
-function copyText(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus, checkedThrough: string | undefined): string {
+function copyText(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus): string {
   return [
     `${body.provisionWord} ${provision.address.number} ${provision.title}`,
     "",
     provision.text.map((p) => "    ".repeat(p.depth) + p.words).join("\n\n"),
     "",
     formatAddress(provision.address),
-    describeStatus(status, checkedThrough),
+    describeStatus(status),
   ].join("\n");
 }
 
@@ -191,9 +191,10 @@ function renderStatus(status: TextStatus, address: string): string {
   const rows: [string, string][] = [
     ["Source", source.compilation],
     ["Publisher", source.publisher],
-    ["Publisher's statement of how current it is", `“${source.currency}”`],
+    ["Publisher's statement of how current it is", `“${source.upToDate}”`],
     ["Official", describeOfficial(source.official)],
     ["Page", formatPages(source.pages)],
+    ["Amendments checked through", status.amendmentsCheckedThrough ?? "No check is recorded."],
     ["Later laws", "Not recorded in the Library yet: this body of law has no amendment register, so a later law that changed these words is not shown."],
     ...status.pendingBills.map((flag): [string, string] => [
       "Bill awaiting signature",

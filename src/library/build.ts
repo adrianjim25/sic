@@ -11,8 +11,7 @@
 // reading of its base text (check.ts). A body of law that fails it is left out
 // of the Library, and the check report says why.
 
-import { execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -31,6 +30,7 @@ import type {
   SpacingFix,
 } from "./definition.ts";
 import { checkWords } from "./check.ts";
+import { fingerprintOf, runWithInput } from "./pdf.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
@@ -146,29 +146,6 @@ export interface VerifiedPdf {
   pages: number;
 }
 
-/** The SHA-256 of some bytes, in hexadecimal. */
-export function fingerprintOf(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-/** Runs a program with the given bytes on its standard input, and returns what it printed. */
-export function runWithInput(command: string, args: string[], input: Uint8Array): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
-    const out: Buffer[] = [];
-    const err: Buffer[] = [];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
-    child.once("error", reject);
-    child.once("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(out));
-      else reject(new Error(`${command} exited with code ${code}: ${Buffer.concat(err).toString("utf8").trim()}`));
-    });
-    // A program that stops reading early closes its input; that is its own answer, not a failure here.
-    child.stdin.once("error", () => {});
-    child.stdin.end(input);
-  });
-}
 
 /** The result of the mechanical check on one base text. */
 export interface MechanicalCheck {
@@ -548,10 +525,7 @@ function splitBodyOfLaw(
       provisionWord: definition.provision.word,
       baseText: {
         language: definition.baseText.language,
-        compilation: definition.baseText.compilation,
-        publisher: definition.baseText.publisher,
-        currency: definition.baseText.currency,
-        official: definition.baseText.official,
+        ...sourceOf(definition.baseText),
       },
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
@@ -765,4 +739,9 @@ function headingPattern(form: HeadingForm): RegExp {
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** What a base text's publisher says about it, and nothing else the definition gives. */
+function sourceOf({ compilation, publisher, upToDate, official }: BaseTextSource): BaseTextSource {
+  return { compilation, publisher, upToDate, official };
 }

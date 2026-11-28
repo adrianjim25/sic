@@ -19,6 +19,7 @@ import { join } from "node:path";
 
 import { formatIdentity } from "./address.ts";
 import type { Library } from "./build.ts";
+import { isObject } from "./record.ts";
 
 export const WATCH_FOLDER = "watch";
 
@@ -56,8 +57,10 @@ export async function readWatch(libraryDir: string, library: Library): Promise<W
     try {
       text = await readFile(file, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      watch.set(body.shortName, { flags: new Map(), problems: [] });
+      const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+      const entry: BodyOfLawWatch = { flags: new Map(), problems: [] };
+      if (!missing) entry.unreadable = `${error instanceof Error ? error.message : error}.`;
+      watch.set(body.shortName, entry);
       continue;
     }
 
@@ -76,9 +79,11 @@ export async function readWatch(libraryDir: string, library: Library): Promise<W
           problems.push(`${bill.bill} names ${identity} (${addressAtTheTime} when entered), which is not a provision in the Library.`);
           continue;
         }
+        const already = flags.get(identity) ?? [];
+        if (already.some((flag) => flag.bill === bill.bill)) continue;
         const flag: PendingBillFlag = { bill: bill.bill, addressAtTheTime };
         if (bill.sentToGovernor !== undefined) flag.sentToGovernor = bill.sentToGovernor;
-        flags.set(identity, [...(flags.get(identity) ?? []), flag]);
+        flags.set(identity, [...already, flag]);
       }
     }
     const entry: BodyOfLawWatch = { flags, problems };
@@ -141,8 +146,4 @@ export function isCalendarDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

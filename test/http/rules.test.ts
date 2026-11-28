@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { cardOf, statusOf, visibleText } from "./cards.ts";
 import { startTool } from "./tool.ts";
 
 const REPOSITORY = fileURLToPath(new URL("../../", import.meta.url));
@@ -136,26 +137,3 @@ test("a page is not rendered from a PDF that changed after the build verified it
   assert.equal(image.status, 409);
   assert.match(await image.text(), /changed since/);
 });
-
-/** The inner HTML of the card with this address. */
-function cardOf(html: string, address: string): string {
-  const pattern = new RegExp(`<article\\b[^>]*\\bdata-address="${address.replace(/\./g, "\\.")}"[^>]*>([\\s\\S]*?)<\\/article>`);
-  const card = pattern.exec(html)?.[1];
-  assert.ok(card !== undefined, `there is a card for ${address}`);
-  return card;
-}
-
-function statusOf(card: string): { mark: string; detail: string } | undefined {
-  const match = /<details\b[^>]*class="status"[^>]*data-status="([^"]*)"[^>]*>\s*<summary\b[^>]*>[\s\S]*?<\/summary>([\s\S]*?)<\/details>/.exec(card);
-  return match ? { mark: match[1], detail: visibleText(match[2]) } : undefined;
-}
-
-function visibleText(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-}

@@ -5,11 +5,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { HUERTOS_PROVISIONS } from "../fixtures/huertos-expected.ts";
+import { cardOf, statusOf, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool } from "./tool.ts";
 
 const library = await copyOfFixture();
@@ -17,7 +18,7 @@ const tool = await startTool(library);
 test.after(() => tool.stop());
 const page = await (await fetch(tool.url)).text();
 
-test("every card has a status mark that opens to show the source, its publisher, the publisher's currency statement, whether it is official, and the page", () => {
+test("every card has a status mark that opens to show the source, its publisher, the publisher's statement of how up to date it is, whether it is official, and the page", () => {
   for (const { number } of HUERTOS_PROVISIONS) {
     const card = cardOf(page, `huertos ${number}`);
     const status = statusOf(card);
@@ -28,35 +29,12 @@ test("every card has a status mark that opens to show the source, its publisher,
     assert.ok(status.detail.includes("Publisher's statement of how current it is “Actualizada hasta el 1 de enero de 2025”"), status.detail);
     assert.ok(status.detail.includes("Official The publisher says it is not official: “Esta compilación no es oficial.”"), status.detail);
     assert.ok(status.detail.includes("Page p. 1"), status.detail);
+    assert.ok(status.detail.includes("Amendments checked through 2026-11-20"), status.detail);
   }
 });
 
-/** The inner HTML of the card with this address. */
-function cardOf(html: string, address: string): string {
-  const pattern = new RegExp(`<article\\b[^>]*\\bdata-address="${address.replace(/\./g, "\\.")}"[^>]*>([\\s\\S]*?)<\\/article>`);
-  const card = pattern.exec(html)?.[1];
-  assert.ok(card !== undefined, `there is a card for ${address}`);
-  return card;
-}
 
-/** A card's status mark, and what opening it shows, as visible text. */
-function statusOf(card: string): { mark: string; summary: string; detail: string } | undefined {
-  const match = /<details\b[^>]*class="status"[^>]*data-status="([^"]*)"[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/.exec(card);
-  if (!match) return undefined;
-  return { mark: match[1], summary: visibleText(match[2]), detail: visibleText(match[3]) };
-}
 
-function visibleText(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, " ")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 test("the body of law shows its amendments checked through date", () => {
   const section = /<section\b[^>]*data-body-of-law="huertos"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "";
@@ -92,6 +70,29 @@ test("a watch file that cannot be read is reported, and every card is still serv
   assert.match(visibleText(html), /The amendment watch's file for this body of law could not be read: /);
   assert.match(other.output(), /The amendment watch's file for huertos could not be read: /);
   for (const { number } of HUERTOS_PROVISIONS) assert.ok(statusOf(cardOf(html, `huertos ${number}`)));
+});
+
+test("a watch file that cannot even be opened is reported, and every card is still served", async (t) => {
+  const odd = await copyOfFixture();
+  await rm(join(odd, "watch", "huertos.json"));
+  await mkdir(join(odd, "watch", "huertos.json"));
+  const other = await startTool(odd);
+  t.after(() => other.stop());
+  const html = await (await fetch(other.url)).text();
+
+  assert.match(visibleText(html), /The amendment watch's file for this body of law could not be read: /);
+  for (const { number } of HUERTOS_PROVISIONS) assert.ok(statusOf(cardOf(html, `huertos ${number}`)));
+});
+
+test("a bill that names the same provision twice shows on it once", async (t) => {
+  const twice = await copyOfFixture();
+  const watch = JSON.parse(await readFile(join(twice, "watch", "huertos.json"), "utf8"));
+  watch.pendingBills[0].touches.push(watch.pendingBills[0].touches[0]);
+  await writeFile(join(twice, "watch", "huertos.json"), JSON.stringify(watch));
+  const other = await startTool(twice);
+  t.after(() => other.stop());
+  const detail = statusOf(cardOf(await (await fetch(other.url)).text(), "huertos 4-A"))?.detail ?? "";
+  assert.equal(detail.split("P. de la C. 101").length - 1, 1, detail);
 });
 
 test("a bill that names a provision the Library does not hold is reported on the page", async (t) => {
@@ -132,12 +133,19 @@ test("copy link carries the provision identity and the address at the time, and 
   assert.equal(statusOf(opensAt[1])?.mark, "attention");
 });
 
-test("a link to a provision the Library does not hold says so, and a link without an identity is refused", async () => {
+test("a link to a provision the Library does not hold says so, a link with only an address opens today's provision with it, and a link naming neither is refused", async () => {
   const missing = await fetch(new URL("/provision?identity=huertos%2099%20from%20compilacion-2025&address=huertos%2099", tool.url), { redirect: "manual" });
   assert.equal(missing.status, 404);
   assert.match(await missing.text(), /huertos 99 from compilacion-2025/);
 
-  const bare = await fetch(new URL("/provision?address=huertos%204-A", tool.url), { redirect: "manual" });
+  const byAddress = await fetch(new URL("/provision?address=huertos%204-A", tool.url), { redirect: "manual" });
+  assert.equal(byAddress.status, 303);
+  assert.equal(byAddress.headers.get("location"), "/#huertos_4-A_from_compilacion-2025");
+
+  const unknownAddress = await fetch(new URL("/provision?address=huertos%2099", tool.url), { redirect: "manual" });
+  assert.equal(unknownAddress.status, 404);
+
+  const bare = await fetch(new URL("/provision", tool.url), { redirect: "manual" });
   assert.equal(bare.status, 400);
 });
 
@@ -159,9 +167,6 @@ test("copy text yields the provision's words with its address and text status", 
   );
 });
 
-function unescapeHtml(html: string): string {
-  return html.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
-}
 
 test("a body of law whose base text is not a PDF has no official page to show", () => {
   assert.ok(!/class="official-page"/.test(page));

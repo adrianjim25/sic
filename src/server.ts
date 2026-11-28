@@ -4,9 +4,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 
-import { cardId, formatIdentity } from "./library/address.ts";
+import { cardId, formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
-import { fingerprintOf, runWithInput } from "./library/build.ts";
+import { fingerprintOf, runWithInput } from "./library/pdf.ts";
 import type { Watch } from "./library/watch.ts";
 import { renderReaderPage } from "./reader/page.ts";
 
@@ -78,21 +78,27 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
 }
 
 /**
- * Opens the provision a link made by the tool names, by its identity: the
- * Reader's page, at its card. A renumbering changes the address and never the
- * identity, so the link still opens the same provision.
+ * Opens the provision a link names: the Reader's page, at its card. A link
+ * made by the tool names the identity, which a renumbering never changes, so
+ * it still opens the same provision. The notice that its number changed comes
+ * with renumbering (issue #15).
  */
 function openProvision(build: LibraryBuild, query: URLSearchParams, response: ServerResponse) {
-  const identity = query.get("identity");
-  if (identity === null || identity === "") {
-    send(response, 400, "text/plain; charset=utf-8", "A link to a provision must name its identity.\n");
+  const identity = query.get("identity") || undefined;
+  const address = query.get("address") || undefined;
+  if (identity === undefined && address === undefined) {
+    send(response, 400, "text/plain; charset=utf-8", "A link to a provision must name its identity or its address.\n");
     return;
   }
-  const provision = build.library.bodiesOfLaw
-    .flatMap((body) => body.provisions)
-    .find((p) => formatIdentity(p.identity) === identity);
+  const provisions = build.library.bodiesOfLaw.flatMap((body) => body.provisions);
+  // A link that gives only an address opens today's provision with it (ADR 0003).
+  const provision =
+    identity !== undefined
+      ? provisions.find((p) => formatIdentity(p.identity) === identity)
+      : provisions.find((p) => formatAddress(p.address) === address);
   if (!provision) {
-    send(response, 404, "text/plain; charset=utf-8", `No provision with the identity ${identity} is in the Library.\n`);
+    const named = identity !== undefined ? `the identity ${identity}` : `the address ${address}`;
+    send(response, 404, "text/plain; charset=utf-8", `No provision with ${named} is in the Library.\n`);
     return;
   }
   response.writeHead(303, { location: `/#${encodeURIComponent(cardId(provision.identity))}`, "cache-control": "no-store" }).end();

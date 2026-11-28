@@ -31,7 +31,7 @@ const definition: BodyOfLawDefinition = {
     // From the title page and the Secretariado's footnote on it (page 1).
     compilation: "Reglas de Procedimiento Civil de Puerto Rico (según enmendadas)",
     publisher: "Secretariado de la Conferencia Judicial y Notarial del Tribunal Supremo de Puerto Rico",
-    currency: "contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023",
+    upToDate: "contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023",
     // The PDF does not call itself official, nor say that it is not.
     official: { says: "nothing" },
   },
