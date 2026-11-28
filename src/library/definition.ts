@@ -191,6 +191,16 @@ export type CrossReferencePattern =
   | (PatternBase & {
       /** Incisos of the provision the words are in, named by label, as "inciso (a)" with no number. */
       reads: "incisos here";
+      /**
+       * Where the words say the incisos are, as words meaning "of this
+       * provision" or "of this inciso" do. `provision`: counted from the
+       * provision's top level.
+       * `inciso`: inside an inciso that holds the words, innermost first. A
+       * label not found there is flagged, never looked for elsewhere. Left
+       * out, each label is looked for nearest the words, then anywhere in the
+       * provision.
+       */
+      within?: "provision" | "inciso";
     })
   | (PatternBase & {
       /**
