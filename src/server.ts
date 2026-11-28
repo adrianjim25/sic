@@ -4,13 +4,17 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 
+import { cardId, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
+import { fingerprintOf, runWithInput } from "./library/build.ts";
+import type { Watch } from "./library/watch.ts";
 import { renderReaderPage } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
 
 const STYLESHEET = new URL("./reader/reader.css", import.meta.url);
+const SCRIPT = new URL("./reader/reader.js", import.meta.url);
 
 export interface ServingTool {
   server: Server;
@@ -18,9 +22,10 @@ export interface ServingTool {
 }
 
 /** Serves the given build's Library, which must be the result of the build run at this start. */
-export async function serve(build: LibraryBuild, port: number): Promise<ServingTool> {
-  const page = renderReaderPage(build);
+export async function serve(build: LibraryBuild, watch: Watch, port: number): Promise<ServingTool> {
+  const page = renderReaderPage(build, watch);
   const stylesheet = await readFile(STYLESHEET, "utf8");
+  const script = await readFile(SCRIPT, "utf8");
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (!fromThisMachine(request)) {
@@ -31,13 +36,22 @@ export async function serve(build: LibraryBuild, port: number): Promise<ServingT
       response.writeHead(405, { allow: "GET, HEAD" }).end();
       return;
     }
-    const path = pathOf(request.url);
-    if (path === undefined) {
+    const target = targetOf(request.url);
+    if (target === undefined) {
       send(response, 400, "text/plain; charset=utf-8", "Bad request\n");
+      return;
+    }
+    const path = target.pathname;
+    if (path === "/provision") {
+      openProvision(build, target.searchParams, response);
+    } else if (path.startsWith("/page/")) {
+      void renderOfficialPage(build, path, response);
     } else if (path === "/") {
       send(response, 200, "text/html; charset=utf-8", page);
     } else if (path === "/reader.css") {
       send(response, 200, "text/css; charset=utf-8", stylesheet);
+    } else if (path === "/reader.js") {
+      send(response, 200, "text/javascript; charset=utf-8", script);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
     }
@@ -63,11 +77,69 @@ export async function serve(build: LibraryBuild, port: number): Promise<ServingT
   return { server, url: `http://${LOOPBACK}:${boundPort}/` };
 }
 
-/** The path a request asks for, or undefined when its target is not a path at all. */
-function pathOf(target: string | undefined): string | undefined {
+/**
+ * Opens the provision a link made by the tool names, by its identity: the
+ * Reader's page, at its card. A renumbering changes the address and never the
+ * identity, so the link still opens the same provision.
+ */
+function openProvision(build: LibraryBuild, query: URLSearchParams, response: ServerResponse) {
+  const identity = query.get("identity");
+  if (identity === null || identity === "") {
+    send(response, 400, "text/plain; charset=utf-8", "A link to a provision must name its identity.\n");
+    return;
+  }
+  const provision = build.library.bodiesOfLaw
+    .flatMap((body) => body.provisions)
+    .find((p) => formatIdentity(p.identity) === identity);
+  if (!provision) {
+    send(response, 404, "text/plain; charset=utf-8", `No provision with the identity ${identity} is in the Library.\n`);
+    return;
+  }
+  response.writeHead(303, { location: `/#${encodeURIComponent(cardId(provision.identity))}`, "cache-control": "no-store" }).end();
+}
+
+// The size a page is rendered at: readable beside a card, under half a second to render.
+const PAGE_RESOLUTION = "110";
+
+/**
+ * Renders one page of a body of law's base PDF, /page/<short name>/<page>.png,
+ * when the Reader asks for it. It renders only from a PDF whose text is
+ * served, and only from bytes that still have the fingerprint the build
+ * verified. Nothing rendered is stored (ADR 0004).
+ */
+async function renderOfficialPage(build: LibraryBuild, path: string, response: ServerResponse) {
+  try {
+    const match = /^\/page\/([^/]+)\/([1-9]\d{0,4})\.png$/.exec(path);
+    const pdf = match && build.checkReport.bodiesOfLaw.find((r) => r.shortName === match[1] && r.check?.passed)?.pdf;
+    const page = match ? Number(match[2]) : 0;
+    if (!pdf || page > pdf.pages) {
+      send(response, 404, "text/plain; charset=utf-8", "No such official page.\n");
+      return;
+    }
+    const bytes = await readFile(pdf.path);
+    if (fingerprintOf(bytes) !== pdf.fingerprint) {
+      send(
+        response,
+        409,
+        "text/plain; charset=utf-8",
+        "The base PDF has changed since the Library was built and verified, so no page of it is shown. Start the tool again to check it.\n",
+      );
+      return;
+    }
+    const image = await runWithInput("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], bytes);
+    send(response, 200, "image/png", image);
+  } catch (error) {
+    console.error(`Rendering ${path} failed: ${error instanceof Error ? error.message : error}`);
+    if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The page could not be rendered.\n");
+    else response.destroy();
+  }
+}
+
+/** What a request asks for, or undefined when its target is not a path at all. */
+function targetOf(target: string | undefined): URL | undefined {
   if (!target?.startsWith("/")) return undefined;
   try {
-    return new URL(target, "http://localhost").pathname;
+    return new URL(target, "http://localhost");
   } catch {
     return undefined;
   }
@@ -93,7 +165,7 @@ function send(
   response: ServerResponse,
   status: number,
   contentType: string,
-  body: string,
+  body: string | Uint8Array,
 ) {
   response.writeHead(status, {
     "content-type": contentType,

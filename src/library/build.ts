@@ -11,7 +11,8 @@
 // reading of its base text (check.ts). A body of law that fails it is left out
 // of the Library, and the check report says why.
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,6 +21,7 @@ import { promisify } from "node:util";
 import type { Address, ProvisionIdentity } from "./address.ts";
 import { formatAddress } from "./address.ts";
 import type {
+  BaseTextSource,
   BodyOfLawDefinition,
   HeadingForm,
   IncisoForm,
@@ -41,6 +43,8 @@ export interface BuiltBodyOfLaw {
   title: string;
   /** The word that heads a provision, as printed, so the Reader can head a card without knowing it. */
   provisionWord: string;
+  /** What the base text's publisher says about it, which every provision's text status shows. */
+  baseText: { language: "es" } & BaseTextSource;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
   frontMatter: string[];
   /** Compiler's notes set aside by the definition's rules, one string per paragraph. They are never a provision's words. */
@@ -125,6 +129,45 @@ export interface BaseTextReport {
   spacingFixes: SpacingFix[];
   /** The mechanical check, when the base text could be read and split. */
   check?: MechanicalCheck;
+  /** The base PDF the served text was read from, when the base text is a PDF and passed the mechanical check. */
+  pdf?: VerifiedPdf;
+}
+
+/**
+ * The base PDF a body of law's served text was read from. Its official pages
+ * are rendered from it on request, only while the file still has this
+ * fingerprint, and never stored (ADR 0004).
+ */
+export interface VerifiedPdf {
+  path: string;
+  /** The SHA-256 of the bytes the build read, in hexadecimal. */
+  fingerprint: string;
+  /** How many pages it has. */
+  pages: number;
+}
+
+/** The SHA-256 of some bytes, in hexadecimal. */
+export function fingerprintOf(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** Runs a program with the given bytes on its standard input, and returns what it printed. */
+export function runWithInput(command: string, args: string[], input: Uint8Array): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.once("error", reject);
+    child.once("close", (code) => {
+      if (code === 0) resolve(Buffer.concat(out));
+      else reject(new Error(`${command} exited with code ${code}: ${Buffer.concat(err).toString("utf8").trim()}`));
+    });
+    // A program that stops reading early closes its input; that is its own answer, not a failure here.
+    child.stdin.once("error", () => {});
+    child.stdin.end(input);
+  });
 }
 
 /** The result of the mechanical check on one base text. */
@@ -190,7 +233,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
       if (outcome.passed) {
         bodiesOfLaw.push(body);
-        reports.push({ ...report, extraction: baseText.extraction, check });
+        reports.push({ ...report, extraction: baseText.extraction, check, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
       } else {
         const problem = `The mechanical check failed. ${outcome.difference}`;
         reports.push({ ...report, extraction: baseText.extraction, check, problem });
@@ -261,7 +304,7 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
  */
 async function readBaseText(
   path: string,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string }> {
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; pdf?: VerifiedPdf }> {
   const file = basename(path);
   if (!path.toLowerCase().endsWith(".pdf")) {
     try {
@@ -276,7 +319,15 @@ async function readBaseText(
   // second reading keeps the order the content is drawn in, and poppler joins
   // its letters into words by another path.
   const options = ["-layout", "-enc", "UTF-8"];
-  const pdftotext = (args: string[]) => run("pdftotext", [...args, path, "-"], { maxBuffer: 256 * 1024 * 1024 });
+  // Both readings, and every page image rendered later, come from these bytes,
+  // read once and fingerprinted, never from the file read again by name.
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(path);
+  } catch (error) {
+    throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
+  }
+  const pdftotext = async (args: string[]) => (await runWithInput("pdftotext", [...args, "-", "-"], bytes)).toString("utf8");
   try {
     // Newer poppler can join a word hyphenated across two lines, and is told
     // not to. An older one, such as Ubuntu 24.04's, has no such option and
@@ -290,10 +341,11 @@ async function readBaseText(
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
     const version = /version\s+(\S+)/.exec(stderr + out)?.[1] ?? "of unknown version";
     return {
-      text: first.stdout,
+      text: first,
       extraction: `poppler pdftotext ${version}, ${options.join(" ")}`,
-      secondReading: second.stdout,
+      secondReading: second,
       secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
+      pdf: { path, fingerprint: fingerprintOf(bytes), pages: first.split("\f").filter((page, i, all) => i < all.length - 1 || page.trim() !== "").length },
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "pdftotext") {
@@ -494,6 +546,13 @@ function splitBodyOfLaw(
       shortName: definition.shortName,
       title: definition.title,
       provisionWord: definition.provision.word,
+      baseText: {
+        language: definition.baseText.language,
+        compilation: definition.baseText.compilation,
+        publisher: definition.baseText.publisher,
+        currency: definition.baseText.currency,
+        official: definition.baseText.official,
+      },
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
       ruleGroups: builtGroups,

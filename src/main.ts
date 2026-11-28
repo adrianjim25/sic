@@ -11,6 +11,7 @@ import { resolve } from "node:path";
 import { buildLibrary } from "./library/build.ts";
 import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "./library/outputs.ts";
 import { describeRecordReport, reconcileRecord } from "./library/record.ts";
+import { readWatch } from "./library/watch.ts";
 import { serve } from "./server.ts";
 
 const DEFAULT_LIBRARY = "library";
@@ -32,7 +33,13 @@ async function main(args: string[]) {
   await writeBuildFiles(libraryDir, build);
   console.log(`The check report is in ${CHECK_REPORT_FILE}, and the list of provisions found is in ${PROVISION_LISTS_FOLDER}/.`);
 
-  const { server, url } = await serve(build, port);
+  const watch = await readWatch(libraryDir, library);
+  for (const [shortName, body] of watch) {
+    if (body.unreadable !== undefined) console.error(`The amendment watch's file for ${shortName} could not be read: ${body.unreadable}`);
+    for (const problem of body.problems) console.error(`${shortName}: ${problem}`);
+  }
+
+  const { server, url } = await serve(build, watch, port);
   console.log(`Reader: ${url}`);
 
   const stop = () => server.close(() => process.exit(0));
