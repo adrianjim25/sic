@@ -6,6 +6,7 @@
 // the fixture's text and the spec.
 
 import { test } from "node:test";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -436,4 +437,42 @@ test("a link added from a page shown before a renumbering is refused, so a reuse
   // From the page as it is now, the same link goes where the lawyer means.
   const added = await submit(tool, formOn(cardOf(await readerPage(tool), "riego 1"), "add-also-read"), { to: "riego 4", reason: "Las excepciones al alcance." });
   assert.equal(added.status, 303);
+});
+
+test("two copies of the tool serving the same Library at once both keep every link they report as added", async (t) => {
+  const library = await copyOfFixture();
+  const [first, second] = await Promise.all([startTool(library), startTool(library)]);
+  t.after(() => Promise.all([first.stop(), second.stop()]).then(() => undefined));
+
+  const numbers = ["1", "2", "3", "4", "4-A", "5", "6"];
+  const pages = { first: await readerPage(first), second: await readerPage(second) };
+  const sent = numbers.flatMap((number) => [
+    { tool: first, page: pages.first, number, to: "riego 1" },
+    { tool: first, page: pages.first, number, to: "riego 4" },
+    { tool: second, page: pages.second, number, to: "riego 5" },
+    { tool: second, page: pages.second, number, to: "riego 2" },
+  ]);
+  const responses = await Promise.all(
+    sent.map(({ tool, page, number, to }) => submit(tool, formOn(cardOf(page, `huertos ${number}`), "add-also-read"), { to, reason: `De ${number} a ${to}.` })),
+  );
+  assert.deepEqual(responses.map((r) => r.status), sent.map(() => 303), "every link is reported as added");
+
+  const stored = JSON.parse(await readFile(join(library, "additions", "huertos.json"), "utf8")) as { alsoRead: { reason: string }[] };
+  assert.deepEqual(stored.alsoRead.map((l) => l.reason).sort(), sent.map(({ number, to }) => `De ${number} a ${to}.`).sort(), "and every link is in the file");
+});
+
+test("a lock left by a copy of the tool that has ended does not stop the lawyer's change", async (t) => {
+  const library = await copyOfFixture();
+  // A process that has ended, as a copy of the tool that stopped while it held the lock.
+  const ended = spawn(process.execPath, ["-e", ""]);
+  await new Promise((resolve) => ended.once("exit", resolve));
+  await mkdir(join(library, "additions"));
+  await writeFile(join(library, "additions", "huertos.json.lock"), String(ended.pid));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const response = await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "add-also-read"), { to: "5", reason: "Los permisos." });
+  assert.equal(response.status, 303);
+  assert.ok(alsoReadOf(cardOf(await readerPage(tool), "huertos 6")).includes("Los permisos."));
+  await assert.rejects(readFile(join(library, "additions", "huertos.json.lock")), "the lock is released");
 });

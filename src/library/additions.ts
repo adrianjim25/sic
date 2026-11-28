@@ -15,10 +15,15 @@
 // computer (ADR 0004): its shape is checked before use, a file that cannot be
 // read, or holds a field the tool does not know, is reported and set aside,
 // and it is never overwritten until it can be read again: rewriting it would
-// drop what the tool did not understand. Entries naming a provision the Library does not hold are
+// drop what the tool did not understand.
+//
+// More than one copy of the tool may serve the same Library. Each change
+// therefore holds the file's lock, <short name>.json.lock, from reading the
+// file to writing it, so no copy writes over a change another has made. Entries naming a provision the Library does not hold are
 // reported, kept in the file, and not shown.
 
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
 
 import { formatIdentity } from "./address.ts";
@@ -78,7 +83,7 @@ export class Additions {
   private readonly held: Set<string>;
   private readonly files = new Map<string, AdditionsFile>();
   private readonly problemsOf = new Map<string, AdditionsProblems>();
-  /** Writes one at a time, so two changes never lose each other. */
+  /** Writes one at a time within this copy of the tool; the file's lock keeps out the others. */
   private writing: Promise<unknown> = Promise.resolve();
   /** Rises at every change, so a page rendered before it can be rendered again. */
   version = 0;
@@ -171,30 +176,43 @@ export class Additions {
    */
   private change(shortName: string, apply: (file: AdditionsFile) => Change | undefined): Promise<Change> {
     const run = async (): Promise<Change> => {
-      const read = await this.readFile(shortName);
-      if (typeof read === "string") {
-        // What was held from it before is no longer what the file says, so it is no longer shown.
-        this.files.delete(shortName);
-        this.problemsOf.set(shortName, { shortName, unreadable: read, problems: [] });
-        this.version++;
-        return refused(409, `The additions file for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
-      }
-      const refusal = apply(read);
-      if (refusal) return refusal;
-      const path = this.pathOf(shortName);
       await mkdir(join(this.libraryDir, ADDITIONS_FOLDER), { recursive: true });
-      // Written whole and then moved into place, so the file is never left half written.
-      const temporary = `${path}.${process.pid}.writing`;
-      await writeFile(temporary, laidOut(read));
-      await rename(temporary, path);
-      this.files.set(shortName, read);
-      this.problemsOf.set(shortName, { shortName, problems: this.unheld(read) });
-      this.version++;
-      return { kind: "made" };
+      const release = await lock(this.pathOf(shortName));
+      if (!release) {
+        return refused(503, `Another copy of the tool has been changing the additions file for ${shortName} for too long. Try again. Nothing was changed.`);
+      }
+      try {
+        return await this.changeLocked(shortName, apply);
+      } finally {
+        await release();
+      }
     };
     const result = this.writing.then(run, run);
     this.writing = result.catch(() => undefined);
     return result;
+  }
+
+  /** The change itself, made while this copy holds the file's lock. */
+  private async changeLocked(shortName: string, apply: (file: AdditionsFile) => Change | undefined): Promise<Change> {
+    const read = await this.readFile(shortName);
+    if (typeof read === "string") {
+      // What was held from it before is no longer what the file says, so it is no longer shown.
+      this.files.delete(shortName);
+      this.problemsOf.set(shortName, { shortName, unreadable: read, problems: [] });
+      this.version++;
+      return refused(409, `The additions file for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
+    }
+    const refusal = apply(read);
+    if (refusal) return refusal;
+    const path = this.pathOf(shortName);
+    // Written whole and then moved into place, so the file is never left half written.
+    const temporary = `${path}.${process.pid}.writing`;
+    await writeFile(temporary, laidOut(read));
+    await rename(temporary, path);
+    this.files.set(shortName, read);
+    this.problemsOf.set(shortName, { shortName, problems: this.unheld(read) });
+    this.version++;
+    return { kind: "made" };
   }
 
   private pathOf(shortName: string): string {
@@ -227,6 +245,56 @@ export class Additions {
       if (!this.held.has(comparison.identity)) problems.push(`The comparison recorded on ${comparison.on} names ${comparison.identity}, which is not in the Library.`);
     }
     return problems;
+  }
+}
+
+// How long a change waits for another copy of the tool to finish its own.
+const LONGEST_WAIT_FOR_LOCK_MS = 10_000;
+
+/**
+ * Takes a file's lock: <file>.lock, created only if no other copy of the tool
+ * holds it, naming this process. Returns what releases it, or undefined when
+ * another copy held it for too long. A lock left by a process that has ended
+ * is taken over; it is first moved aside and checked, so a lock another copy
+ * has just taken is never removed.
+ */
+async function lock(path: string): Promise<(() => Promise<void>) | undefined> {
+  const lockPath = `${path}.lock`;
+  const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;
+  while (Date.now() < deadline) {
+    try {
+      const handle = await open(lockPath, "wx");
+      await handle.writeFile(String(process.pid));
+      await handle.close();
+      return () => rm(lockPath, { force: true });
+    } catch (error) {
+      if (!isObject(error) || error.code !== "EEXIST") throw error;
+    }
+    const holder = await readFile(lockPath, "utf8").catch(() => "");
+    if (/^\d+$/.test(holder) && !isRunning(Number(holder))) {
+      const aside = `${lockPath}.${process.pid}.ended`;
+      try {
+        await rename(lockPath, aside);
+        // Another copy may have taken the lock between reading it and moving it: if so, it goes back.
+        if ((await readFile(aside, "utf8")) === holder) await rm(aside, { force: true });
+        else await rename(aside, lockPath);
+      } catch {
+        // Another copy moved it first; try again.
+      }
+      continue;
+    }
+    await wait(5 + Math.floor(Math.random() * 20));
+  }
+  return undefined;
+}
+
+/** Whether a process on this computer is still running. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return isObject(error) && error.code === "EPERM";
   }
 }
 
