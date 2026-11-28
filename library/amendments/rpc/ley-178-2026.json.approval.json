@@ -1,0 +1,20 @@
+{
+  "approvals": [
+    {
+      "law": "Ley 178-2026",
+      "identity": "rpc 25.2 from compilacion-2023",
+      "language": "es",
+      "fingerprint": "8c930ddd4c2adc9db6d39e12833582fe1fa4b6437da498fcf2f5054d36c623dd",
+      "approvedOn": "2026-11-28",
+      "signature": "UfXDfocgLOCTknv0p6WJgUHvH/ebWH+Ns0hK30N2vQYJiHGvhHltG6zYa8gmuV3tmvNZK+kCz/VgIzECeYWlAA=="
+    },
+    {
+      "law": "Ley 178-2026",
+      "identity": "rpc 40.6 from compilacion-2023",
+      "language": "es",
+      "fingerprint": "2e0b6d7d9f457281bba6dfd2cb84549d98dd3d023e75ba41939726f4778c7baf",
+      "approvedOn": "2026-11-28",
+      "signature": "0bMPVnd9070Kpy+B7+FG1/LbOxsuGME3uyS23KRvKXq5SMczecRjjKf4dO1DZiXxydXW/J2qBpZsIoRJNkTMCw=="
+    }
+  ]
+}
