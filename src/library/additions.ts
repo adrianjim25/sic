@@ -1,10 +1,13 @@
-// The lawyer's additions (GLOSSARY.md; issue #21), so far also-read links, and
+// The lawyer's additions (GLOSSARY.md; issues #21 and #24), so far also-read
+// links and pinned cases, and
 // beside them the lawyer's records of comparing a provision with its PDF page,
 // which are the lawyer's too but are not additions. Each body of law's are
 // kept in one plain file, <library>/additions/<short name>.json,
 // laid out to be read without the tool and committed, so git holds their
 // history. An also-read link is kept in the file of the body of law it
-// starts from.
+// starts from, and a pinned case in the file of the provision it is pinned to.
+// A pinned case's kept copy of the opinion is a file beside them
+// (kept-copies.ts).
 //
 // Each addition attaches to provision identities, never to addresses
 // (ADR 0003), and also records the address at the time it was made, so the
@@ -28,6 +31,8 @@ import { join } from "node:path";
 
 import { formatIdentity } from "./address.ts";
 import type { Library } from "./build.ts";
+import { isFingerprint, KeptCopies } from "./kept-copies.ts";
+import { siteOf, type OpinionSite } from "./opinions.ts";
 import { isObject } from "./record.ts";
 import { isCalendarDate } from "./watch.ts";
 
@@ -35,6 +40,15 @@ export const ADDITIONS_FOLDER = "additions";
 
 /** The longest reason an also-read link may have: one line. */
 export const LONGEST_REASON = 300;
+
+/** The notice every pinned case carries: nothing is vouched for about the opinion (issue #1, "Cases and opinion files"). */
+export const NOT_VOUCHED_FOR = "The tool does not know whether this case is still good law, or whether the court has corrected the opinion since this copy was kept.";
+
+/** The longest note on what a pinned case holds: one line. */
+export const LONGEST_HOLDING = 300;
+
+/** The longest link to an opinion the tool keeps. */
+const LONGEST_LINK = 2000;
 
 /** A provision an addition attaches to: its identity, and its address when the addition was made. */
 export interface Attached {
@@ -55,9 +69,43 @@ export interface PageComparison extends Attached {
   wordingFingerprint: string;
 }
 
+/** Where and when an opinion's PDF was fetched, and the fingerprint of what was kept. */
+export interface KeptCopy {
+  from: string;
+  fetchedOn: string;
+  sha256: string;
+}
+
+/** What the lawyer types to pin a case. */
+export interface CaseDetails {
+  name: string;
+  citation: string;
+  court: string;
+  /** The date of the decision, written as 2026-03-12. */
+  decided: string;
+  courtListener?: string;
+  judiciary?: string;
+  /** The lawyer's one-line note on what the case holds. */
+  holds: string;
+}
+
+/**
+ * An opinion the lawyer pins to a provision (GLOSSARY.md), with a kept copy of
+ * its PDF, or with none and the reason. It is the lawyer's choice; nothing is
+ * vouched for about the opinion.
+ */
+export type PinnedCase = Attached &
+  CaseDetails & {
+    pinnedOn: string;
+    keptCopy: KeptCopy | null;
+    /** Why no copy is kept, when none is. */
+    noCopyBecause?: string;
+  };
+
 /** What one body of law's file holds. */
 interface AdditionsFile {
   alsoRead: AlsoReadLink[];
+  pinnedCases: PinnedCase[];
   comparedWithPage: PageComparison[];
 }
 
@@ -87,9 +135,12 @@ export class Additions {
   private writing: Promise<unknown> = Promise.resolve();
   /** Rises at every change, so a page rendered before it can be rendered again. */
   version = 0;
+  /** The pinned cases' kept copies of their opinions. */
+  readonly keptCopies: KeptCopies;
 
   private constructor(libraryDir: string, library: Library) {
     this.libraryDir = libraryDir;
+    this.keptCopies = new KeptCopies(join(libraryDir, ADDITIONS_FOLDER));
     this.held = new Set(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => formatIdentity(n.identity))));
   }
 
@@ -105,6 +156,7 @@ export class Additions {
         additions.problemsOf.set(body.shortName, { shortName: body.shortName, problems: additions.unheld(read) });
       }
     }
+    await additions.keptCopies.check(additions.keptFingerprints());
     return additions;
   }
 
@@ -116,6 +168,17 @@ export class Additions {
   /** The also-read links that start from a provision, in the order they were added. */
   alsoReadFrom(identity: string): AlsoReadLink[] {
     return [...this.files.values()].flatMap((file) => file.alsoRead.filter((link) => link.from.identity === identity && this.held.has(identity)));
+  }
+
+  /** The cases pinned to a provision, in the order they were pinned. */
+  pinnedTo(identity: string): PinnedCase[] {
+    if (!this.held.has(identity)) return [];
+    return [...this.files.values()].flatMap((file) => file.pinnedCases.filter((pinned) => pinned.identity === identity));
+  }
+
+  /** The fingerprint of every kept copy a pinned case shown names. */
+  keptFingerprints(): string[] {
+    return [...this.files.values()].flatMap((file) => file.pinnedCases.flatMap((pinned) => (pinned.keptCopy && this.held.has(pinned.identity) ? [pinned.keptCopy.sha256] : [])));
   }
 
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
@@ -157,6 +220,17 @@ export class Additions {
       const at = file.alsoRead.findIndex(sameLink(from, to));
       if (at < 0) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
       file.alsoRead.splice(at, 1);
+      return undefined;
+    });
+  }
+
+  /** Pins a case to a provision. A provision has each citation pinned at most once. */
+  addPinnedCase(shortName: string, pinned: PinnedCase): Promise<Change> {
+    return this.change(shortName, (file) => {
+      if (file.pinnedCases.some(samePinnedCase(pinned.identity, pinned.citation))) {
+        return refused(409, `${pinned.citation} is already pinned to ${pinned.addressAtTheTime}. Nothing was changed.`);
+      }
+      file.pinnedCases.push(pinned);
       return undefined;
     });
   }
@@ -225,7 +299,7 @@ export class Additions {
     try {
       text = await readFile(this.pathOf(shortName), "utf8");
     } catch (error) {
-      if (isObject(error) && error.code === "ENOENT") return { alsoRead: [], comparedWithPage: [] };
+      if (isObject(error) && error.code === "ENOENT") return { alsoRead: [], pinnedCases: [], comparedWithPage: [] };
       return `${error instanceof Error ? error.message : error}.`;
     }
     return parseAdditionsFile(text);
@@ -240,6 +314,9 @@ export class Additions {
           problems.push(`The also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime} names ${end.identity}, which is not in the Library.`);
         }
       }
+    }
+    for (const pinned of file.pinnedCases) {
+      if (!this.held.has(pinned.identity)) problems.push(`The pinned case ${pinned.citation} names ${pinned.identity}, which is not in the Library.`);
     }
     for (const comparison of file.comparedWithPage) {
       if (!this.held.has(comparison.identity)) problems.push(`The comparison recorded on ${comparison.on} names ${comparison.identity}, which is not in the Library.`);
@@ -303,6 +380,50 @@ function sameLink(from: string, to: string): (link: AlsoReadLink) => boolean {
   return (link) => link.from.identity === from && link.to.identity === to;
 }
 
+/** Whether a pinned case is the one with this citation on this provision. */
+export function samePinnedCase(identity: string, citation: string): (pinned: PinnedCase) => boolean {
+  return (pinned) => pinned.identity === identity && pinned.citation.trim().toLowerCase() === citation.trim().toLowerCase();
+}
+
+/**
+ * The case the lawyer typed, checked, or why it cannot be pinned. A link is
+ * kept only if it is on its own site, so the tool never fetches from anywhere
+ * else.
+ */
+export function caseDetailsOf(typed: Record<keyof CaseDetails, string>): CaseDetails | string {
+  const name = typed.name.trim();
+  const citation = typed.citation.trim();
+  const court = typed.court.trim();
+  const holds = typed.holds.trim();
+  if (!isLine(name, 300)) return "A pinned case needs the case's name, on one line. Nothing was changed.";
+  if (!isLine(citation, 100)) return "A pinned case needs its citation, on one line, such as 2026 TSPR 41. Nothing was changed.";
+  if (!isLine(court, 150)) return "A pinned case needs the court that decided it, on one line. Nothing was changed.";
+  if (!isCalendarDate(typed.decided.trim())) return "A pinned case needs the date of the decision, written as 2026-03-12. Nothing was changed.";
+  if (!isLine(holds, LONGEST_HOLDING)) return `A pinned case needs a note of one line, up to ${LONGEST_HOLDING} characters, on what it holds. Nothing was changed.`;
+  const courtListener = typed.courtListener.trim();
+  const judiciary = typed.judiciary.trim();
+  if (courtListener === "" && judiciary === "") return "A pinned case needs a link to its CourtListener page or to the Judiciary's copy. Nothing was changed.";
+  if (courtListener !== "" && !isLinkTo(courtListener, "courtListener")) {
+    return "The CourtListener link must be an https address on courtlistener.com. The tool fetches from nowhere else, so nothing was fetched and nothing was changed.";
+  }
+  if (judiciary !== "" && !isLinkTo(judiciary, "judiciary")) {
+    return "The Judiciary's link must be an https address on poderjudicial.pr. The tool fetches from nowhere else, so nothing was fetched and nothing was changed.";
+  }
+  return {
+    name,
+    citation,
+    court,
+    decided: typed.decided.trim(),
+    ...(courtListener !== "" ? { courtListener } : {}),
+    ...(judiciary !== "" ? { judiciary } : {}),
+    holds,
+  };
+}
+
+function isLinkTo(value: unknown, site: OpinionSite): value is string {
+  return isLine(value, LONGEST_LINK) && siteOf(value) === site;
+}
+
 function refused(status: number, reason: string): Change {
   return { kind: "refused", status, reason };
 }
@@ -317,6 +438,7 @@ function laidOut(file: AdditionsFile): string {
     {
       about: "The lawyer's own additions, written from the Reader. They are the lawyer's judgment, never the text of the law.",
       alsoRead: file.alsoRead,
+      pinnedCases: file.pinnedCases,
       comparedWithPage: file.comparedWithPage,
     },
     null,
@@ -333,14 +455,16 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     return "it is not JSON.";
   }
   if (!isObject(value)) return "it is not a JSON object.";
-  const unknown = unknownFieldOf(value, ["about", "alsoRead", "comparedWithPage"]);
+  const unknown = unknownFieldOf(value, ["about", "alsoRead", "pinnedCases", "comparedWithPage"]);
   if (unknown !== undefined) return `it has a field the tool does not know: "${unknown}".`;
   const links: unknown = value.alsoRead ?? [];
   const comparisons: unknown = value.comparedWithPage ?? [];
+  const pinnedCases: unknown = value.pinnedCases ?? [];
   if (!Array.isArray(links)) return `"alsoRead" is not a list.`;
+  if (!Array.isArray(pinnedCases)) return `"pinnedCases" is not a list.`;
   if (!Array.isArray(comparisons)) return `"comparedWithPage" is not a list.`;
 
-  const file: AdditionsFile = { alsoRead: [], comparedWithPage: [] };
+  const file: AdditionsFile = { alsoRead: [], pinnedCases: [], comparedWithPage: [] };
   for (const [i, link] of links.entries()) {
     const from = isObject(link) ? attachedOf(link.from) : undefined;
     const to = isObject(link) ? attachedOf(link.to) : undefined;
@@ -350,6 +474,11 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     const unknown = unknownFieldOf(link, ["from", "to", "reason"]) ?? unknownFieldOf(link.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(link.to, ["identity", "addressAtTheTime"]);
     if (unknown !== undefined) return `link ${i + 1} in "alsoRead" has a field the tool does not know: "${unknown}".`;
     file.alsoRead.push({ from, to, reason: link.reason });
+  }
+  for (const [i, pinned] of pinnedCases.entries()) {
+    const read = pinnedCaseOf(pinned);
+    if (typeof read === "string") return `case ${i + 1} in "pinnedCases" ${read}`;
+    file.pinnedCases.push(read);
   }
   for (const [i, comparison] of comparisons.entries()) {
     const attached = attachedOf(comparison);
@@ -361,6 +490,39 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     file.comparedWithPage.push({ ...attached, on: comparison.on, wordingFingerprint: comparison.wordingFingerprint });
   }
   return file;
+}
+
+const PINNED_CASE_FIELDS = ["identity", "addressAtTheTime", "name", "citation", "court", "decided", "courtListener", "judiciary", "holds", "pinnedOn", "keptCopy", "noCopyBecause"];
+
+/** A pinned case as the file holds it, or what is wrong with it, said after "case 1 in "pinnedCases"". */
+function pinnedCaseOf(value: unknown): PinnedCase | string {
+  const attached = attachedOf(value);
+  if (!isObject(value) || !attached) return `does not have an "identity" and an "addressAtTheTime".`;
+  const unknown = unknownFieldOf(value, PINNED_CASE_FIELDS) ?? (isObject(value.keptCopy) ? unknownFieldOf(value.keptCopy, ["from", "fetchedOn", "sha256"]) : undefined);
+  if (unknown !== undefined) return `has a field the tool does not know: "${unknown}".`;
+  const details = caseDetailsOf({
+    name: typeof value.name === "string" ? value.name : "",
+    citation: typeof value.citation === "string" ? value.citation : "",
+    court: typeof value.court === "string" ? value.court : "",
+    decided: typeof value.decided === "string" ? value.decided : "",
+    courtListener: typeof value.courtListener === "string" ? value.courtListener : "",
+    judiciary: typeof value.judiciary === "string" ? value.judiciary : "",
+    holds: typeof value.holds === "string" ? value.holds : "",
+  });
+  if (typeof details === "string") return `cannot be read: ${details.replace(/ (Nothing was|The tool fetches).*$/, "")}`;
+  const linksAsWritten = (value.courtListener === undefined || typeof value.courtListener === "string") && (value.judiciary === undefined || typeof value.judiciary === "string");
+  if (!linksAsWritten) return `has a link that is not text.`;
+  if (!isCalendarDate(value.pinnedOn)) return `does not have the date it was pinned, "pinnedOn", written as 2026-11-28.`;
+  const kept = value.keptCopy;
+  if (kept === null) {
+    if (value.noCopyBecause !== undefined && !isLine(value.noCopyBecause, 500)) return `has a "noCopyBecause" that is not one line.`;
+    return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}) };
+  }
+  if (!isObject(kept) || siteOf(String(kept.from)) === undefined || !isLine(kept.from, LONGEST_LINK) || !isCalendarDate(kept.fetchedOn) || !isFingerprint(kept.sha256)) {
+    return `has a "keptCopy" that is neither null nor the address on the Judiciary's site or CourtListener it was fetched "from", the date "fetchedOn" and its "sha256".`;
+  }
+  if (value.noCopyBecause !== undefined) return `has a "keptCopy" and says why there is none.`;
+  return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: { from: kept.from, fetchedOn: kept.fetchedOn, sha256: kept.sha256 } };
 }
 
 /** The first field of an object that is not one of those named, if there is one. */

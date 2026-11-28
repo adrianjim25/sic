@@ -437,3 +437,22 @@ mark.quote { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .status .compared { margin: 0 0 0.6rem; }
 .status .compared .earlier-words { color: var(--attention); }
 form.record-comparison { display: inline; margin: 0 0 0 0.4rem; }
+
+/* Pinned cases (issue #24): the lawyer's choice, apart from the words, each with its kept copy and the notice that nothing is vouched for. */
+.pinned-cases .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
+.pinned-cases .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
+.pinned-cases ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
+.pinned-cases a { color: var(--accent); }
+.pinned-cases .case-name { font-style: italic; }
+.pinned-cases .holds { display: block; }
+.pinned-cases .holds::before { content: "— "; color: var(--muted); }
+.pinned-cases .case-links { font-size: 0.85rem; }
+.pinned-cases li > div, .pinned-cases .pin-explained { margin: 0.2rem 0; font-size: 0.85rem; }
+.pinned-cases .kept-from { overflow-wrap: anywhere; }
+.pinned-cases .kept-none, .pinned-cases .not-vouched { color: var(--muted); }
+.pinned-cases .problem { font-weight: 600; }
+.pinned-cases details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
+.pinned-cases .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--muted); margin-top: 0.3rem; }
+.pinned-cases form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
+.pinned-cases form label { display: flex; flex-direction: column; font-size: 0.8rem; }
+.pinned-cases form .pin-explained { grid-column: 1 / -1; color: var(--muted); }
