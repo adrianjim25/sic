@@ -1397,7 +1397,8 @@
             "55.3",
             "55.4",
             "55.5",
-            "55.6"
+            "55.6",
+            "55.7"
           ]
         },
         {
@@ -1464,7 +1465,8 @@
             "57.4",
             "57.5",
             "57.6",
-            "57.7"
+            "57.7",
+            "57.8"
           ]
         },
         {
@@ -3760,6 +3762,39 @@
             {
               "depth": 0,
               "words": "La comparecencia de un abogado o abogada a cualquier vista, conferencia o procedimiento sin estar debidamente preparado(a) podrá ser considerada conducta constitutiva de obstáculo para la sana administración de la justicia. El Tribunal, en el ejercicio de su poder inherente de supervisar la conducta de los abogados y abogadas que postulan ante sí, podrá, a iniciativa propia o a solicitud de parte, imponer sanciones económicas o de otra naturaleza o descalificar a un abogado o abogada que incurra en conducta que constituya un obstáculo para la sana administración de la justicia o infrinja sus deberes hacia el Tribunal, sus representados(as) o sus compañeros(as) abogados(as)."
+            },
+            {
+              "depth": 0,
+              "words": "Cuando una parte solicite la descalificación de un abogado o abogada, el Tribunal deberá realizar un análisis de la totalidad de las circunstancias en conformidad con los criterios siguientes:"
+            },
+            {
+              "inciso": "(1)",
+              "depth": 1,
+              "words": "(1) si quien solicita la descalificación tiene legitimación activa para invocarla;"
+            },
+            {
+              "inciso": "(2)",
+              "depth": 1,
+              "words": "(2) la gravedad de la posible violación ética involucrada;"
+            },
+            {
+              "inciso": "(3)",
+              "depth": 1,
+              "words": "(3) la complejidad del derecho o los hechos pertinentes a la controversia y el peritaje de los abogados implicados;"
+            },
+            {
+              "inciso": "(4)",
+              "depth": 1,
+              "words": "(4) la etapa de los procedimientos en que surja la controversia sobre descalificación y su posible efecto en cuanto a la solución justa, rápida y económica del caso, y"
+            },
+            {
+              "inciso": "(5)",
+              "depth": 1,
+              "words": "(5) si la moción se está utilizando como mecanismo para dilatar los procedimientos."
+            },
+            {
+              "depth": 0,
+              "words": "No obstante, para garantizar el debido proceso de ley, antes de resolver la moción de descalificación, el Tribunal deberá dar oportunidad a la parte afectada objeto de la descalificación de presentar prueba en su defensa."
             }
           ],
           "crossReferences": []
@@ -6906,7 +6941,7 @@
           "text": [
             {
               "depth": 0,
-              "words": "El alcance del descubrimiento de prueba, a menos que sea limitado de algún modo por el tribunal, en conformidad con las disposiciones de estas reglas, será como sigue:"
+              "words": "El alcance del descubrimiento de prueba, a menos que sea limitado de algún modo por el tribunal, en conformidad con las disposiciones de estas Reglas, será como sigue:"
             },
             {
               "inciso": "(a)",
@@ -6921,12 +6956,12 @@
             {
               "inciso": "(c)",
               "depth": 0,
-              "words": "(c) Peritos. El descubrimiento de prueba pericial podrá llevarse a cabo como sigue:"
+              "words": "(c) Persona perita. — El descubrimiento de prueba pericial podrá llevarse a cabo como sigue:"
             },
             {
               "inciso": "(c)(1)",
               "depth": 1,
-              "words": "(1) Una parte podrá, a través de interrogatorios, requerir a cualquier otra parte que suministre el nombre y la dirección de las personas peritas que haya consultado y de los que intente presentar en el juicio. Respecto a estas últimas, podrá requerirse a la parte que exprese la materia sobre la cual la persona perita se propone declarar, así como un resumen de sus opiniones y una breve expresión de las teorías, los hechos o los argumentos que sostienen las opiniones. A solicitud de parte, el tribunal podrá ordenar el descubrimiento de prueba pericial por cualquier otro medio, sujeto a aquellas condiciones o limitaciones que estime razonables."
+              "words": "(1) Una parte podrá, a través de interrogatorios, requerir a cualquier otra parte que suministre el nombre y la dirección de las personas peritas que haya consultado y de las que intente presentar en el juicio. Respecto a estos últimos, podrá requerirse a la parte que exprese la materia sobre la cual la persona perita se propone declarar, así como un resumen de sus opiniones y una breve expresión de las teorías, los hechos o los argumentos que sostienen las opiniones. Los borradores de los informes preparados por las personas peritas, así como las comunicaciones entre el abogado y la persona perita están protegidas por la doctrina del producto del trabajo (work product) del abogado. Por ende, quedan fuera del alcance del descubrimiento de prueba, independientemente de la forma y medio en el que se redacte y se conserve el borrador o las comunicaciones. A manera de excepción, el tribunal podrá ordenar el descubrimiento de prueba sobre tales borradores o comunicaciones en la medida en que: (a) se refieran a la compensación por el estudio o testimonio del perito; (b) identifiquen hechos o datos proporcionados por el abogado de la parte y que el perito haya considerado al formar sus opiniones; o (c) identifiquen suposiciones proporcionadas por el abogado de la parte y en las que el perito haya basado sus opiniones. A solicitud de parte, el tribunal podrá ordenar el descubrimiento de prueba pericial por cualquier otro medio, sujeto a aquellas condiciones o limitaciones que estime razonables."
             },
             {
               "inciso": "(c)(2)",
@@ -7582,7 +7617,7 @@
           "text": [
             {
               "depth": 0,
-              "words": "Fuera de la jurisdicción del Estado Libre Asociado de Puerto Rico se tomarán las deposiciones previa notificación:"
+              "words": "Fuera de la jurisdicción de Puerto Rico se tomarán las deposiciones previa notificación:"
             },
             {
               "inciso": "(1)",
@@ -7592,19 +7627,45 @@
             {
               "inciso": "(2)",
               "depth": 0,
-              "words": "(2) ante la persona o el funcionario o la funcionaria que pueda ser designado o designada por un tribunal mediante comisión para esos fines, o"
+              "words": "(2) ante la persona o el (la) funcionario(a) que pueda ser designado(a) por un tribunal mediante comisión para esos fines; o"
             },
             {
               "inciso": "(3)",
               "depth": 0,
-              "words": "(3) por medio de una suplicatoria."
+              "words": "(3) por medio del procedimiento dispuesto en la Regla 40.6 cuando la persona testigo se encuentre fuera de la jurisdicción de Puerto Rico, pero dentro de alguna jurisdicción de los Estados Unidos de América, o por medio de una suplicatoria cuando la persona testigo se encuentre fuera de Puerto Rico en jurisdicciones foráneas o en jurisdicciones de Estados Unidos de América que no hayan adoptado la Ley Uniforme de Citaciones y Descubrimiento Interestatal (Uniform Interestate Depositions and Discovery Act)."
             },
             {
               "depth": 0,
-              "words": "Una comisión o suplicatoria será expedida solamente cuando sea necesario o conveniente, mediante petición, bajo los términos y de acuerdo con las instrucciones que sean justas y apropiadas. Los funcionarios o las funcionarias podrán designarse en las notificaciones o comisiones por su nombre o por su título descriptivo, y las suplicatorias podrán ser dirigidas “A la Autoridad Judicial Competente en (aquí el nombre del lugar)”. La prueba obtenida como resultado de una suplicatoria no debe ser excluida meramente por el fundamento de que no constituye una transcripción verbatim, porque el testimonio no se tomó bajo juramento o por no cumplir con algún requisito similar a los exigidos para las deposiciones tomadas dentro de Puerto Rico."
+              "words": "Una comisión o suplicatoria será expedida solamente cuando sea necesario o conveniente, mediante petición, bajo los términos y de acuerdo con las instrucciones que sean justas y apropiadas. Los funcionarios o funcionarias podrán designarse en las notificaciones o comisiones por su nombre o por su título descriptivo, y las suplicatorias podrán ser dirigidas \"A la Autoridad Judicial Competente en (aquí el nombre del lugar)\". La prueba obtenida como resultado de una suplicatoria no debe ser excluida meramente por el fundamento de que no constituye una transcripción verbatim, o porque el testimonio no se tomó bajo juramento o por no cumplir con algún requisito similar a los exigidos para las deposiciones tomadas dentro de Puerto Rico."
             }
           ],
-          "crossReferences": []
+          "crossReferences": [
+            {
+              "words": "Regla 40.6",
+              "at": {
+                "paragraph": 3,
+                "start": 48,
+                "end": 58
+              },
+              "pattern": "A rule by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 3,
+                    "start": 54,
+                    "end": 58
+                  },
+                  "words": "40.6"
+                }
+              ]
+            }
+          ]
         },
         {
           "address": {
@@ -12095,16 +12156,79 @@
           "text": [
             {
               "depth": 0,
-              "words": "Las personas testigos que se encuentren fuera de la jurisdicción se citarán para la toma de una deposición mediante una comisión o suplicatoria dirigida a la autoridad judicial competente del lugar donde se encuentra el testigo. Su testimonio será tomado mediante una deposición según lo establecido en la Regla 25.2 y la transcripción de dicho testimonio podrá ser utilizada en sustitución del testimonio."
+              "words": "Las personas testigos que se encuentren fuera de la jurisdicción de Puerto Rico serán citadas para la toma de deposición como se dispone a continuación:"
+            },
+            {
+              "inciso": "(a)",
+              "depth": 0,
+              "words": "a) Su testimonio será tomado mediante deposición según lo establecido en la Regla 25.2 de estas Reglas y la transcripción de dicho testimonio podrá ser utilizada en sustitución del testimonio."
+            },
+            {
+              "inciso": "(b)",
+              "depth": 0,
+              "words": "b) La parte interesada en un pleito pendiente ante los tribunales de Puerto Rico podrá solicitar a la Secretaría del Tribunal de Primera Instancia donde se ventila el caso la expedición de una citación conforme a esta Regla, cuando la persona testigo se encuentre fuera de Puerto Rico, pero dentro de otra jurisdicción de los Estados Unidos de América."
+            },
+            {
+              "depth": 1,
+              "words": "La solicitud para la emisión de dicha citación no constituye una comparecencia ante los tribunales de la jurisdicción donde habrá de efectuarse la deposición, ni somete al solicitante a la autoridad judicial de esa jurisdicción receptora."
+            },
+            {
+              "inciso": "(c)",
+              "depth": 0,
+              "words": "c) Recibida la solicitud de citación, la Secretaría deberá emitir prontamente la citación para su oportuna notificación a la persona testigo a la que va dirigida."
+            },
+            {
+              "inciso": "(d)",
+              "depth": 0,
+              "words": "d) La citación deberá:"
+            },
+            {
+              "inciso": "(d)(i)",
+              "depth": 1,
+              "words": "i. hacer constar los términos de la citación; y"
+            },
+            {
+              "inciso": "(d)(ii)",
+              "depth": 1,
+              "words": "ii. contener los nombres, direcciones físicas y postales, teléfonos y direcciones de correo electrónico de todos los abogados de récord en el caso al que se refiere la citación, así como los de cualquier parte que no esté representada por abogado."
+            },
+            {
+              "inciso": "(e)",
+              "depth": 0,
+              "words": "e) La citación debe diligenciarse conforme las leyes del estado donde se radique."
+            },
+            {
+              "depth": 1,
+              "words": "En el caso del diligenciamiento de citaciones para deponer testigos o recabar documentos en esta jurisdicción procedentes de alguna jurisdicción foránea adherida a la Ley Uniforme, se seguirá el procedimiento establecido en la Regla 40.3 de las Reglas de Procedimiento Civil y deberá estar a cargo de los litigantes o sus representantes legales promoventes que procedan de dicha jurisdicción. En el caso de que se solicite que el diligenciamiento se haga por el alguacil del tribunal, la parte promovente deberá también pagar los costos de diligenciamiento."
+            },
+            {
+              "inciso": "(f)",
+              "depth": 0,
+              "words": "f) Las disposiciones de las Reglas 40.4 y 40.5 sobre protección de las personas testigos citadas y los deberes de respuesta a la citación aplicarán a las citaciones realizadas al amparo de esta Regla 40.6."
+            },
+            {
+              "inciso": "(g)",
+              "depth": 0,
+              "words": "g) Cualquier solicitud de orden protectora o para hacer cumplir, anular o modificar una citación emitida conforme a esta Regla, deberá cumplir con las leyes del estado donde se radique y deberá ser presentada ante el tribunal estatal correspondiente al lugar en donde se llevará a cabo el descubrimiento."
+            },
+            {
+              "inciso": "(h)",
+              "depth": 0,
+              "words": "h) Los incisos (a) al (g) de esta Regla 40.6 incorporan los preceptos de la Ley Uniforme de Deposiciones y Descubrimiento Interestatal (Uniform Interstate Depositions and Discovery Act). Tales incisos deberán interpretarse en atención a los intereses de uniformidad en los estados y territorios que han adoptado dicha legislación."
+            },
+            {
+              "inciso": "(i)",
+              "depth": 0,
+              "words": "i) Las personas testigos que se encuentren fuera de Puerto Rico en jurisdicciones foráneas o en jurisdicciones de Estados Unidos de América que no hayan adoptado la Ley Uniforme de Citaciones y Descubrimiento Interestatal (Uniform Interstate Depositions and Discovery Act) serán citadas para la toma de deposición mediante una comisión o suplicatoria dirigida a la autoridad judicial competente del lugar donde se encuentre la persona testigo. Su testimonio será tomado mediante deposición, según lo establecido en la Regla 25.2 y la transcripción de dicho testimonio podrá ser utilizada en sustitución del testimonio."
             }
           ],
           "crossReferences": [
             {
               "words": "Regla 25.2",
               "at": {
-                "paragraph": 0,
-                "start": 306,
-                "end": 316
+                "paragraph": 1,
+                "start": 76,
+                "end": 86
               },
               "pattern": "A rule by number",
               "kind": "refers",
@@ -12116,9 +12240,257 @@
                   },
                   "status": "found",
                   "at": {
-                    "paragraph": 0,
-                    "start": 312,
-                    "end": 316
+                    "paragraph": 1,
+                    "start": 82,
+                    "end": 86
+                  },
+                  "words": "25.2"
+                }
+              ]
+            },
+            {
+              "words": "Regla 40.3",
+              "at": {
+                "paragraph": 9,
+                "start": 227,
+                "end": 237
+              },
+              "pattern": "A rule by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.3"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 9,
+                    "start": 233,
+                    "end": 237
+                  },
+                  "words": "40.3"
+                }
+              ]
+            },
+            {
+              "words": "Reglas 40.4 y 40.5",
+              "at": {
+                "paragraph": 10,
+                "start": 28,
+                "end": 46
+              },
+              "pattern": "A rule by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.4"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 10,
+                    "start": 35,
+                    "end": 39
+                  },
+                  "words": "40.4"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.5"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 10,
+                    "start": 42,
+                    "end": 46
+                  },
+                  "words": "40.5"
+                }
+              ]
+            },
+            {
+              "words": "Regla 40.6",
+              "at": {
+                "paragraph": 10,
+                "start": 194,
+                "end": 204
+              },
+              "pattern": "A rule by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 10,
+                    "start": 200,
+                    "end": 204
+                  },
+                  "words": "40.6"
+                }
+              ]
+            },
+            {
+              "words": "incisos (a) al (g)",
+              "at": {
+                "paragraph": 12,
+                "start": 7,
+                "end": 25
+              },
+              "pattern": "An inciso named by label",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6",
+                    "inciso": "(a)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "(a) al (g)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6",
+                    "inciso": "(b)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "(a) al (g)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6",
+                    "inciso": "(c)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "(a) al (g)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6",
+                    "inciso": "(d)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "(a) al (g)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6",
+                    "inciso": "(e)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "(a) al (g)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6",
+                    "inciso": "(f)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "(a) al (g)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6",
+                    "inciso": "(g)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "(a) al (g)"
+                }
+              ]
+            },
+            {
+              "words": "Regla 40.6",
+              "at": {
+                "paragraph": 12,
+                "start": 34,
+                "end": 44
+              },
+              "pattern": "A rule by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "40.6"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 12,
+                    "start": 40,
+                    "end": 44
+                  },
+                  "words": "40.6"
+                }
+              ]
+            },
+            {
+              "words": "Regla 25.2",
+              "at": {
+                "paragraph": 13,
+                "start": 518,
+                "end": 528
+              },
+              "pattern": "A rule by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "25.2"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 13,
+                    "start": 524,
+                    "end": 528
                   },
                   "words": "25.2"
                 }
@@ -14817,7 +15189,17 @@
                     "start": 356,
                     "end": 360
                   },
-                  "words": "57.7"
+                  "words": "57.7",
+                  "leftBehind": [
+                    {
+                      "law": "Ley 132-2025",
+                      "identity": "rpc 57.7 from compilacion-2023",
+                      "formerly": {
+                        "bodyOfLaw": "rpc",
+                        "number": "57.8"
+                      }
+                    }
+                  ]
                 }
               ]
             }
@@ -15355,6 +15737,59 @@
             }
           ],
           "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "rpc",
+            "number": "55.7"
+          },
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "55.7",
+            "source": "ley-94-2026"
+          },
+          "title": "Excepciones",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "IX",
+              "name": "REMEDIOS PROVISIONALES, RECURSOS EXTRAORDINARIOS Y PROCEDIMIENTOS LEGALES ESPECIALES"
+            }
+          ],
+          "pages": [],
+          "text": [
+            {
+              "depth": 0,
+              "words": "Estarán expresamente excluidas de los procedimientos requeridos por las secciones anteriores de esta Regla 55, aquellas sentencias y resoluciones promulgadas por un tribunal estatal de Estados Unidos de América cuando copia certificada de las mismas sea presentada ante el Registro de la Propiedad como documento complementario del instrumento público que se califica. Esta exclusión aplicará únicamente a los efectos de acreditar el estado civil de los comparecientes al momento del otorgamiento del instrumento público que se califica, cuando dicho estado civil no coincida con el estado civil que surge del Registro de la Propiedad relacionado con el bien inmueble sobre el cual trata la presentación. La presentación de dichas sentencias o resoluciones no conllevará reconocimiento de sus méritos ni producirá efectos sustantivos adicionales a su propósito estrictamente probatorio."
+            }
+          ],
+          "crossReferences": [
+            {
+              "words": "Regla 55",
+              "at": {
+                "paragraph": 0,
+                "start": 101,
+                "end": 109
+              },
+              "pattern": "A rule by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "rpc",
+                    "number": "55"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 107,
+                    "end": 109
+                  },
+                  "words": "55"
+                }
+              ]
+            }
+          ]
         },
         {
           "address": {
@@ -16040,6 +16475,53 @@
           "identity": {
             "bodyOfLaw": "rpc",
             "numberOnEntry": "57.5",
+            "source": "ley-132-2025"
+          },
+          "title": "Criterios para expedir un injunction permanente",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "IX",
+              "name": "REMEDIOS PROVISIONALES, RECURSOS EXTRAORDINARIOS Y PROCEDIMIENTOS LEGALES ESPECIALES"
+            }
+          ],
+          "pages": [],
+          "text": [
+            {
+              "depth": 0,
+              "words": "Al decidir si expide un injunction permanente, el tribunal deberá considerar, entre otros, los criterios siguientes:"
+            },
+            {
+              "inciso": "(a)",
+              "depth": 0,
+              "words": "(a) si el demandante ha prevalecido en un juicio en sus méritos;"
+            },
+            {
+              "inciso": "(b)",
+              "depth": 0,
+              "words": "(b) si el demandante posee algún remedio adecuado en ley;"
+            },
+            {
+              "inciso": "(c)",
+              "depth": 0,
+              "words": "(c) el interés público implicado, y"
+            },
+            {
+              "inciso": "(d)",
+              "depth": 0,
+              "words": "(d) el balance de equidades."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "rpc",
+            "number": "57.6"
+          },
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "57.5",
             "source": "compilacion-2023"
           },
           "title": "Forma y alcance de la orden de entredicho provisional y del injunction preliminar o permanente",
@@ -16064,7 +16546,7 @@
         {
           "address": {
             "bodyOfLaw": "rpc",
-            "number": "57.6"
+            "number": "57.7"
           },
           "identity": {
             "bodyOfLaw": "rpc",
@@ -16105,7 +16587,7 @@
         {
           "address": {
             "bodyOfLaw": "rpc",
-            "number": "57.7"
+            "number": "57.8"
           },
           "identity": {
             "bodyOfLaw": "rpc",
