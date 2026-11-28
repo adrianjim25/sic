@@ -32,7 +32,7 @@ async function main(args: string[]) {
   await writeBuildFiles(libraryDir, build);
   console.log(`The check report is in ${CHECK_REPORT_FILE}, and the list of provisions found is in ${PROVISION_LISTS_FOLDER}/.`);
 
-  const { server, url } = await serve(library, port);
+  const { server, url } = await serve(build, port);
   console.log(`Reader: ${url}`);
 
   const stop = () => server.close(() => process.exit(0));

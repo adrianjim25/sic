@@ -6,6 +6,10 @@
 // Splitting is by fixed rules taken from each body of law's definition, and
 // no model takes part in it (ADR 0002). A base text that cannot be read or
 // split is reported and set aside; every other body of law is still built.
+//
+// The mechanical check then compares each body of law's words with a second
+// reading of its base text (check.ts). A body of law that fails it is left out
+// of the Library, and the check report says why.
 
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -22,7 +26,11 @@ import type {
   IncisoSequence,
   ParagraphRule,
   SetAsideRule,
+  SpacingFix,
 } from "./definition.ts";
+import { checkWords } from "./check.ts";
+import type { Line, SetAsideKind } from "./lines.ts";
+import { linesOf, setAsideRules, takes } from "./lines.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -95,10 +103,12 @@ export interface CheckReport {
   bodiesOfLaw: BaseTextReport[];
 }
 
-export type SetAsideKind = "exclusion" | "compiler's note" | "front matter";
+export type { SetAsideKind } from "./lines.ts";
 
 export interface BaseTextReport {
   shortName: string;
+  /** The body of law's full name, so a body of law left out of the Library can still be named. */
+  title: string;
   /** The base text's file name. */
   file: string;
   /** Why no text from this base text is in the Library, when it could not be read or split. */
@@ -111,6 +121,19 @@ export interface BaseTextReport {
   readAsText: { page: number; line: number; words: string }[];
   /** Each inciso label that skips ahead in its sequence. */
   skippedLabels: { number: string; label: string; follows: string }[];
+  /** Each place the definition declares a word printed with a gap inside, read whole. */
+  spacingFixes: SpacingFix[];
+  /** The mechanical check, when the base text could be read and split. */
+  check?: MechanicalCheck;
+}
+
+/** The result of the mechanical check on one base text. */
+export interface MechanicalCheck {
+  passed: boolean;
+  /** The date it ran, on this computer's calendar: "2026-11-28". */
+  on: string;
+  /** How the second reading was made: the poppler version and options for a PDF. */
+  reading: string;
 }
 
 export interface LibraryBuild {
@@ -124,8 +147,9 @@ export const BODIES_FOLDER = "bodies";
 /**
  * Builds the Library from <libraryDir>/bodies/<shortName>/definition.ts and the
  * base text each definition names. A missing bodies folder is an empty Library.
+ * `now` dates the mechanical check; it is the moment the build runs.
  */
-export async function buildLibrary(libraryDir: string): Promise<LibraryBuild> {
+export async function buildLibrary(libraryDir: string, { now = new Date() }: { now?: Date } = {}): Promise<LibraryBuild> {
   const bodiesDir = join(libraryDir, BODIES_FOLDER);
   let folders: string[];
   try {
@@ -151,16 +175,39 @@ export async function buildLibrary(libraryDir: string): Promise<LibraryBuild> {
         `The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`,
       );
     }
+    for (const fix of definition.spacingFixes) {
+      if (!closesGapsOnly(fix)) {
+        throw new BuildError(
+          `The definition of ${definition.shortName} declares a spacing fix on page ${fix.page}, but "${fix.reads}" is not "${fix.printed}" with gaps closed.`,
+        );
+      }
+    }
     const file = basename(definition.baseText.file);
     try {
       const baseText = await readBaseText(join(dir, definition.baseText.file));
       const { body, report } = splitBodyOfLaw(definition, baseText.text);
-      bodiesOfLaw.push(body);
-      reports.push({ ...report, extraction: baseText.extraction });
+      const outcome = checkWords(definition, body, baseText.secondReading);
+      const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
+      if (outcome.passed) {
+        bodiesOfLaw.push(body);
+        reports.push({ ...report, extraction: baseText.extraction, check });
+      } else {
+        const problem = `The mechanical check failed. ${outcome.difference}`;
+        reports.push({ ...report, extraction: baseText.extraction, check, problem });
+      }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
       if (!(error instanceof BuildError)) throw error;
-      reports.push({ shortName: definition.shortName, file, problem: error.message, setAside: [], readAsText: [], skippedLabels: [] });
+      reports.push({
+        shortName: definition.shortName,
+        title: definition.title,
+        file,
+        problem: error.message,
+        setAside: [],
+        readAsText: [],
+        skippedLabels: [],
+        spacingFixes: [],
+      });
     }
   }
   return { library: { bodiesOfLaw }, checkReport: { bodiesOfLaw: reports } };
@@ -191,40 +238,69 @@ async function loadDefinition(dir: string): Promise<BodyOfLawDefinition> {
 
 const run = promisify(execFile);
 
-/** A base text's words with its layout kept, and how they were read. */
-async function readBaseText(path: string): Promise<{ text: string; extraction: string }> {
+/** The date on this computer's calendar, as "2026-11-28". */
+function calendarDate(moment: Date): string {
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
+}
+
+/** Whether a fix's `reads` is its `printed` with some spaces taken out, and nothing else changed. */
+function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
+  if (reads === printed || reads.trim() === "") return false;
+  let r = 0;
+  for (const character of printed) {
+    if (character === reads[r]) r++;
+    else if (character !== " ") return false;
+  }
+  return r === reads.length;
+}
+
+/**
+ * A base text's words with its layout kept, and a second reading of it for the
+ * mechanical check, each with how it was read.
+ */
+async function readBaseText(
+  path: string,
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string }> {
   const file = basename(path);
   if (!path.toLowerCase().endsWith(".pdf")) {
     try {
-      return { text: await readFile(path, "utf8"), extraction: "plain text" };
+      // A text file needs no extraction, so its second reading checks the split alone.
+      const [text, secondReading] = [await readFile(path, "utf8"), await readFile(path, "utf8")];
+      return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time" };
     } catch (error) {
       throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
     }
   }
+  // The split needs the layout, where indentation shows inciso nesting. The
+  // second reading keeps the order the content is drawn in, and poppler joins
+  // its letters into words by another path.
   const options = ["-layout", "-enc", "UTF-8"];
+  const pdftotext = (args: string[]) => run("pdftotext", [...args, path, "-"], { maxBuffer: 256 * 1024 * 1024 });
   try {
-    const { stdout } = await run("pdftotext", [...options, path, "-"], { maxBuffer: 256 * 1024 * 1024 });
+    // Newer poppler can join a word hyphenated across two lines, and is told
+    // not to. An older one, such as Ubuntu 24.04's, has no such option and
+    // stops on it. If an older one joins such a word, the two readings differ
+    // there and the check fails, saying where.
+    const { stdout: helpOut, stderr: help } = await run("pdftotext", ["-h"]);
+    const keepHyphens = (help + helpOut).includes("-remove-hyphens") ? ["-remove-hyphens", "none"] : [];
+    const secondOptions = ["-raw", ...keepHyphens, "-enc", "UTF-8"];
+    const [first, second] = await Promise.all([pdftotext(options), pdftotext(secondOptions)]);
     // pdftotext prints its version on standard error.
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
     const version = /version\s+(\S+)/.exec(stderr + out)?.[1] ?? "of unknown version";
-    return { text: stdout, extraction: `poppler pdftotext ${version}, ${options.join(" ")}` };
+    return {
+      text: first.stdout,
+      extraction: `poppler pdftotext ${version}, ${options.join(" ")}`,
+      secondReading: second.stdout,
+      secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
+    };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "pdftotext") {
       throw new BuildError(`Reading ${file} needs poppler's pdftotext, which was not found. Install poppler.`);
     }
     throw new BuildError(`pdftotext could not read ${file}: ${error instanceof Error ? error.message : error}`);
   }
-}
-
-/** One line of the base text, with the page it is on. */
-interface Line {
-  page: number;
-  /** The line within its page, counted from 1. */
-  lineOnPage: number;
-  /** Columns of indentation before its first word. */
-  indent: number;
-  /** The line without its indentation or trailing spaces. */
-  words: string;
 }
 
 /** A heading and the paragraphs under it, before rule groups are told apart. */
@@ -278,11 +354,12 @@ function splitBodyOfLaw(
 
   const frontMatter = new SetAsideParagraphs();
   const compilersNotes = new SetAsideParagraphs();
-  const setAside = [
-    ...definition.exclusions.map((rule) => ({ kind: "exclusion" as const, rule, lines: 0, into: undefined })),
-    ...definition.compilersNotes.map((rule) => ({ kind: "compiler's note" as const, rule, lines: 0, into: compilersNotes })),
-    ...definition.frontMatter.map((rule) => ({ kind: "front matter" as const, rule, lines: 0, into: frontMatter })),
-  ];
+  const into: Record<SetAsideKind, SetAsideParagraphs | undefined> = {
+    exclusion: undefined,
+    "compiler's note": compilersNotes,
+    "front matter": frontMatter,
+  };
+  const setAside = setAsideRules(definition).map(({ kind, rule }) => ({ kind, rule, lines: 0, into: into[kind] }));
   // The page on which each rule with a "from" line has begun to take lines.
   const takingFrom = new Map<SetAsideRule, number>();
   const readAsText: BaseTextReport["readAsText"] = [];
@@ -296,7 +373,7 @@ function splitBodyOfLaw(
   let previous: string | undefined;
   let previousWasHeading = false;
 
-  for (const line of linesOf(rawText)) {
+  for (const line of withSpacingFixed(linesOf(rawText), definition)) {
     const taker = setAside.find((r) => takes(r.rule, line, takingFrom));
     if (taker) {
       if (line.words !== "") taker.lines++;
@@ -424,38 +501,35 @@ function splitBodyOfLaw(
     },
     report: {
       shortName: definition.shortName,
+      title: definition.title,
       file,
       setAside: setAside.map(({ kind, rule, lines }) => ({ kind, rule, lines })),
       readAsText,
       skippedLabels,
+      spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
     },
   };
 }
 
-/** The base text's lines, page by page. Pages are separated by form feeds. */
-function linesOf(rawText: string): Line[] {
-  // The same words in different Unicode forms, or with Windows line ends, are the same text.
-  const pages = rawText.normalize("NFC").replace(/\r\n?/g, "\n").split("\f");
-  // pdftotext ends every page, the last one included, with a form feed.
-  if (pages.length > 1 && pages.at(-1)?.trim() === "") pages.pop();
-  return pages.flatMap((page, p) =>
-    page.split("\n").map((text, i) => {
-      const words = text.trim();
-      return { page: p + 1, lineOnPage: i + 1, indent: words === "" ? 0 : text.length - text.trimStart().length, words };
-    }),
-  );
-}
-
-/** Whether a declared rule takes a line. */
-function takes(rule: SetAsideRule, line: Line, takingFrom: Map<SetAsideRule, number>): boolean {
-  if (rule.pages && (line.page < rule.pages.first || line.page > rule.pages.last)) return false;
-  if (rule.line) return line.words !== "" && new RegExp(rule.line.source, rule.line.flags).test(line.words);
-  if (rule.from) {
-    if (takingFrom.get(rule) === line.page) return true;
-    if (line.words === "" || !new RegExp(rule.from.source, rule.from.flags).test(line.words)) return false;
-    takingFrom.set(rule, line.page);
+/** The lines with each declared spacing fix made. Each fix must find its words once on its page. */
+function withSpacingFixed(lines: Line[], definition: BodyOfLawDefinition): Line[] {
+  const fixed = [...lines];
+  for (const fix of definition.spacingFixes) {
+    // The index of the line for each time the fix's words are found on its page.
+    const found: number[] = [];
+    for (const [i, line] of fixed.entries()) {
+      if (line.page !== fix.page) continue;
+      for (let at = line.words.indexOf(fix.printed); at !== -1; at = line.words.indexOf(fix.printed, at + 1)) found.push(i);
+    }
+    if (found.length !== 1) {
+      throw new BuildError(
+        `${definition.shortName}: the declared spacing fix "${fix.printed}" is found ${found.length === 0 ? "on no line" : `${found.length} times`} of page ${fix.page}; it must be found once.`,
+      );
+    }
+    const i = found[0];
+    fixed[i] = { ...fixed[i], words: fixed[i].words.replace(fix.printed, () => fix.reads) };
   }
-  return true;
+  return fixed;
 }
 
 /**

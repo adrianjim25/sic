@@ -66,3 +66,13 @@ test("the Reader indents each inciso as the PDF does", async () => {
   const css = await (await fetch(new URL("/reader.css", tool.url))).text();
   assert.match(css, /\.depth-1\s*\{[^}]*margin-left/);
 });
+
+test("the check report and the Reader show that the mechanical check passed on the Rules' PDF", async () => {
+  const report = await readFile(join(library, "check-report.md"), "utf8");
+  assert.match(report, /^Mechanical check: passed on \d{4}-\d{2}-\d{2}, against poppler pdftotext \d+\.\d+\.\d+, -raw/m);
+  assert.ok(report.includes("- page 31: \"d e la Regla 10.2\" read as \"de la Regla 10.2\""));
+
+  const page = await (await fetch(tool.url)).text();
+  const section = /<section\b[^>]*data-body-of-law="rpc"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+  assert.match(section, /<p\b[^>]*class="check passed"[^>]*>Mechanical check passed on <time datetime="\d{4}-\d{2}-\d{2}">/);
+});

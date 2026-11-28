@@ -91,3 +91,18 @@ h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; 
 .compilers-notes .label { font: 600 0.75rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
 
 .empty { color: var(--muted); }
+
+/* When the mechanical check last ran, under each body of law's title; and why a body of law is not served. */
+p.check {
+  margin: -1rem 0 1.5rem;
+  font: 0.8rem/1.4 system-ui, sans-serif;
+  color: var(--muted);
+}
+.not-served .problem {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  background: var(--card);
+  font: 0.9rem/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}

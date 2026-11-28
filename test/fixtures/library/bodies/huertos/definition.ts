@@ -30,6 +30,7 @@ const definition: BodyOfLawDefinition = {
   exclusions: [],
   compilersNotes: [],
   frontMatter: [],
+  spacingFixes: [],
 };
 
 export default definition;

@@ -15,7 +15,8 @@
 //   may run on to the next line either indented under the name or at the left
 //   edge;
 // - a paragraph's first line is indented, and an inciso's label opens the
-//   paragraph: "(a)", "(1)", and in Regla 58.3 "(i)" to "(iv)".
+//   paragraph: "(a)", "(1)", and in Regla 58.3 "(i)" to "(iv)";
+// - in four places a word is printed with a small gap inside it (spacingFixes).
 
 import type { BodyOfLawDefinition } from "../../../src/library/definition.ts";
 
@@ -51,6 +52,15 @@ const definition: BodyOfLawDefinition = {
   frontMatter: [
     { name: "Title page", pages: { first: 1, last: 1 } },
     { name: "Title above the first chapter", pages: { first: 15, last: 15 }, line: /^REGLAS DE PROCEDIMIENTO CIVIL DE PUERTO RICO$/ },
+  ],
+  // The PDF prints these with a small gap inside a word, which the reading with
+  // the layout kept takes for a space. Poppler's second reading, in the order
+  // the content is drawn, reads each whole, and so does the eye.
+  spacingFixes: [
+    { page: 21, printed: "(10 ) Término", reads: "(10) Término" }, // 4.6
+    { page: 31, printed: "d e la Regla 10.2", reads: "de la Regla 10.2" }, // 10.6
+    { page: 77, printed: "o l a Secretaria", reads: "o la Secretaria" }, // 40.2
+    { page: 86, printed: "o l a Secretaria", reads: "o la Secretaria" }, // 45.2(a)
   ],
 };
 
