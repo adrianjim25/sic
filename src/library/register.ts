@@ -178,6 +178,14 @@ export function checkAgainstIdentities(register: Pick<RegisterContents, "laws" |
   const added = new Set<string>();
   for (const law of register.laws) {
     for (const touch of law.touches) {
+      // The address shown to the lawyer must be the identity's own: until a
+      // renumbering is approved (issue #15), a provision's address is the
+      // number it entered with, perhaps with an inciso. Otherwise the lawyer
+      // could read one provision and sign another.
+      const entered = touch.identity.replace(/ from \S+$/, "");
+      if (touch.addressAtTheTime !== entered && !touch.addressAtTheTime.startsWith(`${entered}(`)) {
+        return `${law.law} names ${touch.identity} as ${touch.addressAtTheTime}, which is not that provision's address.`;
+      }
       if (touch.operation === "add") {
         if (history.has(touch.identity) || added.has(touch.identity)) return `${law.law} adds ${touch.identity}, which is already a provision identity.`;
         if (!history.has(touch.after) && !added.has(touch.after)) return `${law.law} names ${touch.after}, which is not in the identity history.`;
@@ -238,13 +246,13 @@ export async function signRegister(
 /** A touch as the lawyer reads it: "replaces rpc 9.3", "adds rpc 57.5 after rpc 57.4". */
 export function describeTouch(touch: Touch): string {
   switch (touch.operation) {
+    // Each names the provision identity the build acts on, beside the address.
     case "replace":
-      return `replaces ${touch.addressAtTheTime}`;
+      return `replaces ${touch.addressAtTheTime} [${touch.identity}]`;
     case "renumber":
-      return `renumbers ${touch.addressAtTheTime} as ${touch.becomes}`;
+      return `renumbers ${touch.addressAtTheTime} [${touch.identity}] as ${touch.becomes}`;
     case "add":
-      // An identity without its source reads as the address the provision entered with.
-      return `adds ${touch.addressAtTheTime} after ${touch.after.replace(/ from \S+$/, "")}`;
+      return `adds ${touch.addressAtTheTime} [${touch.identity}] after [${touch.after}]`;
   }
 }
 

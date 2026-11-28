@@ -104,6 +104,25 @@ test("a provision a known but unapproved law replaces shows its wording under a 
   assert.match(registerLine(html, "huertos"), new RegExp(`no\\. ${fixtureNumber + 1}, signed on \\d{4}-\\d{2}-\\d{2}; latest law Ley 3-2026$`));
 });
 
+test("a search result in superseded words carries the same notice, naming the law, with its link", async (t) => {
+  const amended = await copyOfFixture();
+  await enterLaw3Of2026(amended);
+  const other = await startTool(amended);
+  t.after(() => other.stop());
+  const html = await (await fetch(new URL("/search?q=revocar", other.url))).text();
+
+  const result = /<li class="result">([\s\S]*?)<\/li>/.exec(html)?.[1] ?? "";
+  assert.ok(visibleText(result).includes("La Junta podrá revocar un permiso"), visibleText(result));
+  const notice = /<p\b[^>]*class="superseded"[^>]*>([\s\S]*?)<\/p>/.exec(result);
+  assert.ok(notice, "the result carries the superseded notice");
+  assert.ok(visibleText(notice[1]).startsWith("Superseded. Ley 3-2026 amends this provision, and its wording is not approved here."));
+  assert.match(notice[1], new RegExp(`<a\\b[^>]*href="${LAW_LINK}"[^>]*>Ley 3-2026</a>`));
+  assert.ok(notice.index < result.indexOf('class="sentence"'), "the notice stands above the words found");
+
+  const untouched = await (await fetch(new URL("/search?q=quórum", other.url))).text();
+  assert.doesNotMatch(untouched, /class="superseded"/, "words no law superseded carry no notice");
+});
+
 test("a provision a known but unapproved law adds shows no wording, after the provision it follows", async (t) => {
   const amended = await copyOfFixture();
   await enterLaw3Of2026(amended);

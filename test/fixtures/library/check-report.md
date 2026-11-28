@@ -10,7 +10,7 @@ Amendment register: no. 3, signed on 2026-11-28. It names this base text's finge
 
 Laws it enters, latest last. A law the base text does not include has no approved operation yet, so what it touches is served as superseded, or with no wording:
 
-- Ley 12-2024 (https://leyes.villa-inventada.example/ley-12-2024), in the es base text: replaces huertos 4-A
+- Ley 12-2024 (https://leyes.villa-inventada.example/ley-12-2024), in the es base text: replaces huertos 4-A [huertos 4-A from compilacion-2025]
 
 Read with: plain text
 

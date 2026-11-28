@@ -56,9 +56,30 @@ export function registersOf({ checkReport }: LibraryBuild): RegisterLine[] {
   );
 }
 
+/**
+ * The superseded notice of every served provision and rule group that a law
+ * in its register changed without an approved change, by provision identity.
+ * Every place that shows such words shows the notice with them: the card, a
+ * peek, a search result.
+ */
+export type SupersededNotices = Map<string, string>;
+
+export function supersededNoticesOf({ library, checkReport }: LibraryBuild): SupersededNotices {
+  const notices: SupersededNotices = new Map();
+  for (const report of checkReport.bodiesOfLaw) {
+    const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
+    if (!body || !report.register || report.problem !== undefined) continue;
+    for (const numbered of [...body.ruleGroups, ...body.provisions]) {
+      const notice = renderSuperseded(body, textStatusOf(body, numbered, undefined, report.register).laterLaws);
+      if (notice !== "") notices.set(formatIdentity(numbered.identity), notice);
+    }
+  }
+  return notices;
+}
+
 export function renderReaderPage(build: LibraryBuild, watch: Watch): string {
   const { library, checkReport } = build;
-  const notices = new Map<string, string>();
+  const notices = supersededNoticesOf(build);
   const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "");
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
@@ -66,7 +87,7 @@ export function renderReaderPage(build: LibraryBuild, watch: Watch): string {
       const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
       if (!body || !report.check?.passed || !report.register) return renderNotServed(report);
       served.push(body);
-      return renderBodyOfLaw(body, report.check, report.register, links, report.pdf !== undefined, watch.get(body.shortName), notices);
+      return renderBodyOfLaw(body, report.check, report.register, links, report.pdf !== undefined, watch.get(body.shortName));
     })
     .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
@@ -126,7 +147,7 @@ export function renderJumpAnswer(typedWithSpaces: string, found: Found[], regist
 }
 
 /** The answer to a word search: each sentence the words appear in, with the words marked, or a plain statement that nothing was found. */
-export function renderSearchAnswer({ words, hits }: SearchAnswer, registers: RegisterLine[]): string {
+export function renderSearchAnswer({ words, hits }: SearchAnswer, registers: RegisterLine[], notices: SupersededNotices): string {
   if (words === "") return renderPage("Search", `<p class="nothing-found">Nothing was found: no words were searched for.</p>\n${backToReader}`, registers, words);
   if (hits.length === 0) {
     return renderPage("Search", `<p class="nothing-found">Nothing was found for “${escapeHtml(words)}”.</p>\n${backToReader}`, registers, words);
@@ -134,13 +155,14 @@ export function renderSearchAnswer({ words, hits }: SearchAnswer, registers: Reg
   const count = `${hits.length} ${hits.length === 1 ? "sentence" : "sentences"}`;
   return renderPage(
     "Search",
-    `<p class="found">“${escapeHtml(words)}” is in ${count}.</p>\n<ol class="results">\n${hits.map(renderHit).join("\n")}\n</ol>`,
+    `<p class="found">“${escapeHtml(words)}” is in ${count}.</p>\n<ol class="results">\n${hits.map((hit) => renderHit(hit, notices)).join("\n")}\n</ol>`,
     registers,
     words,
   );
 }
 
-function renderHit({ body, numbered, sentence, matches }: Hit): string {
+/** One search result. Words a law has superseded carry the same notice as on their card. */
+function renderHit({ body, numbered, sentence, matches }: Hit, notices: SupersededNotices): string {
   let marked = "";
   let at = 0;
   for (const { start, end } of matches) {
@@ -149,7 +171,8 @@ function renderHit({ body, numbered, sentence, matches }: Hit): string {
   }
   marked += escapeHtml(sentence.slice(at));
   const heading = `${escapeHtml(body.provisionWord)} ${escapeHtml(numbered.address.number)} <span class="title">${escapeHtml(numbered.title)}</span>`;
-  return `<li class="result"><a href="${hrefOf(numbered)}">${heading}</a><p class="sentence">${marked}</p></li>`;
+  const notice = notices.get(formatIdentity(numbered.identity)) ?? "";
+  return `<li class="result"><a href="${hrefOf(numbered)}">${heading}</a>${notice}<p class="sentence">${marked}</p></li>`;
 }
 
 const backToReader = `<p><a href="/">Back to the Reader</a></p>`;
@@ -223,7 +246,6 @@ function renderBodyOfLaw(
   links: Links,
   hasPages: boolean,
   watch: BodyOfLawWatch | undefined,
-  notices: Map<string, string>,
 ): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
@@ -248,12 +270,6 @@ function renderBodyOfLaw(
       addedAfter.set(touch.after, [...(addedAfter.get(touch.after) ?? []), { identity: touch.identity, card }]);
     }
   }
-  // Each card's superseded notice is rendered first: peeks of the provision show it too.
-  const statuses = new Map(body.provisions.map((provision) => [provision, textStatusOf(body, provision, watch, register)]));
-  for (const [provision, status] of statuses) {
-    const notice = renderSuperseded(body, status.laterLaws);
-    if (notice !== "") notices.set(formatIdentity(provision.identity), notice);
-  }
 
   // A structure heading is shown where a provision's place differs from the one before.
   let previous: StructureUnit[] = [];
@@ -264,8 +280,7 @@ function renderBodyOfLaw(
     previous = provision.structure;
     const group = groupStartingAt.get(provision.address.number);
     if (group) parts.push(renderRuleGroup(body, group, links));
-    const status = statuses.get(provision) ?? textStatusOf(body, provision, watch, register);
-    parts.push(renderCard(body, provision, status, links, hasPages));
+    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register), links, hasPages));
     // An added provision follows the one the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {

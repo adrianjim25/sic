@@ -335,7 +335,7 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
   color: var(--attention);
   font-weight: 600;
 }
-.provision p.superseded, .peek p.superseded {
+.provision p.superseded, .peek p.superseded, .result p.superseded {
   margin: 0.5rem 0;
   padding: 0.5rem 0.75rem;
   border-left: 3px solid var(--attention);

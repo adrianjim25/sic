@@ -63,7 +63,7 @@ test("signing again after a law is added raises the number, keeps the identity h
   assert.equal(result.code, 0, result.output);
   const asked = result.output.indexOf("Passphrase:");
   assert.ok(result.output.indexOf(`Register number: ${number + 1}`) < asked, result.output);
-  assert.ok(result.output.indexOf("Ley 3-2026, not in the es base text: replaces huertos 6; adds huertos 5-A after huertos 5") < asked, result.output);
+  assert.ok(result.output.indexOf("Ley 3-2026, not in the es base text: replaces huertos 6 [huertos 6 from compilacion-2025]; adds huertos 5-A [huertos 5-A from ley-3-2026] after [huertos 5 from compilacion-2025]") < asked, result.output);
   const signed = JSON.parse(await readFile(REGISTER(library), "utf8"));
   assert.equal(signed.number, number + 1);
   assert.equal(signed.laws.at(-1).law, "Ley 3-2026");
@@ -97,6 +97,27 @@ test("a register that names a provision the base text does not hold is refused b
 
   assert.notEqual(result.code, 0);
   assert.match(result.output, /Ley 9-2026 names huertos 99 from compilacion-2025, which is not in the identity history\. Nothing was signed\./);
+  assert.ok(!result.output.includes("Passphrase:"), result.output);
+  assert.equal(await readFile(REGISTER(library), "utf8"), edited);
+});
+
+test("a law whose address is not its provision identity's own is refused before the passphrase is asked for", async () => {
+  // The lawyer would read "huertos 6", while the build would mark Artículo 1.
+  const library = await copyOfFixture();
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  register.laws.push({
+    law: "Ley 9-2026",
+    link: "https://leyes.villa-inventada.example/ley-9-2026",
+    includedInBaseText: { es: false },
+    touches: [{ operation: "replace", identity: "huertos 1 from compilacion-2025", addressAtTheTime: "huertos 6" }],
+  });
+  const edited = JSON.stringify(register, null, 2);
+  await writeFile(REGISTER(library), edited);
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /Ley 9-2026 names huertos 1 from compilacion-2025 as huertos 6, which is not that provision's address\. Nothing was signed\./);
   assert.ok(!result.output.includes("Passphrase:"), result.output);
   assert.equal(await readFile(REGISTER(library), "utf8"), edited);
 });
