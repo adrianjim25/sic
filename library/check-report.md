@@ -16,7 +16,15 @@ Laws it enters, latest last. What a law the base text does not include touches i
 - Ley 172-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026172.htm), not in the es base text: replaces rpc 23.1(c)(1) [rpc 23.1 from compilacion-2023]
 - Ley 178-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026178.htm), not in the es base text: replaces rpc 25.2 [rpc 25.2 from compilacion-2023]; replaces rpc 40.6 [rpc 40.6 from compilacion-2023]
 
-No amendment record is on file.
+Drafts awaiting the lawyer's approval, whose wording is not in the Library:
+
+- Ley 132-2025 for the renumbering (es)
+- Ley 132-2025 for rpc 57.5 from ley-132-2025 (es)
+- Ley 22-2026 for rpc 9.3 from compilacion-2023 (es)
+- Ley 94-2026 for rpc 55.7 from ley-94-2026 (es)
+- Ley 172-2026 for rpc 23.1 from compilacion-2023 (es)
+- Ley 178-2026 for rpc 25.2 from compilacion-2023 (es)
+- Ley 178-2026 for rpc 40.6 from compilacion-2023 (es)
 
 Read with: poppler pdftotext 26.10.0, -layout -enc UTF-8
 
@@ -71,6 +79,8 @@ Missing targets: numbers named in a body of law the Library holds that no provis
 Incisos not found: each reference resolves to its provision instead. Check each against the PDF:
 
 - rpc 63.2: "inciso (j)"; rpc 63.2 has no inciso (j)
+
+Incisos of rule groups: each reference resolves to the rule group, and which member holds the inciso is not determined. Read each in the text: None.
 
 Words that point back to an earlier reference, listed and not linked:
 

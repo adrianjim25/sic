@@ -1,0 +1,69 @@
+{
+  "bodyOfLaw": "rpc",
+  "law": "Ley 132-2025",
+  "lawApprovedOn": "2025-11-25",
+  "effectiveDate": "Esta Ley entrará en vigor inmediatamente después de su aprobación.",
+  "pdf": "https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf",
+  "scan": {
+    "file": "ley-132-2025.pdf",
+    "sha256": "1e410d887a5770c33ba6fa76fe2a00480ae8d6cfe4fa938e112df5d1d3bd20fb"
+  },
+  "operations": [
+    {
+      "operation": "renumber",
+      "language": "es",
+      "transcribedBy": "model draft",
+      "map": [
+        {
+          "identity": "rpc 57.5 from compilacion-2023",
+          "addressAtTheTime": "rpc 57.5",
+          "becomes": "rpc 57.6"
+        },
+        {
+          "identity": "rpc 57.6 from compilacion-2023",
+          "addressAtTheTime": "rpc 57.6",
+          "becomes": "rpc 57.7"
+        },
+        {
+          "identity": "rpc 57.7 from compilacion-2023",
+          "addressAtTheTime": "rpc 57.7",
+          "becomes": "rpc 57.8"
+        }
+      ]
+    },
+    {
+      "operation": "add",
+      "identity": "rpc 57.5 from ley-132-2025",
+      "after": "rpc 57.4 from compilacion-2023",
+      "language": "es",
+      "transcribedBy": "model draft",
+      "title": "Criterios para expedir un injunction permanente",
+      "wording": [
+        {
+          "depth": 0,
+          "words": "Al decidir si expide un injunction permanente, el tribunal deberá considerar, entre otros, los criterios siguientes:"
+        },
+        {
+          "inciso": "(a)",
+          "depth": 0,
+          "words": "(a) si el demandante ha prevalecido en un juicio en sus méritos;"
+        },
+        {
+          "inciso": "(b)",
+          "depth": 0,
+          "words": "(b) si el demandante posee algún remedio adecuado en ley;"
+        },
+        {
+          "inciso": "(c)",
+          "depth": 0,
+          "words": "(c) el interés público implicado, y"
+        },
+        {
+          "inciso": "(d)",
+          "depth": 0,
+          "words": "(d) el balance de equidades."
+        }
+      ]
+    }
+  ]
+}
