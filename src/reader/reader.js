@@ -1,8 +1,9 @@
 // The Reader's one browser script. The page can be read without it. It does
-// three things: copies a card's link or text; loads a provision's official page
+// four things: copies a card's link or text; loads a provision's official page
 // only when the lawyer opens it, so the tool renders each page from the
-// verified PDF at that moment and never ahead of time; and moves through the
-// page by key.
+// verified PDF at that moment and never ahead of time; moves through the page
+// by key; and warns when a page is built from an older amendment register
+// than one this browser has shown before.
 
 document.addEventListener("click", async (event) => {
   const target = event.target instanceof Element ? event.target : null;
@@ -132,3 +133,53 @@ document.addEventListener("keydown", (event) => {
   else return;
   event.preventDefault();
 });
+
+// Rollback is made visible, not prevented (ADR 0004). This browser remembers,
+// outside the repository, the newest amendment register it has been shown
+// for each body of law. A register's number rises at every signing, so a page
+// built from a lower number than one shown before is built from an older
+// register that someone put back. Every such page shows the warning; the
+// browser never lowers what it remembers.
+
+const REGISTERS_SEEN = "lex-workbench:newest-registers";
+
+function warnOfOlderRegisters() {
+  let seen = {};
+  try {
+    const stored = JSON.parse(localStorage.getItem(REGISTERS_SEEN) ?? "{}");
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) seen = stored;
+  } catch {
+    // Unreadable memory is replaced by what this page shows.
+  }
+  const warnings = [];
+  for (const register of document.querySelectorAll(".register[data-body-of-law]")) {
+    const { bodyOfLaw, signedOn, latestLaw, title } = register.dataset;
+    const number = Number(register.dataset.number);
+    // What the browser remembers is checked before use, like anything else the tool reads.
+    const remembered = seen[bodyOfLaw];
+    const newest = remembered && Number.isInteger(remembered.number) && typeof remembered.signedOn === "string" ? remembered : undefined;
+    if (newest && newest.number > number) {
+      register.classList.add("older");
+      warnings.push(
+        `${title}: this page is built from amendment register no. ${number}, signed on ${signedOn}, but this browser was shown the newer register no. ${newest.number}, signed on ${newest.signedOn}${newest.latestLaw ? `, whose latest law is ${newest.latestLaw}` : ""}. Older files may have been put back. Check the register in git before relying on this text.`,
+      );
+    } else {
+      seen[bodyOfLaw] = { number, signedOn, latestLaw };
+    }
+  }
+  try {
+    localStorage.setItem(REGISTERS_SEEN, JSON.stringify(seen));
+  } catch {
+    // A browser that keeps nothing cannot compare; the page still shows each register.
+  }
+  const main = document.querySelector("main");
+  for (const text of warnings.reverse()) {
+    const warning = document.createElement("p");
+    warning.className = "rollback-warning";
+    warning.setAttribute("role", "alert");
+    warning.textContent = `Rollback warning. ${text}`;
+    main?.prepend(warning);
+  }
+}
+
+warnOfOlderRegisters();

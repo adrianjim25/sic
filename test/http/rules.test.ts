@@ -80,7 +80,7 @@ test("the check report and the Reader show that the mechanical check passed on t
 test("each card's text status names the Judiciary's compilation, its publisher, its own statement of how up to date it is and the page", async () => {
   const page = await (await fetch(tool.url)).text();
   const status = statusOf(cardOf(page, "rpc 47"));
-  assert.equal(status?.mark, "unconfirmed");
+  assert.equal(status?.mark, "clear", "no law in the register touches Regla 47");
   assert.ok(status?.detail.includes("Source Reglas de Procedimiento Civil de Puerto Rico (según enmendadas)"), status?.detail);
   assert.ok(status?.detail.includes("Publisher Secretariado de la Conferencia Judicial y Notarial del Tribunal Supremo de Puerto Rico"));
   assert.ok(status?.detail.includes("“contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023”"));
@@ -198,4 +198,25 @@ test("a search for a citation with periods in it finds it, and shows its whole s
     const sentences = (await search(q)).filter((r) => r.link === "/#rpc-55.4").map((r) => r.sentence);
     assert.deepEqual(sentences, printed === undefined ? [] : [inciso.replace(printed, `[${printed}]`)], `searching ${q}`);
   }
+});
+
+test("under the register of the five laws from issue #1, none yet approved, the provisions they touch show the superseded notice and the provisions they add show no wording", async () => {
+  // The register is the one committed in library/registers/rpc.json, signed here with the test passphrase.
+  const page = await (await fetch(tool.url)).text();
+  const notice = (address: string) => visibleText(/<p\b[^>]*class="superseded"[^>]*>([\s\S]*?)<\/p>/.exec(cardOf(page, address))?.[1] ?? "");
+  for (const [address, law] of [["rpc 9.3", "Ley 22-2026"], ["rpc 23.1", "Ley 172-2026"], ["rpc 25.2", "Ley 178-2026"], ["rpc 40.6", "Ley 178-2026"]]) {
+    assert.ok(notice(address).startsWith(`Superseded. ${law} amends this provision, and its wording is not approved here.`), `${address}: ${notice(address)}`);
+    assert.equal(statusOf(cardOf(page, address))?.mark, "superseded", address);
+  }
+  for (const [address, becomes] of [["rpc 57.5", "rpc 57.6"], ["rpc 57.6", "rpc 57.7"], ["rpc 57.7", "rpc 57.8"]]) {
+    assert.ok(notice(address).startsWith(`Superseded. Ley 132-2025 renumbers this provision as ${becomes}, and the renumbering is not approved here.`), `${address}: ${notice(address)}`);
+    assert.match(cardOf(page, address), /class="superseded" data-superseded="number"/, `${address}: its words are not marked as superseded`);
+  }
+  for (const [address, law] of [["rpc 57.5", "Ley 132-2025"], ["rpc 55.7", "Ley 94-2026"]]) {
+    const added = new RegExp(`<article\\b[^>]*class="added-not-approved"[^>]*data-added-address="${address.replace(".", "\\.")}"[^>]*>([\\s\\S]*?)</article>`).exec(page);
+    assert.equal(visibleText(added?.[1] ?? ""), `Regla ${address.slice(4)} ${law} adds this provision. It has no wording here until its wording is approved.`);
+  }
+  assert.ok(page.indexOf('data-address="rpc 57.4"') < page.indexOf('data-added-address="rpc 57.5"'));
+  assert.ok(page.indexOf('data-added-address="rpc 57.5"') < page.indexOf('data-address="rpc 57.5"'));
+  assert.match(visibleText(/<p class="registers">([\s\S]*?)<\/p>/.exec(page)?.[1] ?? ""), /Reglas de Procedimiento Civil de Puerto Rico: amendment register no\. \d+, signed on \d{4}-\d{2}-\d{2} ?; latest law Ley 178-2026/);
 });

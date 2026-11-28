@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { buildLibrary } from "../../src/library/build.ts";
 import { runPassphraseCommand } from "../commands/passphrase-command.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 /** The fixture library with a second body of law, "otro": the same base text, and the same signed record beside it. */
 async function fixtureWithTwoBodies(): Promise<string> {
@@ -21,6 +22,7 @@ async function fixtureWithTwoBodies(): Promise<string> {
   await cp(huertos, otro, { recursive: true });
   const definition = await readFile(join(otro, "definition.ts"), "utf8");
   await writeFile(join(otro, "definition.ts"), definition.replace('shortName: "huertos"', 'shortName: "otro"'));
+  await signRegisterWithTestPassphrase(library, "otro");
   return library;
 }
 

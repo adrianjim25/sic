@@ -9,8 +9,10 @@
 //
 // Before any of that, each base text's bytes are checked against the
 // fingerprint the lawyer signed with the passphrase (signed-base-text.ts), and
-// only those bytes are read. A base text that fails is set aside like one that
-// cannot be read.
+// only those bytes are read. Then the body of law's amendment register must
+// verify and name exactly those bytes (register.ts). A base text that fails
+// either is set aside like one that cannot be read. Once split and checked,
+// its provisions must be the register's identity history.
 //
 // The mechanical check then compares each body of law's words with a second
 // reading of its base text (check.ts). A body of law that fails it is left out
@@ -27,7 +29,7 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import type { Address, ProvisionIdentity } from "./address.ts";
-import { formatAddress } from "./address.ts";
+import { formatAddress, formatIdentity } from "./address.ts";
 import type {
   BaseTextSource,
   BodyOfLawDefinition,
@@ -47,6 +49,8 @@ import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
 import { checkSignedBaseText } from "./signed-base-text.ts";
+import type { RegisterContents } from "./register.ts";
+import { checkAgainstIdentities, checkBaseTextNamed, checkRegister } from "./register.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
@@ -155,6 +159,8 @@ export interface BaseTextReport {
   crossReferences?: Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> & Partial<FoundReport>;
   /** The base PDF the served text was read from, when the base text is a PDF and passed the mechanical check. */
   pdf?: ServedPdf;
+  /** The amendment register the body of law is served under, verified, when its text is served. */
+  register?: RegisterContents;
 }
 
 /**
@@ -231,15 +237,21 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     const file = basename(definition.baseText.file);
     try {
       const baseText = await readBaseText(join(dir, definition.baseText.file), key);
+      // The register is checked before anything is read from the base text: it must verify, and name exactly these bytes.
+      const verdict = await checkRegister(key, libraryDir, definition.shortName);
+      if (verdict.kind === "problem") throw new BuildError(verdict.problem);
+      const register = verdict.register;
+      const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
+      if (unnamed !== undefined) throw new BuildError(unnamed);
       const { body, report } = splitBodyOfLaw(definition, baseText.text);
       const outcome = checkWords(definition, body, baseText.secondReading);
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
       const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
-      if (outcome.passed) {
+      const problem = outcome.passed ? checkAgainstIdentities(register, identitiesOf(body)) : `The mechanical check failed. ${outcome.difference}`;
+      if (problem === undefined) {
         bodiesOfLaw.push(body);
-        reports.push({ ...report, ...howRead, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
+        reports.push({ ...report, ...howRead, register, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
       } else {
-        const problem = `The mechanical check failed. ${outcome.difference}`;
         reports.push({ ...report, ...howRead, problem, crossReferences: patterns });
       }
     } catch (error) {
@@ -267,6 +279,42 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     if (listed && report.crossReferences) report.crossReferences = { ...report.crossReferences, ...listed };
   }
   return { library: { bodiesOfLaw }, checkReport: { bodiesOfLaw: reports } };
+}
+
+/** The identities of a body of law's rule groups and provisions, in the order of the text, each rule group just before its first member. */
+export function identitiesOf(body: BuiltBodyOfLaw): string[] {
+  const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
+  return body.provisions.flatMap((provision) => {
+    const group = groupStartingAt.get(provision.address.number);
+    return (group ? [group, provision] : [provision]).map((numbered) => formatIdentity(numbered.identity));
+  });
+}
+
+/**
+ * One body of law read from its signed base text and split, without its
+ * amendment register: what the lawyer is shown before signing the register.
+ */
+export async function readBodyOfLawForRegister(
+  libraryDir: string,
+  shortName: string,
+): Promise<{ kind: "read"; title: string; language: "es"; file: string; sha256: string; identities: string[] } | { kind: "problem"; problem: string }> {
+  const dir = join(libraryDir, BODIES_FOLDER, shortName);
+  let definition: BodyOfLawDefinition;
+  try {
+    definition = await loadDefinition(dir);
+  } catch (error) {
+    return { kind: "problem", problem: `No body of law ${shortName} could be loaded from ${BODIES_FOLDER}/${shortName}: ${error instanceof Error ? error.message : error}` };
+  }
+  const file = basename(definition.baseText.file);
+  try {
+    const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
+    // The mechanical check is left to the build, which runs it at every start.
+    const { body } = splitBodyOfLaw(definition, baseText.text);
+    return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.signed.sha256, identities: identitiesOf(body) };
+  } catch (error) {
+    if (!(error instanceof BuildError)) throw error;
+    return { kind: "problem", problem: error.message };
+  }
 }
 
 /** The Library as its record file holds it. Same Library, same bytes. */

@@ -246,7 +246,7 @@ span.xref.outside { color: var(--muted); }
 .referred-to-by[data-empty] { font-size: 0.75rem; }
 
 /* An inciso a cross-reference links to lands below the sticky masthead, as a card does. */
-.text p[id] { scroll-margin-top: 4.5rem; }
+.text p[id] { scroll-margin-top: 7rem; }
 .referred-to-by a, .peek .go a { color: var(--accent); }
 
 /* The masthead's boxes: go to a number, and search by words. */
@@ -264,8 +264,8 @@ span.xref.outside { color: var(--muted); }
 }
 .masthead input[name="q"] { width: 14rem; }
 
-/* A jump lands a heading or card just under the sticky masthead, not behind it. */
-.provision, .rule-group, h2.structure { scroll-margin-top: 4.5rem; }
+/* A jump lands a heading or card just under the sticky masthead, with its line of registers, not behind it. */
+.provision, .rule-group, h2.structure { scroll-margin-top: 7rem; }
 
 /* The chapter rail: a list of links in the margin on a wide screen, above the text on a narrow one. */
 .rail { font: 0.8rem/1.4 system-ui, sans-serif; margin: 0 0 1.5rem; }
@@ -316,3 +316,41 @@ li.result a { color: var(--accent); font-weight: 600; text-decoration: none; }
 li.result a .title { color: var(--ink); font-weight: 400; }
 li.result .sentence { margin: 0.35rem 0 0; }
 mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: inherit; border-radius: 2px; padding: 0 0.1rem; }
+
+/* The amendment registers in the masthead, and the warnings and notices that come from them (issue #11). */
+.masthead .registers {
+  flex-basis: 100%;
+  margin: 0;
+  font-weight: 400;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.masthead .register + .register::before { content: " · "; }
+.masthead .register.older { color: var(--attention); font-weight: 600; }
+.rollback-warning {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--attention);
+  background: var(--card);
+  color: var(--attention);
+  font-weight: 600;
+}
+.provision p.superseded, .peek p.superseded, .result p.superseded {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--attention);
+  background: var(--paper);
+  font-size: 0.9rem;
+}
+.provision p.superseded[data-superseded="wording"] ~ .text { color: var(--muted); }
+details.status[data-status="superseded"] > summary { color: var(--attention); font-weight: 600; }
+details.status[data-status="superseded"] > summary::before { background: var(--attention); border-color: var(--attention); }
+.added-not-approved {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px dashed var(--rule);
+  border-radius: 6px;
+}
+.added-not-approved h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+.added-not-approved h3 .number { color: var(--accent); }
+.added-not-approved .no-wording { margin: 0; color: var(--muted); }

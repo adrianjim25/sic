@@ -2,9 +2,11 @@
 //
 //   node src/passphrase.ts setup [library folder] [--replace]
 //   node src/passphrase.ts sign <base text> [library folder]
+//   node src/passphrase.ts register <short name> [library folder]
 //
 // `setup` sets up the keys from a passphrase the lawyer chooses and types
-// twice. `sign` signs a base text's fingerprint, and is refused unless the
+// twice. `sign` signs a base text's fingerprint, and `register` signs a body
+// of law's amendment register (issue #11); each is refused unless the
 // passphrase is the one the keys were set up with.
 //
 // The passphrase is typed at the terminal and not shown. When standard input
@@ -17,12 +19,17 @@ import { relative, resolve } from "node:path";
 
 import { setUpKeys, SHORTEST_PASSPHRASE, KEY_FILE } from "./library/keys.ts";
 import { fingerprintOf, signBaseText } from "./library/signed-base-text.ts";
+import { readBodyOfLawForRegister } from "./library/build.ts";
+import type { RegisterContents } from "./library/register.ts";
+import { checkAgainstIdentities, describeTouch, readRegisterDraft, signRegister } from "./library/register.ts";
+import { calendarDate } from "./library/calendar.ts";
 
 const DEFAULT_LIBRARY = "library";
 
 const USAGE = `Usage:
   node src/passphrase.ts setup [library folder] [--replace]
-  node src/passphrase.ts sign <base text> [library folder]`;
+  node src/passphrase.ts sign <base text> [library folder]
+  node src/passphrase.ts register <short name> [library folder]`;
 
 async function main(args: string[]): Promise<number> {
   const [command, ...rest] = args;
@@ -38,6 +45,10 @@ async function main(args: string[]): Promise<number> {
     if (command === "sign") {
       if (options.length > 0 || operands.length < 1 || operands.length > 2) return usage("sign needs the base text's file, and may name the library folder");
       return await signFile(input, resolve(operands[0]), resolve(operands[1] ?? DEFAULT_LIBRARY));
+    }
+    if (command === "register") {
+      if (options.length > 0 || operands.length < 1 || operands.length > 2) return usage("register needs the body of law's short name, and may name the library folder");
+      return await signRegisterOf(input, operands[0], resolve(operands[1] ?? DEFAULT_LIBRARY));
     }
     return usage(command === undefined ? "no command given" : `unknown command: ${command}`);
   } finally {
@@ -67,6 +78,52 @@ async function signFile(input: PassphraseInput, file: string, libraryDir: string
   const outcome = await signBaseText(libraryDir, file, fingerprint.sha256, passphrase);
   if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was signed.`);
   console.log(`Signed the fingerprint of ${relative(process.cwd(), file)}. The signed record is in ${relative(process.cwd(), outcome.path)}; commit it.`);
+  return 0;
+}
+
+/**
+ * Signs a body of law's amendment register: the laws in its file as it now
+ * stands, the base text's fingerprint, the identity history and the next
+ * number. Everything signed is shown before the passphrase is asked for.
+ */
+async function signRegisterOf(input: PassphraseInput, shortName: string, libraryDir: string): Promise<number> {
+  if (!/^[a-z0-9-]+$/.test(shortName)) return usage(`not a body of law's short name: ${shortName}`);
+  const read = await readRegisterDraft(libraryDir, shortName);
+  if (read.kind === "problem") return refuse(`${read.problem} Nothing was signed.`);
+  const { draft } = read;
+  const body = await readBodyOfLawForRegister(libraryDir, shortName);
+  if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
+
+  // The identity history is kept for good once written (issue #1, "Addresses and provision identity").
+  const identities = draft.identities ?? body.identities;
+  const register: RegisterContents = {
+    bodyOfLaw: shortName,
+    number: (draft.number ?? 0) + 1,
+    signedOn: calendarDate(new Date()),
+    baseTexts: { es: { file: body.file, sha256: body.sha256 } },
+    laws: draft.laws,
+    identities,
+  };
+  const problem = checkAgainstIdentities(register, body.identities);
+  if (problem !== undefined) return refuse(`${problem} Nothing was signed.`);
+
+  const laws = register.laws.map((law) => {
+    const included = law.includedInBaseText[body.language] ? `in the ${body.language} base text` : `not in the ${body.language} base text`;
+    return `    ${law.law}, ${included}: ${law.touches.map(describeTouch).join("; ")}\n      ${law.link}`;
+  });
+  console.error(
+    [
+      `Signing the amendment register of ${shortName} (${body.title})`,
+      `  Register number: ${register.number}, signed on ${register.signedOn}`,
+      `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}`,
+      `  Provision identities: ${identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
+      laws.length === 0 ? "  Laws: none" : `  Laws (${laws.length}), latest last:\n${laws.join("\n")}`,
+    ].join("\n"),
+  );
+  const passphrase = await input.ask("Passphrase: ");
+  const outcome = await signRegister(libraryDir, register, passphrase);
+  if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was signed.`);
+  console.log(`Signed amendment register no. ${register.number} of ${shortName}. It is in ${relative(process.cwd(), outcome.path)}; commit it.`);
   return 0;
 }
 

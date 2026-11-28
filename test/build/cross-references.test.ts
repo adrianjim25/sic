@@ -14,7 +14,7 @@ import { buildLibrary } from "../../src/library/build.ts";
 import type { BuiltBodyOfLaw, CrossReference, Library, NumberedText } from "../../src/library/build.ts";
 import type { BodyOfLawDefinition } from "../../src/library/definition.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
-import { signWithTestPassphrase, signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
+import { signChangedBaseText, signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
 // The Rules' PDF, with a signed record the test key verifies.
 const RULES_LIBRARY = await signedCopyOfRepositoryLibrary();
@@ -234,7 +234,7 @@ test("a range that crosses a rule group's heading covers the provisions between 
   const library = await copyOfFixture();
   await rewrite(library, "riego", "texto.txt", (t) => t.replace("conforme a las Reglas de Evidencia.", "conforme a las Reglas de Evidencia y a las Normas 1 a 2.2."));
   // A changed base text needs the lawyer's signature again.
-  await signWithTestPassphrase(library, join(library, "bodies", "riego", "texto.txt"));
+  await signChangedBaseText(library, "riego", join(library, "bodies", "riego", "texto.txt"));
   const riego = body((await buildLibrary(library)).library, "riego");
   const range = references(numbered(riego, "5")).find((r) => r.words === "Normas 1 a 2.2");
   assert.ok(range && range.kind === "refers");
@@ -256,7 +256,7 @@ test("\"de este inciso\" names an inciso inside the one that holds the words, an
     "(2) al terminar el curso.",
   ].join("\n\n");
   await rewrite(library, "riego", "texto.txt", (t) => `${t.trimEnd()}\n\n${norma6}\n`);
-  await signWithTestPassphrase(library, join(library, "bodies", "riego", "texto.txt"));
+  await signChangedBaseText(library, "riego", join(library, "bodies", "riego", "texto.txt"));
   const build = await buildLibrary(library);
   const norma = numbered(body(build.library, "riego"), "6");
   const [inB, inC] = references(norma).filter((r) => r.words === "subinciso (2) de este inciso");

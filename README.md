@@ -2,7 +2,7 @@
 
 Working name. A private legal research tool for one Puerto Rico litigator's own practice. It has a Library of the law they litigate under, a Reader for checking that law by eye, and agent access so their AI agents quote the same text.
 
-**Status: the Rules' words pass the mechanical check ([issue #8](https://github.com/adrianjim25/lex-workbench/issues/8)).** Every provision of the Reglas de Procedimiento Civil, split from the Judiciary's March 2023 compilation, is in the Reader as a card, with its incisos indented as the PDF indents them. At every start the build compares the Library's words with a second, independent reading of the PDF, and serves no text of a body of law whose words do not match; the Reader shows the date of the last check. Before that, the build checks the PDF against the fingerprint the lawyer signed with their passphrase ([issue #9](https://github.com/adrianjim25/lex-workbench/issues/9)), and serves no text from a PDF that does not match. The lawyer signed the Rules' PDF on 28 November 2026. The first version is specified in [issue #1](https://github.com/adrianjim25/lex-workbench/issues/1). It covers the Reglas de Procedimiento Civil de Puerto Rico and, as a second body of law, the Ley de Procedimiento Administrativo Uniforme (LPAU). Three parts of the spec are in sub-issues: [the LPAU](https://github.com/adrianjim25/lex-workbench/issues/3), [suggestions from agents](https://github.com/adrianjim25/lex-workbench/issues/4) and [English text](https://github.com/adrianjim25/lex-workbench/issues/5).
+**Status: the Rules' words pass the mechanical check ([issue #8](https://github.com/adrianjim25/lex-workbench/issues/8)).** Every provision of the Reglas de Procedimiento Civil, split from the Judiciary's March 2023 compilation, is in the Reader as a card, with its incisos indented as the PDF indents them. At every start the build compares the Library's words with a second, independent reading of the PDF, and serves no text of a body of law whose words do not match; the Reader shows the date of the last check. Before that, the build checks the PDF against the fingerprint the lawyer signed with their passphrase ([issue #9](https://github.com/adrianjim25/lex-workbench/issues/9)), and serves no text from a PDF that does not match. The lawyer signed the Rules' PDF on 28 November 2026. The Rules are also served only under their signed amendment register ([issue #11](https://github.com/adrianjim25/lex-workbench/issues/11)), which lists the five later laws; until the lawyer signs it, none of the Rules' text is served. The first version is specified in [issue #1](https://github.com/adrianjim25/lex-workbench/issues/1). It covers the Reglas de Procedimiento Civil de Puerto Rico and, as a second body of law, the Ley de Procedimiento Administrativo Uniforme (LPAU). Three parts of the spec are in sub-issues: [the LPAU](https://github.com/adrianjim25/lex-workbench/issues/3), [suggestions from agents](https://github.com/adrianjim25/lex-workbench/issues/4) and [English text](https://github.com/adrianjim25/lex-workbench/issues/5).
 
 **Purpose:** use in practice. The Legal Quants Residency Cohort 4 Demo Day on December 6, 2026 shows whatever works by then; nothing is built only for it.
 
@@ -27,6 +27,14 @@ npm run passphrase -- sign library/sources/rpc/reglas-de-procedimiento-civil-mar
 ```
 
 It writes the signed record beside the PDF (`….pdf.signature.json`), which is committed. A wrong passphrase is refused and nothing is signed. Until the Rules' PDF is signed, the tool starts but serves none of its text, and says so; that start also rewrites `library/library.json` without the Rules, which git shows and which the next start after signing writes back.
+
+Each body of law is also served only under its **amendment register**, the list of every law known to amend it, signed with the passphrase ([issue #11](https://github.com/adrianjim25/lex-workbench/issues/11)). To create the register, or to sign it again after a law is added to its file, run:
+
+```bash
+npm run passphrase -- register rpc
+```
+
+It shows what it will sign before asking for the passphrase: the register's number, the base PDF's fingerprint, how many provision identities it holds, and every law with the provisions it touches and its link. Read that list before typing the passphrase. It writes `library/registers/rpc.json`, which is committed. A law is entered by editing the `laws` list in that file; until the register is signed again, it does not verify and none of the Rules' text is served. `library/registers/rpc.json` holds the five laws from issue #1, entered and not yet signed.
 
 ### Starting the tool
 

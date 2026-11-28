@@ -12,7 +12,7 @@ import {
   HUERTOS_SOURCE,
 } from "../fixtures/huertos-expected.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
-import { signWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { signChangedBaseText, signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 test("the build splits the fixture body of law into its provisions, in order, with exact words", async () => {
   const { library } = await buildLibrary(FIXTURE_LIBRARY);
@@ -76,7 +76,6 @@ test("the heading word, its separator and the levels of structure come from the 
       .replace(/^TÍTULO /gmu, "PARTE ")
       .replace(/^CAPÍTULO /gmu, "SUBPARTE "),
   );
-  await signWithTestPassphrase(library, join(library, "bodies", "huertos", "texto.txt"));
   await rewrite(library, "definition.ts", (definition) =>
     definition
       .replace('word: "Artículo"', 'word: "Sección"')
@@ -84,6 +83,7 @@ test("the heading word, its separator and the levels of structure come from the 
       .replace('name: "Título", word: "TÍTULO"', 'name: "Parte", word: "PARTE"')
       .replace('name: "Capítulo", word: "CAPÍTULO"', 'name: "Subparte", word: "SUBPARTE"'),
   );
+  await signChangedBaseText(library, "huertos", join(library, "bodies", "huertos", "texto.txt"));
 
   const huertos = (await buildLibrary(library)).library.bodiesOfLaw[0];
 
@@ -112,6 +112,8 @@ test("the number form comes from the definition alone", async () => {
       .replace("number: /\\d+(?:-[A-Z])?/", "number: /\\d+/")
       .replace('{ phrase: "Artículos 4, 4-A y 5", names: ["4", "4-A", "5"] },', ""),
   );
+  // Its provisions are no longer the register's identity history, so it needs a new register.
+  await signChangedBaseText(library, "huertos", join(library, "bodies", "huertos", "texto.txt"));
 
   const huertos = (await buildLibrary(library)).library.bodiesOfLaw[0];
 
@@ -169,6 +171,7 @@ test("a failed mechanical check leaves that body of law out of the Library and s
     .replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Tres miembros", reads: "Tresmiembros" }]');
   assert.notEqual(otro.replace('shortName: "otro"', ""), huertos.replace('shortName: "huertos"', ""), "the test declared the fix");
   await writeFile(join(library, "bodies", "otro", "definition.ts"), otro);
+  await signRegisterWithTestPassphrase(library, "otro");
 
   const { library: built, checkReport } = await buildLibrary(library, { now: new Date(2026, 10, 28) });
 

@@ -78,7 +78,7 @@ function idOf(address: string): string {
 
 /** The links in some HTML, leaving out a card's own copy link, which is a tool and not a cross-reference. */
 function linksIn(html: string): { href: string; words: string }[] {
-  const links = [...html.matchAll(/<a\b([^>]*)\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].filter(([, before]) => !/class="copy-link"/.test(before));
+  const links = [...html.matchAll(/<a\b([^>]*)\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].filter(([, before]) => !/class="(?:copy-link|law)"/.test(before)); // the card's own tools, and links to amending laws
   return links.map(([, , href, words]) => ({
     href: href.replace(/&quot;/g, '"').replace(/&amp;/g, "&"),
     words: visibleText(words),

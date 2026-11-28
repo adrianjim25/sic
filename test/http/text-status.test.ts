@@ -23,7 +23,7 @@ test("every card has a status mark that opens to show the source, its publisher,
     const card = cardOf(page, `huertos ${number}`);
     const status = statusOf(card);
     assert.ok(status, `card huertos ${number} has a status mark`);
-    assert.match(status.mark, /^(attention|unconfirmed)$/);
+    assert.match(status.mark, /^(attention|clear)$/, "the fixture's register enters no law the base text lacks");
     assert.ok(status.detail.includes("Source Compilación de la Ley de Huertos Comunitarios, 2025"), status.detail);
     assert.ok(status.detail.includes("Publisher Junta de Huertos Comunitarios de Villa Inventada"), status.detail);
     assert.ok(status.detail.includes("Publisher's statement of how current it is “Actualizada hasta el 1 de enero de 2025”"), status.detail);
@@ -54,7 +54,7 @@ test("a provision touched by a bill awaiting signature shows the bill's number a
   assert.ok(!permits?.detail.includes("P. de la C. 101"));
 
   const title = statusOf(cardOf(page, "huertos 1"));
-  assert.equal(title?.mark, "unconfirmed");
+  assert.equal(title?.mark, "clear");
   assert.ok(!title?.detail.includes("Bill awaiting signature"));
 
   assert.ok(!page.includes("TEXTO DEL PROYECTO"), "the bill's wording is nowhere on the page");
@@ -162,7 +162,7 @@ test("copy text yields the provision's words with its address and text status", 
       "Tres miembros constituirán quórum. Las decisiones se tomarán por mayoría de los presentes, salvo lo dispuesto en el Artículo 6 de esta Ley.",
       "",
       "huertos 4-A",
-      "Text status: Compilación de la Ley de Huertos Comunitarios, 2025, published by Junta de Huertos Comunitarios de Villa Inventada, which says: “Actualizada hasta el 1 de enero de 2025”. The publisher says it is not official: “Esta compilación no es oficial.” p. 1. Amendments checked through 2026-11-20; later laws are not recorded in the Library. Bill awaiting signature: P. de la C. 101, sent to the Governor on 2026-11-10. Bill awaiting signature: P. del S. 202, sent to the Governor on a date not recorded.",
+      "Text status: Compilación de la Ley de Huertos Comunitarios, 2025, published by Junta de Huertos Comunitarios de Villa Inventada, which says: “Actualizada hasta el 1 de enero de 2025”. The publisher says it is not official: “Esta compilación no es oficial.” p. 1. Amendments checked through 2026-11-20. Ley 12-2024 amended it; the base text includes it. Bill awaiting signature: P. de la C. 101, sent to the Governor on 2026-11-10. Bill awaiting signature: P. del S. 202, sent to the Governor on a date not recorded.",
     ].join("\n"),
   );
 });

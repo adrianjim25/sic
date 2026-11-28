@@ -1,0 +1,358 @@
+// A body of law's amendment register (GLOSSARY.md; ADR 0004; issue #11): the
+// lawyer's signed list of every law known to amend the body of law, with the
+// provisions each one touches and, for each language held, whether that
+// language's base text already includes it. It names the base text it speaks
+// about by its fingerprint, carries a number that rises at each signing and
+// the day it was signed, and holds the identity history: the identities of
+// the provisions found in the first base text (ADR 0003).
+//
+// It lives at <library>/registers/<short name>.json. The lawyer (or an agent
+// for the lawyer) adds a law by editing the file; the file then no longer
+// verifies, and serves no text, until the lawyer signs it again with
+// `npm run passphrase -- register <short name>`.
+//
+// The signature covers a fixed statement made from the register's fields in a
+// fixed order, under words that say what is signed, so it can never be taken
+// for the lawyer's signature on a base text or an approval. A field the
+// statement does not hold is never read.
+
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { join } from "node:path";
+
+import { isCalendarDate } from "./calendar.ts";
+import type { VerificationKeyOutcome } from "./keys.ts";
+import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
+
+export const REGISTERS_FOLDER = "registers";
+
+/** The languages a base text can be in. Only the Spanish is held so far (ADR 0006). */
+export type Language = "es";
+export const LANGUAGES: readonly Language[] = ["es"];
+
+/** A value for each language held. */
+function perLanguage<T>(value: (language: Language) => T): Record<Language, T> {
+  return { es: value("es") };
+}
+
+/** One provision a law touches, named by its provision identity and the address it had when the law was entered. */
+export type Touch =
+  | { operation: "replace"; identity: string; addressAtTheTime: string }
+  | { operation: "renumber"; identity: string; addressAtTheTime: string; becomes: string }
+  | {
+      operation: "add";
+      /** The new provision's identity, which names the law as its source. */
+      identity: string;
+      addressAtTheTime: string;
+      /** The identity of the provision it follows. */
+      after: string;
+    };
+
+export interface RegisterLaw {
+  /** The law as it is cited: "Ley 22-2026". */
+  law: string;
+  /** A link to the law. */
+  link: string;
+  /** For each language held, whether that language's base text already includes the law. */
+  includedInBaseText: Record<Language, boolean>;
+  touches: Touch[];
+}
+
+/** What the lawyer signs. */
+export interface RegisterContents {
+  bodyOfLaw: string;
+  /** Rises by one at each signing. */
+  number: number;
+  signedOn: string;
+  /** For each language held, the base text the register speaks about. */
+  baseTexts: Record<Language, { file: string; sha256: string }>;
+  /** Every law known to amend the body of law, in the order entered. A law is never removed. */
+  laws: RegisterLaw[];
+  /** The identities of the provisions and rule groups found in the first base text, in its order. */
+  identities: string[];
+}
+
+export function registerFileOf(libraryDir: string, shortName: string): string {
+  return join(libraryDir, REGISTERS_FOLDER, `${shortName}.json`);
+}
+
+/** The register's file as a lawyer names it: "registers/rpc.json". */
+function named(shortName: string): string {
+  return `${REGISTERS_FOLDER}/${shortName}.json`;
+}
+
+/** The command that signs a body of law's register. */
+export function signCommandFor(shortName: string): string {
+  return `npm run passphrase -- register ${shortName}`;
+}
+
+/** The latest law in a register: the last one entered. */
+export function latestLawOf(register: RegisterContents): string | undefined {
+  return register.laws.at(-1)?.law;
+}
+
+/** What the lawyer signs: the register's fields in a fixed order, under words that say what they vouch for. */
+function statement(register: RegisterContents): string {
+  const fixed: RegisterContents = {
+    bodyOfLaw: register.bodyOfLaw,
+    number: register.number,
+    signedOn: register.signedOn,
+    baseTexts: perLanguage((l) => ({ file: register.baseTexts[l].file, sha256: register.baseTexts[l].sha256 })),
+    laws: register.laws.map((law) => ({
+      law: law.law,
+      link: law.link,
+      includedInBaseText: perLanguage((l) => law.includedInBaseText[l]),
+      touches: law.touches.map((touch): Touch => {
+        switch (touch.operation) {
+          case "replace":
+            return { operation: "replace", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime };
+          case "renumber":
+            return { operation: "renumber", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime, becomes: touch.becomes };
+          case "add":
+            return { operation: "add", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime, after: touch.after };
+        }
+      }),
+    })),
+    identities: [...register.identities],
+  };
+  return `lex-workbench: the lawyer signs this amendment register\n${JSON.stringify(fixed)}\n`;
+}
+
+export type RegisterVerdict = { kind: "verified"; register: RegisterContents } | { kind: "problem"; problem: string };
+
+/**
+ * The body of law's register, if the lawyer signed it: it must verify against
+ * the committed verification key, name this body of law, and be readable.
+ * Whether it names the base text and agrees with its provisions is checked
+ * by `checkAgainstBaseText`.
+ */
+export async function checkRegister(key: VerificationKeyOutcome, libraryDir: string, shortName: string): Promise<RegisterVerdict> {
+  const file = named(shortName);
+  if (key.kind === "problem") return { kind: "problem", problem: `The amendment register (${file}) cannot be checked. ${key.problem}` };
+  const read = await readRegisterFile(libraryDir, shortName);
+  if (read.kind === "missing") {
+    return { kind: "problem", problem: `There is no amendment register (${file}). The lawyer creates and signs it with: ${signCommandFor(shortName)}` };
+  }
+  if (read.kind === "problem") return read;
+  const signed = parseSigned(read.value);
+  if (typeof signed === "string") return { kind: "problem", problem: `The amendment register (${file}) could not be read: ${signed}` };
+  if (!verifyStatement(key.key, statement(signed.register), signed.signature)) {
+    return {
+      kind: "problem",
+      problem: `The amendment register (${file}) was not signed with the lawyer's passphrase: its signature does not verify against the verification key. If the lawyer changed it, they sign it again with: ${signCommandFor(shortName)}`,
+    };
+  }
+  if (signed.register.bodyOfLaw !== shortName) {
+    return { kind: "problem", problem: `The amendment register in ${file} is the register of ${signed.register.bodyOfLaw}, not of ${shortName}.` };
+  }
+  return { kind: "verified", register: signed.register };
+}
+
+/**
+ * Whether a verified register speaks about this base text: it must name the
+ * fingerprint of exactly the bytes the build read for that language. An older
+ * base text the lawyer once signed therefore cannot be paired with a newer
+ * register (ADR 0004).
+ */
+export function checkBaseTextNamed(register: RegisterContents, language: Language, file: string, sha256: string): string | undefined {
+  const expected = register.baseTexts[language];
+  if (expected.sha256 === sha256) return undefined;
+  return `${file} is not the base text that the amendment register (no. ${register.number}, signed on ${register.signedOn}) names for ${language}. The register names the file with SHA-256 fingerprint ${expected.sha256}; this file's is ${sha256}.`;
+}
+
+/**
+ * Whether the provisions found in the base text are the register's identity
+ * history, and every provision a law touches is in it. A difference no law
+ * explains fails the body of law (issue #1, "Addresses and provision identity").
+ */
+export function checkAgainstIdentities(register: Pick<RegisterContents, "laws" | "identities">, found: string[]): string | undefined {
+  const history = new Set(register.identities);
+  const foundSet = new Set(found);
+  const notInHistory = found.filter((i) => !history.has(i));
+  const notFound = register.identities.filter((i) => !foundSet.has(i));
+  if (notInHistory.length > 0 || notFound.length > 0) {
+    const parts = [];
+    if (notInHistory.length > 0) parts.push(`found but not in the history: ${notInHistory.join(", ")}`);
+    if (notFound.length > 0) parts.push(`in the history but not found: ${notFound.join(", ")}`);
+    return `The provisions found in the base text differ from the identity history in the amendment register, and no law in the register explains it (${parts.join("; ")}).`;
+  }
+  const added = new Set<string>();
+  for (const law of register.laws) {
+    for (const touch of law.touches) {
+      // The address shown to the lawyer must be the identity's own: until a
+      // renumbering is approved (issue #15), a provision's address is the
+      // number it entered with, perhaps with an inciso. Otherwise the lawyer
+      // could read one provision and sign another.
+      const entered = touch.identity.replace(/ from \S+$/, "");
+      if (touch.addressAtTheTime !== entered && !touch.addressAtTheTime.startsWith(`${entered}(`)) {
+        return `${law.law} names ${touch.identity} as ${touch.addressAtTheTime}, which is not that provision's address.`;
+      }
+      if (touch.operation === "add") {
+        if (history.has(touch.identity) || added.has(touch.identity)) return `${law.law} adds ${touch.identity}, which is already a provision identity.`;
+        if (!history.has(touch.after) && !added.has(touch.after)) return `${law.law} names ${touch.after}, which is not in the identity history.`;
+        added.add(touch.identity);
+      } else if (!history.has(touch.identity) && !added.has(touch.identity)) {
+        return `${law.law} names ${touch.identity}, which is not in the identity history.`;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** What is on disk before signing: the laws, and what an earlier signing left, read only as far as the lawyer is shown it. */
+export interface RegisterDraft {
+  laws: RegisterLaw[];
+  /** The number of the register on disk, whether or not it still verifies. */
+  number?: number;
+  /** The identity history on disk, kept for good once written. */
+  identities?: string[];
+}
+
+/** The register's file as it stands, to be signed: no file is a register with no laws yet. */
+export async function readRegisterDraft(libraryDir: string, shortName: string): Promise<{ kind: "draft"; draft: RegisterDraft } | { kind: "problem"; problem: string }> {
+  const read = await readRegisterFile(libraryDir, shortName);
+  if (read.kind === "missing") return { kind: "draft", draft: { laws: [] } };
+  if (read.kind === "problem") return read;
+  const value = read.value;
+  if (!isObject(value)) return { kind: "problem", problem: `${named(shortName)} is not a JSON object.` };
+  const laws = parseLaws(value.laws ?? []);
+  if (typeof laws === "string") return { kind: "problem", problem: `${named(shortName)}: ${laws}` };
+  const draft: RegisterDraft = { laws };
+  if (value.number !== undefined) {
+    if (!isCount(value.number)) return { kind: "problem", problem: `${named(shortName)}: "number" is not a whole number of 1 or more.` };
+    draft.number = value.number;
+  }
+  if (value.identities !== undefined) {
+    if (!isIdentityList(value.identities)) return { kind: "problem", problem: `${named(shortName)}: "identities" is not a list of provision identities.` };
+    draft.identities = value.identities;
+  }
+  return { kind: "draft", draft };
+}
+
+/** Signs the register with the signing key made from the passphrase, and writes it. A passphrase that does not unlock the key is refused. */
+export async function signRegister(
+  libraryDir: string,
+  register: RegisterContents,
+  passphrase: string,
+): Promise<{ kind: "signed"; path: string } | { kind: "refused"; reason: string }> {
+  const unlocked = await unlockSigningKey(libraryDir, passphrase);
+  if (unlocked.kind === "refused") return unlocked;
+  const path = registerFileOf(libraryDir, register.bodyOfLaw);
+  const signature = signStatement(unlocked.signingKey, statement(register));
+  await mkdir(join(libraryDir, REGISTERS_FOLDER), { recursive: true });
+  await writeFile(path, JSON.stringify({ ...register, signature }, null, 2) + "\n");
+  return { kind: "signed", path };
+}
+
+/** A touch as the lawyer reads it: "replaces rpc 9.3", "adds rpc 57.5 after rpc 57.4". */
+export function describeTouch(touch: Touch): string {
+  switch (touch.operation) {
+    // Each names the provision identity the build acts on, beside the address.
+    case "replace":
+      return `replaces ${touch.addressAtTheTime} [${touch.identity}]`;
+    case "renumber":
+      return `renumbers ${touch.addressAtTheTime} [${touch.identity}] as ${touch.becomes}`;
+    case "add":
+      return `adds ${touch.addressAtTheTime} [${touch.identity}] after [${touch.after}]`;
+  }
+}
+
+async function readRegisterFile(
+  libraryDir: string,
+  shortName: string,
+): Promise<{ kind: "value"; value: unknown } | { kind: "missing" } | { kind: "problem"; problem: string }> {
+  let text: string;
+  try {
+    text = await readFile(registerFileOf(libraryDir, shortName), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "missing" };
+    return { kind: "problem", problem: `The amendment register (${named(shortName)}) could not be read: ${error instanceof Error ? error.message : error}` };
+  }
+  try {
+    return { kind: "value", value: JSON.parse(text) };
+  } catch {
+    return { kind: "problem", problem: `The amendment register (${named(shortName)}) could not be read: it is not JSON.` };
+  }
+}
+
+/** A signed register's fields, or what is wrong with them. Anything on this computer may have written the file (ADR 0004). */
+function parseSigned(value: unknown): { register: RegisterContents; signature: string } | string {
+  if (!isObject(value)) return "it is not a JSON object.";
+  const { bodyOfLaw, number, signedOn, baseTexts, identities, signature } = value;
+  if (typeof signature !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return "it has no signature.";
+  if (!isShortLine(bodyOfLaw, 40)) return `"bodyOfLaw" is not a short name.`;
+  if (!isCount(number)) return `"number" is not a whole number of 1 or more.`;
+  if (!isCalendarDate(signedOn)) return `"signedOn" is not a date written as 2026-11-28.`;
+  if (!isObject(baseTexts)) return `"baseTexts" does not name a base text for each language.`;
+  let texts: RegisterContents["baseTexts"];
+  try {
+    texts = perLanguage((language) => {
+      const text = baseTexts[language];
+      if (!isObject(text) || !isShortLine(text.file, 200) || typeof text.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(text.sha256)) {
+        throw new Unreadable(`"baseTexts" does not name the ${language} base text by its file and SHA-256 fingerprint.`);
+      }
+      return { file: text.file, sha256: text.sha256 };
+    });
+  } catch (error) {
+    if (error instanceof Unreadable) return error.message;
+    throw error;
+  }
+  if (!isIdentityList(identities)) return `"identities" is not a list of provision identities.`;
+  const laws = parseLaws(value.laws);
+  if (typeof laws === "string") return laws;
+  return { register: { bodyOfLaw, number, signedOn, baseTexts: texts, laws, identities }, signature };
+}
+
+function parseLaws(value: unknown): RegisterLaw[] | string {
+  if (!Array.isArray(value)) return `"laws" is not a list.`;
+  const laws: RegisterLaw[] = [];
+  const names = new Set<string>();
+  for (const [i, law] of value.entries()) {
+    const where = `law ${i + 1} in "laws"`;
+    if (!isObject(law)) return `${where} is not an object.`;
+    if (!isShortLine(law.law, 60)) return `${where} has no "law" of one short line.`;
+    if (names.has(law.law)) return `${law.law} is entered twice.`;
+    names.add(law.law);
+    if (typeof law.link !== "string" || !/^https:\/\/[^\s"<>]+$/.test(law.link) || law.link.length > 500) return `${law.law} has no "link" starting https://.`;
+    if (!isObject(law.includedInBaseText)) return `${law.law} does not say, in "includedInBaseText", whether each language's base text includes it.`;
+    const says = law.includedInBaseText;
+    const unsaid = LANGUAGES.find((language) => typeof says[language] !== "boolean");
+    if (unsaid !== undefined) return `${law.law} does not say, in "includedInBaseText", whether the ${unsaid} base text includes it.`;
+    const included = perLanguage((language) => says[language] === true);
+    if (!Array.isArray(law.touches) || law.touches.length === 0) return `${law.law} names no provision in "touches".`;
+    const touches: Touch[] = [];
+    for (const touch of law.touches) {
+      if (!isObject(touch) || !isIdentity(touch.identity) || !isShortLine(touch.addressAtTheTime, 60)) {
+        return `${law.law} has an entry in "touches" without an "identity" and an "addressAtTheTime".`;
+      }
+      const { identity, addressAtTheTime } = touch;
+      if (touch.operation === "replace") touches.push({ operation: "replace", identity, addressAtTheTime });
+      else if (touch.operation === "renumber" && isShortLine(touch.becomes, 60)) touches.push({ operation: "renumber", identity, addressAtTheTime, becomes: touch.becomes });
+      else if (touch.operation === "add" && isIdentity(touch.after)) touches.push({ operation: "add", identity, addressAtTheTime, after: touch.after });
+      else return `${law.law} has an entry in "touches" whose operation is not "replace", "renumber" with "becomes", or "add" with "after".`;
+    }
+    laws.push({ law: law.law, link: law.link, includedInBaseText: included, touches });
+  }
+  return laws;
+}
+
+class Unreadable extends Error {}
+
+function isIdentity(value: unknown): value is string {
+  return isShortLine(value, 120) && /^\S+ \S+ from \S+$/.test(value);
+}
+
+function isIdentityList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isIdentity) && new Set(value).size === value.length;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 1_000_000;
+}
+
+function isShortLine(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim() !== "" && value.length <= max && !/[\r\n]/.test(value);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}

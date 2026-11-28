@@ -1,0 +1,32 @@
+{
+  "bodyOfLaw": "riego",
+  "number": 1,
+  "signedOn": "2026-11-28",
+  "baseTexts": {
+    "es": {
+      "file": "texto.txt",
+      "sha256": "e466fb280bc49afbd6840f8930070a9a7742ec01b9ca69ceb2cbc7bb34dc7111"
+    }
+  },
+  "laws": [],
+  "identities": [
+    "riego 1 from reglamento-2025",
+    "riego 2 from reglamento-2025",
+    "riego 2.1 from reglamento-2025",
+    "riego 2.2 from reglamento-2025",
+    "riego 2.3 from reglamento-2025",
+    "riego 2.4 from reglamento-2025",
+    "riego 2.5 from reglamento-2025",
+    "riego 2.6 from reglamento-2025",
+    "riego 2.7 from reglamento-2025",
+    "riego 2.8 from reglamento-2025",
+    "riego 2.9 from reglamento-2025",
+    "riego 2.10 from reglamento-2025",
+    "riego 2.11 from reglamento-2025",
+    "riego 2.12 from reglamento-2025",
+    "riego 3 from reglamento-2025",
+    "riego 4 from reglamento-2025",
+    "riego 5 from reglamento-2025"
+  ],
+  "signature": "4gA4sfq1bRW1k6IGztqCDXSIQ3uP7sHyp17lh9mQMIv4K5tY37W+T39C6i7MRsS8y7tgFhubigiRtBqHhfM5CQ=="
+}

@@ -1,39 +1,68 @@
 // A provision's text status: what is vouched for about one text of it, in one
 // language (GLOSSARY.md; issue #1, "Text status"). It is put together when the
-// tool starts, from the built body of law and the amendment watch's file, and
-// is never part of the Library record: a flag that changes is not a change to
-// a provision's words.
+// tool starts, from the built body of law, its signed amendment register
+// (register.ts) and the amendment watch's file, and is never part of the
+// Library record: a flag that changes is not a change to a provision's words.
 
 import { formatIdentity } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import type { BaseTextSource } from "./definition.ts";
+import type { RegisterContents, Touch } from "./register.ts";
 import type { BodyOfLawWatch, PendingBillFlag } from "./watch.ts";
 
 export interface TextStatus {
   language: "es";
   /** The compilation the words come from, what its publisher says of it, and the pages they are on. */
   source: BaseTextSource & { pages: number[] };
+  /** The register the laws below come from: every law it knows to touch the provision. */
+  register: { number: number; signedOn: string };
   /**
-   * What is known of laws that amended the provision after the compilation.
-   * Until the body of law has an amendment register (issue #11), nothing is
-   * recorded, and the status says so rather than suggest there are none.
+   * Each law in the amendment register that touches the provision. A law the
+   * base text does not include, with no approved operation, is known but not
+   * approved: the words (or the number) shown are superseded. Approved
+   * operations come with issue #12.
    */
-  laterLaws: "not recorded";
+  laterLaws: LaterLaw[];
   /** The date the legislature's record was last checked for amendments to the body of law, when it has been. */
   amendmentsCheckedThrough: string | undefined;
   /** Each bill awaiting the Governor's signature that would amend it. Never the bill's wording. */
   pendingBills: PendingBillFlag[];
 }
 
+/** A law in the register that touches a provision, and whether the base text includes it. */
+export interface LaterLaw {
+  law: string;
+  link: string;
+  /** What the law does to this provision. */
+  touch: Exclude<Touch, { operation: "add" }>;
+  /** "in the base text": the base text already includes it; "not approved": it does not, and no operation is approved. */
+  state: "in the base text" | "not approved";
+}
+
 /**
  * What a card's status mark says at a glance:
- * - "attention": something about the text needs the lawyer's attention;
- * - "unconfirmed": nothing is flagged, but later laws are not recorded, so the
- *   tool cannot say the text is current.
+ * - "superseded": a law the register knows changed the provision, and its
+ *   change is not approved, so what is shown is not current;
+ * - "attention": a bill awaiting signature would amend it;
+ * - "clear": no law in the register is unapproved for it, and no bill flags it.
  */
-export type StatusMark = "attention" | "unconfirmed";
+export type StatusMark = "superseded" | "attention" | "clear";
 
-export function textStatusOf(body: BuiltBodyOfLaw, provision: NumberedText, watch: BodyOfLawWatch | undefined): TextStatus {
+export function textStatusOf(
+  body: BuiltBodyOfLaw,
+  provision: NumberedText,
+  watch: BodyOfLawWatch | undefined,
+  register: RegisterContents,
+): TextStatus {
+  const identity = formatIdentity(provision.identity);
+  const language = body.baseText.language;
+  const laterLaws: LaterLaw[] = register.laws.flatMap((law) =>
+    law.touches.flatMap((touch): LaterLaw[] =>
+      touch.operation !== "add" && touch.identity === identity
+        ? [{ law: law.law, link: law.link, touch, state: law.includedInBaseText[language] ? "in the base text" : "not approved" }]
+        : [],
+    ),
+  );
   return {
     language: body.baseText.language,
     source: {
@@ -44,13 +73,30 @@ export function textStatusOf(body: BuiltBodyOfLaw, provision: NumberedText, watc
       pages: provision.pages,
     },
     amendmentsCheckedThrough: watch?.amendmentsCheckedThrough,
-    laterLaws: "not recorded",
-    pendingBills: watch?.flags.get(formatIdentity(provision.identity)) ?? [],
+    register: { number: register.number, signedOn: register.signedOn },
+    laterLaws,
+    pendingBills: watch?.flags.get(identity) ?? [],
   };
 }
 
 export function markOf(status: TextStatus): StatusMark {
-  return status.pendingBills.length > 0 ? "attention" : "unconfirmed";
+  if (status.laterLaws.some((law) => law.state === "not approved")) return "superseded";
+  return status.pendingBills.length > 0 ? "attention" : "clear";
+}
+
+/** What a known but unapproved law makes superseded: the words, or the number. */
+export function supersededBy(law: LaterLaw): string {
+  return law.touch.operation === "renumber"
+    ? `renumbers this provision as ${law.touch.becomes}, and the renumbering is not approved here`
+    : "amends this provision, and its wording is not approved here";
+}
+
+/** A later law as one sentence of the text status, without its link. */
+export function describeLaterLaw(law: LaterLaw): string {
+  if (law.state === "in the base text") return "the base text includes it.";
+  return law.touch.operation === "renumber"
+    ? `known, and its renumbering as ${law.touch.becomes} is not approved; the number shown is superseded.`
+    : "known, and its wording is not approved; the words shown are superseded.";
 }
 
 /** A pending bill as one line: "P. de la C. 887, sent to the Governor on 2026-11-17". */
@@ -84,9 +130,14 @@ export function describeStatus(status: TextStatus): string {
     `Text status: ${source.compilation}, published by ${source.publisher}, which says: “${source.upToDate}”.`,
     describeOfficial(source.official),
     `${formatPages(source.pages)}.`,
-    amendmentsCheckedThrough === undefined
-      ? "No check for amendments is recorded; later laws are not recorded in the Library."
-      : `Amendments checked through ${amendmentsCheckedThrough}; later laws are not recorded in the Library.`,
+    amendmentsCheckedThrough === undefined ? "No check for amendments is recorded." : `Amendments checked through ${amendmentsCheckedThrough}.`,
+    ...(status.laterLaws.length === 0
+      ? [`No law in amendment register no. ${status.register.number} (signed on ${status.register.signedOn}) touches it.`]
+      : status.laterLaws.map((law) =>
+          law.state === "in the base text"
+            ? `${law.law} amended it; the base text includes it.`
+            : `Superseded: ${law.law} (${law.link}) ${supersededBy(law)}; ${law.touch.operation === "renumber" ? "this number is" : "these words are"} not current.`,
+        )),
     ...status.pendingBills.map((flag) => `Bill awaiting signature: ${describeBill(flag)}.`),
   ];
   return parts.join(" ");

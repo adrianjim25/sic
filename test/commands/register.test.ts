@@ -1,0 +1,123 @@
+// The register command, run as the lawyer runs it (issue #11). The lawyer
+// creates a body of law's amendment register and signs it with the
+// passphrase, and signs it again each time a law is added. Neither the build
+// nor the running tool can observe what the command shows before it asks for
+// the passphrase, or what it refuses, so these tests run the command itself.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { copyOfFixture } from "../fixtures/copy.ts";
+import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
+import { runPassphraseCommand } from "./passphrase-command.ts";
+
+const REGISTER = (library: string) => join(library, "registers", "huertos.json");
+
+// The fixture's provisions, from its text, each from the fixture's compilation.
+const HUERTOS_IDENTITIES = ["1", "2", "3", "4", "4-A", "5", "6"].map((n) => `huertos ${n} from compilacion-2025`);
+
+test("creating a register shows what it will vouch for before asking for the passphrase, then writes it signed", async () => {
+  const library = await copyOfFixture();
+  await rm(REGISTER(library));
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.equal(result.code, 0, result.output);
+  const asked = result.output.indexOf("Passphrase:");
+  // sha256sum of the fixture's texto.txt.
+  assert.ok(result.output.indexOf("1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783") < asked, result.output);
+  assert.ok(result.output.indexOf("Register number: 1") < asked, result.output);
+  assert.ok(result.output.indexOf("Provision identities: 7, found in texto.txt") < asked, result.output);
+  assert.ok(result.output.indexOf("Laws: none") < asked, result.output);
+
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  assert.equal(register.bodyOfLaw, "huertos");
+  assert.equal(register.number, 1);
+  assert.match(register.signedOn, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(register.baseTexts, { es: { file: "texto.txt", sha256: "1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783" } });
+  assert.deepEqual(register.laws, []);
+  assert.deepEqual(register.identities, HUERTOS_IDENTITIES);
+  assert.equal(typeof register.signature, "string");
+  assert.ok(!result.output.includes(TEST_PASSPHRASE), "the passphrase is not printed");
+});
+
+test("signing again after a law is added raises the number, keeps the identity history, and shows the law", async () => {
+  const library = await copyOfFixture();
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  const number = register.number;
+  register.laws.push({
+    law: "Ley 3-2026",
+    link: "https://leyes.villa-inventada.example/ley-3-2026",
+    includedInBaseText: { es: false },
+    touches: [
+      { operation: "replace", identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" },
+      { operation: "add", identity: "huertos 5-A from ley-3-2026", addressAtTheTime: "huertos 5-A", after: "huertos 5 from compilacion-2025" },
+    ],
+  });
+  await writeFile(REGISTER(library), JSON.stringify(register, null, 2));
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.equal(result.code, 0, result.output);
+  const asked = result.output.indexOf("Passphrase:");
+  assert.ok(result.output.indexOf(`Register number: ${number + 1}`) < asked, result.output);
+  assert.ok(result.output.indexOf("Ley 3-2026, not in the es base text: replaces huertos 6 [huertos 6 from compilacion-2025]; adds huertos 5-A [huertos 5-A from ley-3-2026] after [huertos 5 from compilacion-2025]") < asked, result.output);
+  const signed = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  assert.equal(signed.number, number + 1);
+  assert.equal(signed.laws.at(-1).law, "Ley 3-2026");
+  assert.deepEqual(signed.identities, HUERTOS_IDENTITIES);
+});
+
+test("signing with a wrong passphrase is refused, and leaves the register as it was", async () => {
+  const library = await copyOfFixture();
+  const before = await readFile(REGISTER(library), "utf8");
+
+  const result = await runPassphraseCommand(["register", "huertos", library], ["una frase equivocada"]);
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /not the passphrase the keys were set up with\. Nothing was signed\./);
+  assert.equal(await readFile(REGISTER(library), "utf8"), before);
+});
+
+test("a register that names a provision the base text does not hold is refused before the passphrase is asked for", async () => {
+  const library = await copyOfFixture();
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  register.laws.push({
+    law: "Ley 9-2026",
+    link: "https://leyes.villa-inventada.example/ley-9-2026",
+    includedInBaseText: { es: false },
+    touches: [{ operation: "replace", identity: "huertos 99 from compilacion-2025", addressAtTheTime: "huertos 99" }],
+  });
+  const edited = JSON.stringify(register, null, 2);
+  await writeFile(REGISTER(library), edited);
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /Ley 9-2026 names huertos 99 from compilacion-2025, which is not in the identity history\. Nothing was signed\./);
+  assert.ok(!result.output.includes("Passphrase:"), result.output);
+  assert.equal(await readFile(REGISTER(library), "utf8"), edited);
+});
+
+test("a law whose address is not its provision identity's own is refused before the passphrase is asked for", async () => {
+  // The lawyer would read "huertos 6", while the build would mark Artículo 1.
+  const library = await copyOfFixture();
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  register.laws.push({
+    law: "Ley 9-2026",
+    link: "https://leyes.villa-inventada.example/ley-9-2026",
+    includedInBaseText: { es: false },
+    touches: [{ operation: "replace", identity: "huertos 1 from compilacion-2025", addressAtTheTime: "huertos 6" }],
+  });
+  const edited = JSON.stringify(register, null, 2);
+  await writeFile(REGISTER(library), edited);
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /Ley 9-2026 names huertos 1 from compilacion-2025 as huertos 6, which is not that provision's address\. Nothing was signed\./);
+  assert.ok(!result.output.includes("Passphrase:"), result.output);
+  assert.equal(await readFile(REGISTER(library), "utf8"), edited);
+});
