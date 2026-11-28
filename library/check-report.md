@@ -50,7 +50,7 @@ Found by the definition's fixed patterns. Every example phrase was run through i
 
 No pattern finds anything in: "estas reglas", "Estas reglas", "esta regla", "este inciso".
 
-Missing targets: addresses named that the Library does not hold. Check each against the PDF: None.
+Missing targets: numbers named in a body of law the Library holds that no provision there has. Check each against the PDF: None.
 
 Incisos not found: each reference resolves to its provision instead. Check each against the PDF:
 
@@ -65,15 +65,15 @@ Words that point back to an earlier reference, listed and not linked:
 
 Outside references, to bodies of law the Library does not hold:
 
-- rpc 29.1: "Reglas de Evidencia"
-- rpc 30.2: "Reglas de Evidencia"
-- rpc 41.3: "Reglas de Evidencia"
-- rpc 44.2: "Ley Núm. 235 de 12 de agosto de 1998"
-- rpc 55.3: "Reglas de Evidencia"
-- rpc 57.6: "Ley Núm. 50 de 4 de agosto de 1947"
-- rpc 73: "Reglas de Procedimiento Civil de 1979"
-- rpc 73: "Código de Enjuiciamiento Civil"
-- rpc 73: "Regla 72 de Procedimiento Civil de 1979"
-- rpc 73: "Código de Enjuiciamiento Civil"
-- rpc 73: "Ley Núm. 39 de 20 de abril de 1942"
-- rpc 73: "Ley Núm. 433 de 14 de mayo de 1951"
+- rpc 29.1: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 30.2: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 41.3: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 44.2: "Ley Núm. 235 de 12 de agosto de 1998" names Ley Núm. 235 de 12 de agosto de 1998
+- rpc 55.3: "Reglas de Evidencia" names Reglas de Evidencia
+- rpc 57.6: "Ley Núm. 50 de 4 de agosto de 1947" names Ley Núm. 50 de 4 de agosto de 1947
+- rpc 73: "Reglas de Procedimiento Civil de 1979" names Reglas de Procedimiento Civil de 1979
+- rpc 73: "Código de Enjuiciamiento Civil" names Código de Enjuiciamiento Civil
+- rpc 73: "Regla 72 de Procedimiento Civil de 1979" names Procedimiento Civil de 1979
+- rpc 73: "Código de Enjuiciamiento Civil" names Código de Enjuiciamiento Civil
+- rpc 73: "Ley Núm. 39 de 20 de abril de 1942" names Ley Núm. 39 de 20 de abril de 1942
+- rpc 73: "Ley Núm. 433 de 14 de mayo de 1951" names Ley Núm. 433 de 14 de mayo de 1951

@@ -31,7 +31,7 @@ for (const [library, build] of [
     const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === definition.shortName);
     for (const pattern of definition.crossReferences.patterns) {
       for (const example of pattern.examples) {
-        test(`${definition.shortName}, pattern "${pattern.name}": "${example.phrase}" reads ${JSON.stringify(example.names)}`, () => {
+        test(`${definition.shortName}, pattern "${pattern.name}": "${example.phrase}" is checked by the build to read ${JSON.stringify(example.names)}`, () => {
           const checked = report?.crossReferences?.patterns.find((p) => p.name === pattern.name);
           assert.ok(checked?.examples.includes(example.phrase), `the build checked "${example.phrase}"`);
         });
@@ -227,3 +227,18 @@ async function rewrite(library: string, shortName: string, file: string, change:
   const path = join(library, "bodies", shortName, file);
   await writeFile(path, change(await readFile(path, "utf8")));
 }
+
+test("a range that crosses a rule group's heading covers the provisions between its ends, not the heading", async () => {
+  const library = await copyOfFixture();
+  await rewrite(library, "riego", "texto.txt", (t) => t.replace("conforme a las Reglas de Evidencia.", "conforme a las Reglas de Evidencia y a las Normas 1 a 2.2."));
+  const riego = body((await buildLibrary(library)).library, "riego");
+  const range = references(numbered(riego, "5")).find((r) => r.words === "Normas 1 a 2.2");
+  assert.ok(range && range.kind === "refers");
+  assert.deepEqual(range.targets.map((t) => formatAddress(t.address)), ["riego 1", "riego 2.1", "riego 2.2"]);
+});
+
+test("two bodies of law cited by the same name stop the build", async () => {
+  const library = await copyOfFixture();
+  await rewrite(library, "riego", "definition.ts", (d) => d.replace('citedAs: ["Reglamento de Riego"]', 'citedAs: ["Ley de Huertos Comunitarios"]'));
+  await assert.rejects(buildLibrary(library), /huertos and riego are both cited as "Ley de Huertos Comunitarios"/);
+});

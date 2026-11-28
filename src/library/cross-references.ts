@@ -104,17 +104,19 @@ export interface CrossReferenceReport {
  */
 export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> {
   const rules = definition.crossReferences;
-  const fail = (problem: string) => {
+  const fail = (problem: string): never => {
     throw new BuildError(`The definition of ${definition.shortName}: ${problem}`);
   };
   for (const pattern of rules.patterns) {
     if (pattern.examples.length === 0) fail(`the cross-reference pattern "${pattern.name}" has no example phrase.`);
+    if (pattern.reads === "body of law" && pattern.examples.some((e) => e.body === undefined)) {
+      fail(`the cross-reference pattern "${pattern.name}" names a body of law, so each of its examples must give the body's name.`);
+    }
     for (const example of pattern.examples) {
       const matches = matchesOf(pattern, example.phrase);
       const whole = matches.length === 1 && matches[0].start === 0 && matches[0].end === example.phrase.length;
       if (!whole) {
         fail(`the cross-reference pattern "${pattern.name}" does not match the whole of its example "${example.phrase}".`);
-        continue;
       }
       const reading = readMatch(definition, matches[0]);
       const names = reading.pieces.map((piece) => writePiece(piece));
@@ -137,6 +139,9 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
   };
 }
 
+/** What the check report lists from the references found, apart from the patterns. */
+export type FoundReport = Omit<CrossReferenceReport, "patterns" | "notCrossReferences">;
+
 /**
  * Finds and resolves every cross-reference in the given bodies of law, which
  * are the whole Library, and stores each on the provision or rule group whose
@@ -144,17 +149,23 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
  */
 export function linkCrossReferences(
   bodies: { body: BuiltBodyOfLaw; definition: BodyOfLawDefinition }[],
-): Map<string, Omit<CrossReferenceReport, "patterns" | "notCrossReferences">> {
-  // Every name a held body of law is cited by, matched without regard to case.
+): Map<string, FoundReport> {
+  // Every name a held body of law is cited by, matched without regard to case or runs of spaces.
   const held = new Map<string, string>();
   for (const { definition } of bodies) {
-    for (const name of [definition.title, ...definition.citedAs]) held.set(name.toLocaleLowerCase(), definition.shortName);
+    for (const name of [definition.title, ...definition.citedAs]) {
+      const other = held.get(nameKey(name));
+      if (other !== undefined && other !== definition.shortName) {
+        throw new BuildError(`The definitions of ${other} and ${definition.shortName} are both cited as "${name}"; a cross-reference could not tell them apart.`);
+      }
+      held.set(nameKey(name), definition.shortName);
+    }
   }
   const libraries = new Map(bodies.map(({ body, definition }) => [body.shortName, new HeldBody(body, definition)]));
 
-  const reports = new Map<string, Omit<CrossReferenceReport, "patterns" | "notCrossReferences">>();
+  const reports = new Map<string, FoundReport>();
   for (const { body, definition } of bodies) {
-    const report: Omit<CrossReferenceReport, "patterns" | "notCrossReferences"> = {
+    const report: FoundReport = {
       missingTargets: [],
       incisosNotFound: [],
       pointsBack: [],
@@ -171,7 +182,7 @@ export function linkCrossReferences(
           const reading = readMatch(definition, match);
           const at = { paragraph, start: match.start, end: match.end };
           const base = { words: match.words, at, pattern: match.pattern.name };
-          const bodyNamed = reading.body === undefined ? body.shortName : held.get(reading.body.toLocaleLowerCase());
+          const bodyNamed = reading.body === undefined ? body.shortName : held.get(nameKey(reading.body));
 
           let reference: CrossReference | undefined;
           if (match.pattern.reads === "points back") {
@@ -320,6 +331,7 @@ function writePiece(piece: Piece): string {
 class HeldBody {
   readonly inOrder: NumberedText[] = [];
   private readonly byNumber = new Map<string, NumberedText>();
+  private readonly ruleGroups: Set<NumberedText>;
 
   readonly body: BuiltBodyOfLaw;
   readonly definition: BodyOfLawDefinition;
@@ -327,6 +339,7 @@ class HeldBody {
   constructor(body: BuiltBodyOfLaw, definition: BodyOfLawDefinition) {
     this.body = body;
     this.definition = definition;
+    this.ruleGroups = new Set<NumberedText>(body.ruleGroups);
     const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
     for (const provision of body.provisions) {
       const group = groupStartingAt.get(provision.address.number);
@@ -334,6 +347,10 @@ class HeldBody {
       this.inOrder.push(provision);
     }
     for (const numbered of this.inOrder) this.byNumber.set(numbered.address.number, numbered);
+  }
+
+  isRuleGroup(numbered: NumberedText): boolean {
+    return this.ruleGroups.has(numbered);
   }
 
   get(number: string): NumberedText | undefined {
@@ -388,7 +405,12 @@ function resolveNumbered(body: HeldBody, piece: Piece): Resolved[] {
   const first = from.number === undefined ? -1 : body.inOrder.findIndex((n) => n.address.number === from.number);
   const last = to.number === undefined ? -1 : body.inOrder.findIndex((n) => n.address.number === to.number);
   if (first === -1 || last === -1 || last < first) return [resolveItem(body, from), resolveItem(body, to)];
-  return body.inOrder.slice(first, last + 1).map((n) => ({ address: n.address, status: "found" as const }));
+  // A rule group's heading inside the range is not one of the provisions it covers; an end that names a group is.
+  const ends = new Set([first, last]);
+  return body.inOrder
+    .slice(first, last + 1)
+    .filter((n, i) => ends.has(first + i) || !body.isRuleGroup(n))
+    .map((n) => ({ address: n.address, status: "found" as const }));
 }
 
 /** One provision or rule group by number, with its inciso where one is named. */
@@ -464,6 +486,11 @@ function incisoBefore(numbered: NumberedText, body: HeldBody, context: string[],
   }
   const before = siblings.at(-1);
   return before === undefined ? undefined : body.labelsOf(before);
+}
+
+/** A body of law's name as names are compared: without regard to case or runs of spaces. */
+function nameKey(name: string): string {
+  return name.replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
 
 function escapeRegExp(text: string): string {

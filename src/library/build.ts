@@ -33,7 +33,7 @@ import type {
   SpacingFix,
 } from "./definition.ts";
 import { checkWords } from "./check.ts";
-import type { CrossReference, CrossReferenceReport } from "./cross-references.ts";
+import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
 import { checkPatterns, linkCrossReferences } from "./cross-references.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
@@ -136,7 +136,7 @@ export interface BaseTextReport {
   /** The mechanical check, when the base text could be read and split. */
   check?: MechanicalCheck;
   /** The cross-reference patterns and their examples, checked; and, for a body of law in the Library, what the references found need checked. */
-  crossReferences?: Partial<CrossReferenceReport> & Pick<CrossReferenceReport, "patterns" | "notCrossReferences">;
+  crossReferences?: Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> & Partial<FoundReport>;
 }
 
 /** The result of the mechanical check on one base text. */

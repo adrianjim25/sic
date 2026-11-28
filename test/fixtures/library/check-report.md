@@ -18,7 +18,7 @@ Found by the definition's fixed patterns. Every example phrase was run through i
 
 No pattern finds anything in: "esta Ley".
 
-Missing targets: addresses named that the Library does not hold. Check each against the PDF: None.
+Missing targets: numbers named in a body of law the Library holds that no provision there has. Check each against the PDF: None.
 
 Incisos not found: each reference resolves to its provision instead. Check each against the PDF: None.
 
@@ -47,7 +47,7 @@ Found by the definition's fixed patterns. Every example phrase was run through i
 
 No pattern finds anything in: "estas normas", "esta norma".
 
-Missing targets: addresses named that the Library does not hold. Check each against the PDF:
+Missing targets: numbers named in a body of law the Library holds that no provision there has. Check each against the PDF:
 
 - riego 4: "Norma 9" names riego 9
 
@@ -61,4 +61,4 @@ Words that point back to an earlier reference, listed and not linked:
 
 Outside references, to bodies of law the Library does not hold:
 
-- riego 5: "Reglas de Evidencia"
+- riego 5: "Reglas de Evidencia" names Reglas de Evidencia

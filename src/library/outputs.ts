@@ -194,7 +194,7 @@ function formatCrossReferences(report: NonNullable<BaseTextReport["crossReferenc
     if (lines.length > 0) out.push("", ...lines);
   };
   list(
-    "Missing targets: addresses named that the Library does not hold. Check each against the PDF:",
+    "Missing targets: numbers named in a body of law the Library holds that no provision there has. Check each against the PDF:",
     report.missingTargets?.map(({ from, words, address }) => `- ${from}: "${words}" names ${address}`),
   );
   list(
@@ -207,7 +207,7 @@ function formatCrossReferences(report: NonNullable<BaseTextReport["crossReferenc
   );
   list(
     "Outside references, to bodies of law the Library does not hold:",
-    report.outside?.map(({ from, words }) => `- ${from}: "${words}"`),
+    report.outside?.map(({ from, words, body }) => `- ${from}: "${words}" names ${body}`),
   );
   return out;
 }
