@@ -19,6 +19,8 @@ export interface StartOptions {
   /** How long the tool may take to print its Reader address. A Library whose
    * Rules build from a PDF can take tens of seconds on a busy machine. */
   startLimitMs?: number;
+  /** Variables added to the tool's environment, such as the stand-in for the opinion sites. */
+  env?: Record<string, string>;
 }
 
 /** Long enough for the slowest Library build on a busy machine. */
@@ -30,6 +32,7 @@ export async function startTool(libraryDir: string, options: StartOptions = {}):
   const startLimitMs = options.startLimitMs ?? START_LIMIT_MS;
   const child = spawn(process.execPath, [MAIN, libraryDir, "--port", "0"], {
     stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ...options.env },
   });
   let output = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));

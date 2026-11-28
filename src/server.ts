@@ -5,7 +5,8 @@
 // (issue #13), and the lawyer's additions, from the forms on each card
 // (issues #21 and #23). Every request that writes is refused unless it comes from the
 // Reader's own pages, so another website open in the lawyer's browser cannot
-// approve or add anything. For approvals, the passphrase is what keeps out
+// approve or add anything. Pinning a case also makes one of the tool's two
+// kinds of outside call (ADR 0001): it fetches the opinion's PDF (opinions.ts). For approvals, the passphrase is what keeps out
 // programs on this computer; for additions, that refusal and git history are
 // the whole safeguard (issue #1, "An accepted limit on additions").
 
@@ -17,7 +18,9 @@ import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
-import type { Additions, Change } from "./library/additions.ts";
+import { caseDetailsOf, samePinnedCase, type Additions, type Change, type PinnedCase } from "./library/additions.ts";
+import { isFingerprint } from "./library/kept-copies.ts";
+import { fetchOpinion } from "./library/opinions.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
@@ -51,12 +54,19 @@ export interface ServingTool {
   url: string;
 }
 
+/** Where the tool fetches opinions from: the real sites, or a stand-in on this machine that answers for both (opinions.ts). */
+export interface ServeOptions {
+  opinionStandIn?: URL;
+}
+
 /** Serves the given build's Library, which must be the result of the build run at this start. */
-export async function serve(libraryDir: string, build: LibraryBuild, watch: Watch, additions: Additions, port: number): Promise<ServingTool> {
-  // The page is rendered again only after the lawyer changes an addition.
-  let rendered = { version: additions.version, page: renderReaderPage(build, watch, additions) };
-  const readerPage = () => {
-    if (rendered.version !== additions.version) rendered = { version: additions.version, page: renderReaderPage(build, watch, additions) };
+export async function serve(libraryDir: string, build: LibraryBuild, watch: Watch, additions: Additions, port: number, options: ServeOptions = {}): Promise<ServingTool> {
+  // The page is rendered again only after the lawyer changes an addition, or a kept copy is found changed.
+  const versionNow = () => `${additions.version}/${additions.keptCopies.version}`;
+  let rendered = { version: versionNow(), page: renderReaderPage(build, watch, additions) };
+  const readerPage = async () => {
+    await additions.keptCopies.check(additions.keptFingerprints());
+    if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: renderReaderPage(build, watch, additions) };
     return rendered.page;
   };
   const registers = registersOf(build);
@@ -85,7 +95,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       void approve(request, response, { shortName: approving[1], name: approving[2] });
       return;
     }
-    const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared)$/.exec(target.pathname);
+    const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add)$/.exec(target.pathname);
     if (adding) {
       if (request.method !== "POST") {
         response.writeHead(405, { allow: "POST" }).end();
@@ -104,11 +114,14 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     }
     const path = target.pathname;
     const reviewing = /^\/review\/([^/]+)\/([^/]+)(?:\/scan\/([1-9]\d{0,4})\.png)?$/.exec(path);
+    const opinion = /^\/opinion\/([0-9a-f]{64})\.pdf$/.exec(path);
     if (path === "/review") {
       void answerOrReportFailure(response, "the list of amendment records", async () => send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), registers)));
     } else if (reviewing) {
       const named = { shortName: reviewing[1], name: reviewing[2] };
       void answerOrReportFailure(response, "a review page", () => (reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3]))));
+    } else if (opinion) {
+      void answerOrReportFailure(response, "a kept copy of an opinion", () => showKeptCopy(response, opinion[1]));
     } else if (path === "/provision") {
       openProvision(build, target.searchParams, response);
     } else if (path.startsWith("/page/")) {
@@ -118,12 +131,18 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     } else if (path === "/search") {
       send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? ""), registers, notices));
     } else if (path === "/") {
-      // A link or jump that opened the Reader may come with a notice of a renumbering (ADR 0003).
-      const link = linkOf(target.searchParams);
-      const notice = target.search === "" ? "" : renderOpenedNotice(build, link);
-      // A quote link's page is made for it, with the quoted words highlighted on their card.
-      const shown = link.quote === undefined ? readerPage() : renderReaderPage(build, watch, additions, quoteOnPage(build, link));
-      send(response, 200, "text/html; charset=utf-8", withNotice(shown, notice));
+      void answerOrReportFailure(response, "the Reader's page", async () => {
+        // A link or jump that opened the Reader may come with a notice of a renumbering (ADR 0003).
+        const link = linkOf(target.searchParams);
+        const notice = target.search === "" ? "" : renderOpenedNotice(build, link);
+        // A quote link's page is made for it, with the quoted words highlighted on their card; so is the page
+        // shown just after a case is pinned, with its kept copy open beside its provision.
+        const copy = target.searchParams.get("shown") ?? "";
+        const page = await readerPage();
+        const shown =
+          link.quote !== undefined || isFingerprint(copy) ? renderReaderPage(build, watch, additions, quoteOnPage(build, link), isFingerprint(copy) ? copy : undefined) : page;
+        send(response, 200, "text/html; charset=utf-8", withNotice(shown, notice));
+      });
     } else if (path === "/reader.css") {
       send(response, 200, "text/css; charset=utf-8", stylesheet);
     } else if (path === "/reader.js") {
@@ -164,6 +183,25 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     if (review.kind === "problem") return send(response, 409, "text/plain; charset=utf-8", `The amendment record could not be read: ${review.problem}\n`);
     const pages = review.scan.kind === "matches" ? await pagesOf(review.scan.bytes) : 0;
     send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers));
+  };
+
+  // A kept copy is served only while a pinned case names it, and only while it still has the fingerprint it was kept
+  // under. It may be shown inside the Reader's own page, beside its provision, and nowhere else.
+  const showKeptCopy = async (response: ServerResponse, sha256: string) => {
+    if (!additions.keptFingerprints().includes(sha256)) return send(response, 404, "text/plain; charset=utf-8", "No pinned case keeps that copy.\n");
+    const kept = await additions.keptCopies.read(sha256);
+    await additions.keptCopies.check([sha256]);
+    if (kept.state !== "matches") {
+      if (kept.state === "missing") return send(response, 404, "text/plain; charset=utf-8", "The kept copy is missing from the additions folder. Restore it from git.\n");
+      if (kept.state === "unreadable") return send(response, 500, "text/plain; charset=utf-8", "The kept copy could not be read. Restore it from git.\n");
+      return send(
+        response,
+        409,
+        "text/plain; charset=utf-8",
+        "The kept copy no longer matches the fingerprint recorded when it was fetched, so it is not shown: it may not be the copy you saw. Restore it from git.\n",
+      );
+    }
+    send(response, 200, "application/pdf", kept.bytes, { frameAncestors: "'self'", disposition: `inline; filename="${sha256}.pdf"` });
   };
 
   // A scan's page is rendered only from bytes that have the fingerprint the record names. Nothing rendered is stored.
@@ -257,6 +295,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       if (!from) return refuse(404, "The provision the form was on is not in the Library. Nothing was changed.");
       const fromBody = from.body.shortName;
       const fromIdentity = formatIdentity(from.numbered.identity);
+      if (what === "pinned/add") return await pinCase(response, form, from, refuse);
       let change: Change;
       if (what === "also-read/add") {
         // A number is read as the page that sent it read it. A page shown before a renumbering could
@@ -305,6 +344,34 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The change could not be made.\n");
       else response.destroy();
     }
+  };
+
+  /**
+   * Pins a case to a provision. The details are checked first, so a link to
+   * any other site is refused before anything is fetched. Then the opinion's
+   * PDF is fetched, at this click, from the Judiciary's link if there is one
+   * and otherwise from the CourtListener link, and kept. If it cannot be
+   * fetched, the case is kept with its links only, and the card says why.
+   */
+  const pinCase = async (response: ServerResponse, form: URLSearchParams, on: Held, refuse: (status: number, message: string, back?: Held) => void) => {
+    const details = caseDetailsOf((name) => form.get(name));
+    if (typeof details === "string") return refuse(400, `${details} Nothing was changed.`, on);
+    const identity = formatIdentity(on.numbered.identity);
+    const address = formatAddress(on.numbered.address);
+    // Checked again when the case is written; checked here so nothing is fetched for a case that is already pinned.
+    if (additions.pinnedTo(identity).some(samePinnedCase(identity, details.citation))) return refuse(409, `${details.citation} is already pinned to ${address}. Nothing was changed.`, on);
+    const link = details.judiciary ?? details.courtListener ?? "";
+    const fetched = await fetchOpinion(link, options.opinionStandIn);
+    const pinned: PinnedCase = { identity, addressAtTheTime: address, ...details, pinnedOn: today(), keptCopy: null };
+    // The kept copy names the address its bytes came from, which a site may have moved from the link given; the link stays the case's own.
+    if (fetched.kind === "fetched") pinned.keptCopy = { from: fetched.from, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) };
+    else pinned.noCopyBecause = fetched.reason;
+    const change = await additions.addPinnedCase(on.body.shortName, pinned);
+    // A copy kept for a pin that is then refused stays where it is. Copies are named by their fingerprint, so another
+    // pinned case, perhaps written by another copy of the tool, may keep the same file; it is served only while one does.
+    if (change.kind === "refused") return refuse(change.status, change.reason, on);
+    const shown = pinned.keptCopy ? `?shown=${pinned.keptCopy.sha256}` : "";
+    response.writeHead(303, { location: `/${shown}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
   };
 
   // A number held once goes straight to its card. Any other answer is a page
@@ -537,11 +604,14 @@ function send(
   status: number,
   contentType: string,
   body: string | Uint8Array,
+  file?: { frameAncestors: string; disposition: string },
 ) {
   response.writeHead(status, {
     "content-type": contentType,
     // No other website may show a page of the tool inside its own, where the page's forms would pass for the Reader's.
-    "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
+    // A kept opinion may be shown inside the Reader's own page, and no other.
+    "content-security-policy": `default-src 'self'; frame-ancestors ${file?.frameAncestors ?? "'none'"}`,
+    ...(file ? { "content-disposition": file.disposition } : {}),
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   });

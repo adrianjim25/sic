@@ -13,6 +13,7 @@ import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "./li
 import { describeRecordReport, reconcileRecord } from "./library/record.ts";
 import { readWatch } from "./library/watch.ts";
 import { Additions } from "./library/additions.ts";
+import { STAND_IN_VARIABLE, standInOf } from "./library/opinions.ts";
 import { serve } from "./server.ts";
 
 const DEFAULT_LIBRARY = "library";
@@ -47,7 +48,19 @@ async function main(args: string[]) {
     for (const problem of body.problems) console.error(`${body.shortName}: ${problem}`);
   }
 
-  const { server, url } = await serve(libraryDir, build, watch, additions, port);
+  const keptProblems = { changed: "no longer matches its fingerprint", missing: "is missing", unreadable: "could not be read" };
+  for (const sha256 of new Set(additions.keptFingerprints())) {
+    const state = additions.keptCopies.stateOf(sha256);
+    if (state !== "matches") console.error(`The kept copy of an opinion, ${sha256}.pdf, ${keptProblems[state]}.`);
+  }
+
+  // Only tests set this: a stand-in on this machine answers for the Judiciary's site and CourtListener.
+  const standInValue = process.env[STAND_IN_VARIABLE];
+  const opinionStandIn = standInValue === undefined || standInValue === "" ? undefined : standInOf(standInValue);
+  if (typeof opinionStandIn === "string") usage(opinionStandIn);
+  if (opinionStandIn) console.log(`Opinions are fetched from the stand-in at ${opinionStandIn.origin}, not from the Judiciary's site or CourtListener.`);
+
+  const { server, url } = await serve(libraryDir, build, watch, additions, port, { opinionStandIn });
   console.log(`Reader: ${url}`);
 
   const stop = () => server.close(() => process.exit(0));

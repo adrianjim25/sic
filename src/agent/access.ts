@@ -9,7 +9,7 @@
 // provision whose amendment is known and not approved arrives with no wording,
 // the reason, and a link to the law. Every answer carries the amendment
 // register it is served under (ADR 0004). A fetched provision carries the
-// lawyer's additions, labelled as the lawyer's judgment (issues #21 and #23). No tool
+// lawyer's additions, labelled as the lawyer's judgment (issues #21, #23 and #24). No tool
 // writes anything.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -27,7 +27,7 @@ import { checkQuote } from "../library/quote.ts";
 import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
-import type { Additions, AlsoReadLink } from "../library/additions.ts";
+import { NOT_VOUCHED_FOR, type Additions, type AlsoReadLink, type PinnedCase } from "../library/additions.ts";
 
 /** The instructions every agent receives when it connects (issue #1, "Agent access"). */
 export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
@@ -37,7 +37,7 @@ Rules for every answer that uses it:
 - Check every quotation with check_quote before you give it, and give the quote link it returns with the quotation, so the lawyer can check the quote in one click. When check_quote says the words are not in the provision, do not give them as a quotation.
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
-- A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links and notes as the lawyer's judgment, never as the text of the law, and never quote a link's reason or a note as words of a provision.
+- A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
 - You cannot write anything through this tool.`;
 
@@ -45,6 +45,8 @@ Rules for every answer that uses it:
 export function agentAccess(build: LibraryBuild, watch: Watch, additions: Additions): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
   const library = new AgentLibrary(build, watch, additions);
   return async (request, response, origin) => {
+    // Whether each kept opinion still matches its fingerprint, as of this request.
+    await additions.keptCopies.check(additions.keptFingerprints());
     const server = library.serverFor(origin);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     response.once("close", () => {
@@ -171,6 +173,14 @@ class AgentLibrary {
 
   alsoReadFrom(numbered: NumberedText): AlsoReadLink[] {
     return this.additions.alsoReadFrom(formatIdentity(numbered.identity));
+  }
+
+  pinnedTo(numbered: NumberedText): PinnedCase[] {
+    return this.additions.pinnedTo(formatIdentity(numbered.identity));
+  }
+
+  keptCopyMatches(sha256: string): boolean {
+    return this.additions.keptCopies.stateOf(sha256) === "matches";
   }
 
   noteOn(numbered: NumberedText): string | null {
@@ -456,6 +466,14 @@ class Answers {
           : { address: null, addressAtTheTime: link.to.addressAtTheTime, statement: "The provision this link leads to is no longer in the Library.", reason: link.reason };
       }),
       note: this.library.noteOn(numbered),
+      pinnedCases: this.library.pinnedTo(numbered).map(({ identity: _identity, addressAtTheTime: _address, keptCopy, noCopyBecause, ...details }) => ({
+        ...details,
+        keptCopy: keptCopy
+          ? { ...keptCopy, matchesFingerprint: this.library.keptCopyMatches(keptCopy.sha256), readerLink: `${this.origin}/opinion/${keptCopy.sha256}.pdf` }
+          : null,
+        ...(noCopyBecause !== undefined ? { noCopyBecause } : {}),
+        notVouchedFor: NOT_VOUCHED_FOR,
+      })),
     };
   }
 

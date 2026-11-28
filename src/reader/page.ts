@@ -53,7 +53,7 @@ import {
   textStatusOf,
 } from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
-import { LONGEST_NOTE, LONGEST_REASON, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison } from "../library/additions.ts";
+import { CASE_LIMITS, LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -97,10 +97,15 @@ export function quoteOnPage(build: LibraryBuild, link: ProvisionLink): QuoteOnPa
   return places.length > 0 ? { identity, places } : { identity, problem: `The quoted words are not in this provision: “${words}”.` };
 }
 
-export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions, quote?: QuoteOnPage): string {
+/**
+ * The Reader's page. A quote link's page highlights the quoted words; the page
+ * shown just after pinning a case opens the kept copy it names, `shown`,
+ * beside its provision.
+ */
+export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions, quote?: QuoteOnPage, shown?: string): string {
   const { library, checkReport } = build;
   const notices = supersededNoticesOf(build);
-  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, numberingFingerprintOf(build), quote);
+  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, numberingFingerprintOf(build), quote, shown);
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
@@ -386,7 +391,8 @@ function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, m
 ${renderHeading(body, group)}${renumbered}
 ${links.renderReferredToBy(group)}
 ${links.renderAlsoRead(group)}
-${links.renderNote(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
+${links.renderNote(group)}
+${links.renderPinnedCases(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
 <p class="label">Members</p>
 <ul class="members">
 ${members.join("\n")}
@@ -497,6 +503,7 @@ ${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, pro
 ${links.renderReferredToBy(provision)}
 ${links.renderAlsoRead(provision)}
 ${links.renderNote(provision)}
+${links.renderPinnedCases(provision)}
 ${links.noticeOf(provision)}
 ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 <div class="text">
@@ -675,12 +682,15 @@ class Links {
 
   /** The quoted words a quote link opened the page for, shown on their provision's card only. */
   private readonly quote: QuoteOnPage | undefined;
+  /** The fingerprint of the kept copy to show open, just after its case was pinned. */
+  private readonly shown: string | undefined;
 
-  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions, numbering: string, quote?: QuoteOnPage) {
+  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions, numbering: string, quote?: QuoteOnPage, shown?: string) {
     this.noticeOf = noticeOf;
     this.additions = additions;
     this.numbering = numbering;
     this.quote = quote;
+    this.shown = shown;
     for (const body of bodies) {
       for (const numbered of [...body.ruleGroups, ...body.provisions]) {
         this.numbered.set(formatAddress(numbered.address), { body, numbered });
@@ -785,6 +795,65 @@ ${items.join("\n")}
 <form class="remove-note" method="post" action="/additions/note/remove">${hidden}${seen}<button type="submit">Remove this note</button></form>
 </details>
 </div>`;
+  }
+
+  /**
+   * The cases the lawyer pinned to a provision, below its also-read links:
+   * each with its name, citation, court and date, its links, the lawyer's note
+   * on what it holds, its kept copy of the opinion (or why none is kept), and
+   * the notice that nothing is vouched for about it. Then the form that pins
+   * another. Marked as the lawyer's, apart from the words.
+   */
+  renderPinnedCases(provision: NumberedText): string {
+    const identity = formatIdentity(provision.identity);
+    const items = this.additions.pinnedTo(identity).map((pinned) => this.renderPinnedCase(pinned));
+    const list = items.length === 0 ? "" : `\n<ul>\n${items.join("\n")}\n</ul>`;
+    const field = (label: string, name: string, attributes: string) => `<label>${label} <input name="${name}" ${attributes} autocomplete="off"></label>`;
+    return `<div class="pinned-cases addition" data-whose="lawyer"${items.length === 0 ? " data-empty" : ""}>
+<span class="label">Pinned cases <span class="whose">your choice, not vouched for</span></span>${list}
+<details class="pin-case-form"><summary>Pin a case</summary>
+<form class="pin-case" method="post" action="/additions/pinned/add"><input type="hidden" name="identity" value="${escapeHtml(identity)}">
+${field("Case name", "name", `required maxlength="${CASE_LIMITS.name}"`)}
+${field("Citation", "citation", `required maxlength="${CASE_LIMITS.citation}" placeholder="2026 TSPR 41"`)}
+${field("Court", "court", `required maxlength="${CASE_LIMITS.court}"`)}
+${field("Decided", "decided", 'type="date" required')}
+${field("CourtListener link", "courtListener", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="The case's page on CourtListener"`)}
+${field("The Judiciary's link", "judiciary", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="https://dts.poderjudicial.pr/ts/…pdf"`)}
+${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}
+<div class="pin-explained">Pinning fetches the opinion's PDF from the Judiciary's link, or else the CourtListener link, and keeps it here with this case. Only the opinion's address is sent.</div>
+<button type="submit">Pin and fetch the opinion</button></form>
+</details>
+</div>`;
+  }
+
+  private renderPinnedCase(pinned: PinnedCase): string {
+    const external = (href: string, label: string) => `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    const caseLinks = [
+      ...(pinned.courtListener !== undefined ? [external(pinned.courtListener, "CourtListener")] : []),
+      ...(pinned.judiciary !== undefined ? [external(pinned.judiciary, "The Judiciary's copy")] : []),
+    ];
+    let copy: string;
+    if (!pinned.keptCopy) {
+      const because = pinned.noCopyBecause !== undefined ? ` The opinion's PDF could not be fetched: ${escapeHtml(pinned.noCopyBecause)}` : "";
+      copy = `<div class="kept-none">No copy of the opinion is kept; this case has its links only.${because}</div>`;
+    } else {
+      const { from, fetchedOn, sha256 } = pinned.keptCopy;
+      const href = `/opinion/${sha256}.pdf`;
+      const state = this.additions.keptCopies.stateOf(sha256);
+      const fetched = `Kept copy fetched on ${escapeHtml(fetchedOn)} from <span class="kept-from">${escapeHtml(from)}</span>, with the fingerprint <code class="fingerprint">${sha256}</code>.`;
+      if (state === "matches") {
+        copy = `<div class="kept">${fetched} <a href="${href}" target="_blank" rel="noopener">Open the kept copy</a></div>
+<details class="kept-copy"${this.shown === sha256 ? " open" : ""}><summary>Show it here</summary><iframe src="${href}" loading="lazy" title="${escapeHtml(`The kept copy of ${pinned.name}`)}"></iframe></details>`;
+      } else {
+        const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[state];
+        copy = `<div class="kept problem">${fetched} The kept copy ${what}, so it is not shown: it may not be the copy you saw. Restore it from git. The links above still open the opinion on its site.</div>`;
+      }
+    }
+    return `<li class="pinned-case"><span class="case-name">${escapeHtml(pinned.name)}</span>, <span class="citation">${escapeHtml(pinned.citation)}</span> (<span class="court">${escapeHtml(pinned.court)}</span>, <time datetime="${escapeHtml(pinned.decided)}">${escapeHtml(pinned.decided)}</time>)
+<span class="holds">${escapeHtml(pinned.holds)}</span>
+<span class="case-links">${caseLinks.join(" · ")}</span>
+${copy}
+<div class="not-vouched">${NOT_VOUCHED_FOR}</div></li>`;
   }
 
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
