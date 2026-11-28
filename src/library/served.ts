@@ -4,6 +4,8 @@
 // status. Neither way in keeps its own copy of the text or its own logic for
 // links or status.
 
+import { createHash } from "node:crypto";
+
 import { formatAddress, formatIdentity, type Address } from "./address.ts";
 import type { BuiltBodyOfLaw, LibraryBuild, NumberedText } from "./build.ts";
 import { renumberingsInEffect, type Renumbering } from "./history.ts";
@@ -41,6 +43,20 @@ export function statusOf(build: LibraryBuild, watch: Watch, additions: Additions
   const register = registerOf(build, body.shortName);
   const applied = build.checkReport.bodiesOfLaw.find((r) => r.shortName === body.shortName)?.amendments?.applied ?? [];
   return register && textStatusOf(body, numbered, watch.get(body.shortName), register, applied, additions.comparisonOf(formatIdentity(numbered.identity)));
+}
+
+/**
+ * A fingerprint of the Library's numbering: which provision or rule group
+ * holds each address. A form that turns a typed number into a provision
+ * identity carries it, so a number a renumbering gave to another provision
+ * since the page was shown is never read as the one the lawyer saw (ADR 0003).
+ */
+export function numberingFingerprintOf({ library }: LibraryBuild): string {
+  const numbering = library.bodiesOfLaw.flatMap((body) =>
+    [...body.ruleGroups, ...body.provisions].map((numbered) => [formatAddress(numbered.address), formatIdentity(numbered.identity)]),
+  );
+  numbering.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return createHash("sha256").update(JSON.stringify(numbering)).digest("hex");
 }
 
 /** A provision or rule group that refers to another, with the words that make each reference. */

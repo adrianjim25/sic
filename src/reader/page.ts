@@ -37,7 +37,7 @@ import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
 import type { AppliedOperation } from "../library/amendments.ts";
 import type { RegisterContents } from "../library/register.ts";
-import { addedNotApprovedOf, openedBy, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
+import { addedNotApprovedOf, numberingFingerprintOf, openedBy, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
@@ -78,7 +78,7 @@ export function supersededNoticesOf({ library, checkReport }: LibraryBuild): Sup
 export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions): string {
   const { library, checkReport } = build;
   const notices = supersededNoticesOf(build);
-  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions);
+  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, numberingFingerprintOf(build));
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
@@ -604,6 +604,8 @@ class Links {
   /** Each provision and rule group by its identity, with its body of law. */
   private readonly byIdentity = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
   private readonly additions: Additions;
+  /** The fingerprint of the numbering this page shows, which every form that adds a link carries. */
+  private readonly numbering: string;
   /** The addresses whose words some peek shows, in the order first needed. */
   private readonly peeked = new Set<string>();
 
@@ -614,9 +616,10 @@ class Links {
    */
   readonly noticeOf: (numbered: NumberedText) => string;
 
-  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions) {
+  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions, numbering: string) {
     this.noticeOf = noticeOf;
     this.additions = additions;
+    this.numbering = numbering;
     for (const body of bodies) {
       for (const numbered of [...body.ruleGroups, ...body.provisions]) {
         this.numbered.set(formatAddress(numbered.address), { body, numbered });
@@ -671,7 +674,7 @@ ${items.join("\n")}
     return `<div class="also-read addition" data-whose="lawyer"${items.length === 0 ? " data-empty" : ""}>
 <span class="label">Also read <span class="whose">your links, not the text</span></span>${list}
 <details class="add-also-read-form"><summary>Add an also-read link</summary>
-<form class="add-also-read" method="post" action="/additions/also-read/add">${hidden("from", from)}<label>To <input name="to" size="10" placeholder="52.2" required autocomplete="off"></label> ${reasonBox("")} <button type="submit">Add</button></form>
+<form class="add-also-read" method="post" action="/additions/also-read/add">${hidden("from", from)}${hidden("numbering", this.numbering)}<label>To <input name="to" size="10" placeholder="52.2" required autocomplete="off"></label> ${reasonBox("")} <button type="submit">Add</button></form>
 </details>
 </div>`;
   }

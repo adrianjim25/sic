@@ -24,7 +24,7 @@ import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
 import type { Watch } from "./library/watch.ts";
-import { heldAt, heldWithIdentity, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
+import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
   anchorOf,
   renderAdditionAnswer,
@@ -63,6 +63,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
   const answerAgentRequest = agentAccess(build, watch, additions);
+  const numbering = numberingFingerprintOf(build);
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (!fromThisMachine(request)) {
@@ -252,6 +253,11 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       const fromIdentity = formatIdentity(from.numbered.identity);
       let change: Change;
       if (what === "also-read/add") {
+        // A number is read as the page that sent it read it. A page shown before a renumbering could
+        // otherwise give the link to the provision that has taken over the number since.
+        if (form.get("numbering") !== numbering) {
+          return refuse(409, "The Library's numbering has changed since this page showed it: a law renumbered provisions. Read the page again and add the link from there. Nothing was changed.", from);
+        }
         const to = targetNamed(build, from, form.get("to") ?? "");
         if (typeof to === "string") return refuse(404, to, from);
         change = await additions.addAlsoRead(fromBody, {

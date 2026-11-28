@@ -409,3 +409,31 @@ test("a comparison sent from a page that showed words a law has since replaced i
   const unnamed = await submit(tool, { action: shown.action, fields: missing });
   assert.equal(unnamed.status, 409, "a comparison that does not name the words shown is refused too");
 });
+
+test("a link added from a page shown before a renumbering is refused, so a reused number never gets the link", async (t) => {
+  const library = await copyOfFixture();
+  const before = await startTool(library);
+  // The lawyer's tab shows Norma 3 as the exceptions, before Ley 7-2026 moves them to Norma 4 and gives the number 3 to a new provision.
+  const shown = formOn(cardOf(await readerPage(before), "riego 1"), "add-also-read");
+  await before.stop();
+  await approveLaw7(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const response = await submit(tool, shown, { to: "riego 3", reason: "Las excepciones al alcance." });
+  assert.equal(response.status, 409);
+  assert.match(
+    visibleText(await response.text()),
+    /The Library's numbering has changed since this page showed it: a law renumbered provisions\. Read the page again and add the link from there\. Nothing was changed\./,
+  );
+  await assert.rejects(readFile(join(library, "additions", "riego.json")), "no link was written");
+
+  const missing = new URLSearchParams(shown.fields);
+  missing.delete("numbering");
+  const unnamed = await submit(tool, { action: shown.action, fields: missing }, { to: "riego 4", reason: "Las excepciones al alcance." });
+  assert.equal(unnamed.status, 409, "a link that does not name the numbering the page showed is refused too");
+
+  // From the page as it is now, the same link goes where the lawyer means.
+  const added = await submit(tool, formOn(cardOf(await readerPage(tool), "riego 1"), "add-also-read"), { to: "riego 4", reason: "Las excepciones al alcance." });
+  assert.equal(added.status, 303);
+});
