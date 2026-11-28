@@ -1,0 +1,310 @@
+// The lawyer's additions (GLOSSARY.md; issue #21), so far also-read links, and
+// beside them the lawyer's records of comparing a provision with its PDF page,
+// which are the lawyer's too but are not additions. Each body of law's are
+// kept in one plain file, <library>/additions/<short name>.json,
+// laid out to be read without the tool and committed, so git holds their
+// history. An also-read link is kept in the file of the body of law it
+// starts from.
+//
+// Each addition attaches to provision identities, never to addresses
+// (ADR 0003), and also records the address at the time it was made, so the
+// file stays readable after a renumbering.
+//
+// Only the Reader's own forms write these files (server.ts). Like everything
+// else the tool reads, the file may have been written by anything on this
+// computer (ADR 0004): its shape is checked before use, a file that cannot be
+// read, or holds a field the tool does not know, is reported and set aside,
+// and it is never overwritten until it can be read again: rewriting it would
+// drop what the tool did not understand. Entries naming a provision the Library does not hold are
+// reported, kept in the file, and not shown.
+
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { formatIdentity } from "./address.ts";
+import type { Library } from "./build.ts";
+import { isObject } from "./record.ts";
+import { isCalendarDate } from "./watch.ts";
+
+export const ADDITIONS_FOLDER = "additions";
+
+/** The longest reason an also-read link may have: one line. */
+export const LONGEST_REASON = 300;
+
+/** A provision an addition attaches to: its identity, and its address when the addition was made. */
+export interface Attached {
+  identity: string;
+  addressAtTheTime: string;
+}
+
+/** A link the lawyer adds from one provision to another, with a one-line reason. It shows on the provision it starts from. */
+export interface AlsoReadLink {
+  from: Attached;
+  to: Attached;
+  reason: string;
+}
+
+/** The lawyer's record that they compared a provision's words with its PDF page, on the date given. */
+export interface PageComparison extends Attached {
+  on: string;
+}
+
+/** What one body of law's file holds. */
+interface AdditionsFile {
+  alsoRead: AlsoReadLink[];
+  comparedWithPage: PageComparison[];
+}
+
+/** What is wrong with one body of law's file, for the lawyer to see. */
+export interface AdditionsProblems {
+  shortName: string;
+  /** Why the file could not be read at all, when it could not; nothing in it is then used. */
+  unreadable?: string;
+  /** Entries in a readable file that are not shown. */
+  problems: string[];
+}
+
+/** The outcome of a change the lawyer asked for: made, or refused with the reason. */
+export type Change = { kind: "made" } | { kind: "refused"; status: number; reason: string };
+
+/**
+ * Every body of law's additions, as last read or written. The Reader and
+ * agent access read the same instance, so a change the lawyer makes is seen
+ * by both at once.
+ */
+export class Additions {
+  private readonly libraryDir: string;
+  private readonly held: Set<string>;
+  private readonly files = new Map<string, AdditionsFile>();
+  private readonly problemsOf = new Map<string, AdditionsProblems>();
+  /** Writes one at a time, so two changes never lose each other. */
+  private writing: Promise<unknown> = Promise.resolve();
+  /** Rises at every change, so a page rendered before it can be rendered again. */
+  version = 0;
+
+  private constructor(libraryDir: string, library: Library) {
+    this.libraryDir = libraryDir;
+    this.held = new Set(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => formatIdentity(n.identity))));
+  }
+
+  /** Reads the additions file of each body of law the Library holds. A missing file is a body of law with no additions. */
+  static async read(libraryDir: string, library: Library): Promise<Additions> {
+    const additions = new Additions(libraryDir, library);
+    for (const body of library.bodiesOfLaw) {
+      const read = await additions.readFile(body.shortName);
+      if (typeof read === "string") {
+        additions.problemsOf.set(body.shortName, { shortName: body.shortName, unreadable: read, problems: [] });
+      } else {
+        additions.files.set(body.shortName, read);
+        additions.problemsOf.set(body.shortName, { shortName: body.shortName, problems: additions.unheld(read) });
+      }
+    }
+    return additions;
+  }
+
+  /** What could not be used in each body of law's file. */
+  problems(): AdditionsProblems[] {
+    return [...this.problemsOf.values()];
+  }
+
+  /** The also-read links that start from a provision, in the order they were added. */
+  alsoReadFrom(identity: string): AlsoReadLink[] {
+    return [...this.files.values()].flatMap((file) => file.alsoRead.filter((link) => link.from.identity === identity && this.held.has(identity)));
+  }
+
+  /** The date the lawyer last recorded comparing a provision with its page, if they have. */
+  comparedOn(identity: string): string | undefined {
+    if (!this.held.has(identity)) return undefined;
+    for (const file of this.files.values()) {
+      const found = file.comparedWithPage.find((c) => c.identity === identity);
+      if (found) return found.on;
+    }
+    return undefined;
+  }
+
+  addAlsoRead(shortName: string, link: AlsoReadLink): Promise<Change> {
+    const reason = checkReason(link.reason);
+    if (reason) return Promise.resolve(reason);
+    if (link.from.identity === link.to.identity) return Promise.resolve(refused(400, "A provision cannot be linked to itself. Nothing was changed."));
+    return this.change(shortName, (file) => {
+      if (file.alsoRead.some(sameLink(link.from.identity, link.to.identity))) {
+        return refused(409, `There is already an also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime}. Edit its reason instead. Nothing was changed.`);
+      }
+      file.alsoRead.push({ ...link, reason: link.reason.trim() });
+      return undefined;
+    });
+  }
+
+  editAlsoRead(shortName: string, from: string, to: string, reason: string): Promise<Change> {
+    const wrong = checkReason(reason);
+    if (wrong) return Promise.resolve(wrong);
+    return this.change(shortName, (file) => {
+      const link = file.alsoRead.find(sameLink(from, to));
+      if (!link) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
+      link.reason = reason.trim();
+      return undefined;
+    });
+  }
+
+  removeAlsoRead(shortName: string, from: string, to: string): Promise<Change> {
+    return this.change(shortName, (file) => {
+      const at = file.alsoRead.findIndex(sameLink(from, to));
+      if (at < 0) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
+      file.alsoRead.splice(at, 1);
+      return undefined;
+    });
+  }
+
+  /** Records that the lawyer compared a provision with its page on the given day. A later record replaces an earlier one; git keeps the history. */
+  recordComparison(shortName: string, comparison: PageComparison): Promise<Change> {
+    return this.change(shortName, (file) => {
+      file.comparedWithPage = [...file.comparedWithPage.filter((c) => c.identity !== comparison.identity), comparison];
+      return undefined;
+    });
+  }
+
+  /**
+   * Makes one change to a body of law's file. The file is read again first,
+   * so a change made to it by hand since is kept, and one that cannot be read
+   * is refused rather than overwritten.
+   */
+  private change(shortName: string, apply: (file: AdditionsFile) => Change | undefined): Promise<Change> {
+    const run = async (): Promise<Change> => {
+      const read = await this.readFile(shortName);
+      if (typeof read === "string") {
+        // What was held from it before is no longer what the file says, so it is no longer shown.
+        this.files.delete(shortName);
+        this.problemsOf.set(shortName, { shortName, unreadable: read, problems: [] });
+        this.version++;
+        return refused(409, `The additions file for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
+      }
+      const refusal = apply(read);
+      if (refusal) return refusal;
+      const path = this.pathOf(shortName);
+      await mkdir(join(this.libraryDir, ADDITIONS_FOLDER), { recursive: true });
+      // Written whole and then moved into place, so the file is never left half written.
+      const temporary = `${path}.${process.pid}.writing`;
+      await writeFile(temporary, laidOut(read));
+      await rename(temporary, path);
+      this.files.set(shortName, read);
+      this.problemsOf.set(shortName, { shortName, problems: this.unheld(read) });
+      this.version++;
+      return { kind: "made" };
+    };
+    const result = this.writing.then(run, run);
+    this.writing = result.catch(() => undefined);
+    return result;
+  }
+
+  private pathOf(shortName: string): string {
+    return join(this.libraryDir, ADDITIONS_FOLDER, `${shortName}.json`);
+  }
+
+  /** The file's contents, or what is wrong with them. A missing file holds nothing. */
+  private async readFile(shortName: string): Promise<AdditionsFile | string> {
+    let text: string;
+    try {
+      text = await readFile(this.pathOf(shortName), "utf8");
+    } catch (error) {
+      if (isObject(error) && error.code === "ENOENT") return { alsoRead: [], comparedWithPage: [] };
+      return `${error instanceof Error ? error.message : error}.`;
+    }
+    return parseAdditionsFile(text);
+  }
+
+  /** An entry that names a provision the Library does not hold, as a problem. */
+  private unheld(file: AdditionsFile): string[] {
+    const problems: string[] = [];
+    for (const link of file.alsoRead) {
+      for (const end of [link.from, link.to]) {
+        if (!this.held.has(end.identity)) {
+          problems.push(`The also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime} names ${end.identity}, which is not in the Library.`);
+        }
+      }
+    }
+    for (const comparison of file.comparedWithPage) {
+      if (!this.held.has(comparison.identity)) problems.push(`The comparison recorded on ${comparison.on} names ${comparison.identity}, which is not in the Library.`);
+    }
+    return problems;
+  }
+}
+
+/** Whether a link is the one from one provision to another. There is at most one each way. */
+function sameLink(from: string, to: string): (link: AlsoReadLink) => boolean {
+  return (link) => link.from.identity === from && link.to.identity === to;
+}
+
+function refused(status: number, reason: string): Change {
+  return { kind: "refused", status, reason };
+}
+
+function checkReason(reason: string): Change | undefined {
+  return isLine(reason.trim(), LONGEST_REASON) ? undefined : refused(400, `An also-read link needs a reason of one line, up to ${LONGEST_REASON} characters. Nothing was changed.`);
+}
+
+/** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
+function laidOut(file: AdditionsFile): string {
+  return `${JSON.stringify(
+    {
+      about: "The lawyer's own additions, written from the Reader. They are the lawyer's judgment, never the text of the law.",
+      alsoRead: file.alsoRead,
+      comparedWithPage: file.comparedWithPage,
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** The file's contents, or what is wrong with them. Only the fields named here are ever read. */
+function parseAdditionsFile(text: string): AdditionsFile | string {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return "it is not JSON.";
+  }
+  if (!isObject(value)) return "it is not a JSON object.";
+  const unknown = unknownFieldOf(value, ["about", "alsoRead", "comparedWithPage"]);
+  if (unknown !== undefined) return `it has a field the tool does not know: "${unknown}".`;
+  const links: unknown = value.alsoRead ?? [];
+  const comparisons: unknown = value.comparedWithPage ?? [];
+  if (!Array.isArray(links)) return `"alsoRead" is not a list.`;
+  if (!Array.isArray(comparisons)) return `"comparedWithPage" is not a list.`;
+
+  const file: AdditionsFile = { alsoRead: [], comparedWithPage: [] };
+  for (const [i, link] of links.entries()) {
+    const from = isObject(link) ? attachedOf(link.from) : undefined;
+    const to = isObject(link) ? attachedOf(link.to) : undefined;
+    if (!isObject(link) || !from || !to || typeof link.reason !== "string" || !isLine(link.reason, LONGEST_REASON)) {
+      return `link ${i + 1} in "alsoRead" does not have a "from" and a "to", each with an "identity" and an "addressAtTheTime", and a "reason" of one line.`;
+    }
+    const unknown = unknownFieldOf(link, ["from", "to", "reason"]) ?? unknownFieldOf(link.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(link.to, ["identity", "addressAtTheTime"]);
+    if (unknown !== undefined) return `link ${i + 1} in "alsoRead" has a field the tool does not know: "${unknown}".`;
+    file.alsoRead.push({ from, to, reason: link.reason });
+  }
+  for (const [i, comparison] of comparisons.entries()) {
+    const attached = attachedOf(comparison);
+    if (!isObject(comparison) || !attached || !isCalendarDate(comparison.on)) {
+      return `entry ${i + 1} in "comparedWithPage" does not have an "identity", an "addressAtTheTime" and a date "on" written as 2026-11-28.`;
+    }
+    const unknown = unknownFieldOf(comparison, ["identity", "addressAtTheTime", "on"]);
+    if (unknown !== undefined) return `entry ${i + 1} in "comparedWithPage" has a field the tool does not know: "${unknown}".`;
+    file.comparedWithPage.push({ ...attached, on: comparison.on });
+  }
+  return file;
+}
+
+/** The first field of an object that is not one of those named, if there is one. */
+function unknownFieldOf(value: unknown, known: string[]): string | undefined {
+  return isObject(value) ? Object.keys(value).find((key) => !known.includes(key)) : undefined;
+}
+
+function attachedOf(value: unknown): Attached | undefined {
+  if (!isObject(value) || !isLine(value.identity, 120) || !isLine(value.addressAtTheTime, 60)) return undefined;
+  return { identity: value.identity, addressAtTheTime: value.addressAtTheTime };
+}
+
+/** One line of text: not empty, not too long, and with no line breaks or characters that hide what is written. */
+function isLine(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.trim() !== "" && value.length <= max && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value);
+}

@@ -8,7 +8,9 @@
 // with a plain statement that nothing was found, never a nearest guess; a
 // provision whose amendment is known and not approved arrives with no wording,
 // the reason, and a link to the law. Every answer carries the amendment
-// register it is served under (ADR 0004). No tool writes anything.
+// register it is served under (ADR 0004). A fetched provision carries the
+// lawyer's additions, labelled as the lawyer's judgment (issue #21). No tool
+// writes anything.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -17,13 +19,14 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { formatAddress, provisionLink, type Address } from "../library/address.ts";
+import { formatAddress, formatIdentity, provisionLink, type Address } from "../library/address.ts";
 import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGroup, StructureUnit, Target } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
-import { inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
+import { heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
+import type { Additions, AlsoReadLink } from "../library/additions.ts";
 
 /** The instructions every agent receives when it connects (issue #1, "Agent access"). */
 export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
@@ -32,12 +35,13 @@ Rules for every answer that uses it:
 - Quote a provision's words exactly as this tool returns them, character for character, and give its Reader link with every quotation, so the lawyer can check the quote in one click.
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
+- A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links as the lawyer's judgment, never as the text of the law, and never quote a link's reason as words of a provision.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
 - You cannot write anything through this tool.`;
 
 /** One request to /mcp, answered by a fresh server over the given build. Nothing is kept between requests. */
-export function agentAccess(build: LibraryBuild, watch: Watch): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
-  const library = new AgentLibrary(build, watch);
+export function agentAccess(build: LibraryBuild, watch: Watch, additions: Additions): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
+  const library = new AgentLibrary(build, watch, additions);
   return async (request, response, origin) => {
     const server = library.serverFor(origin);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -61,10 +65,12 @@ class AgentLibrary {
 
   private readonly build: LibraryBuild;
   private readonly watch: Watch;
+  private readonly additions: Additions;
 
-  constructor(build: LibraryBuild, watch: Watch) {
+  constructor(build: LibraryBuild, watch: Watch, additions: Additions) {
     this.build = build;
     this.watch = watch;
+    this.additions = additions;
     this.referredToBy = referredToByOf(build.library.bodiesOfLaw);
     this.registers = registersOf(build);
     for (const body of build.library.bodiesOfLaw) {
@@ -144,7 +150,15 @@ class AgentLibrary {
   }
 
   statusOf(body: BuiltBodyOfLaw, numbered: NumberedText): TextStatus | undefined {
-    return statusOf(this.build, this.watch, body, numbered);
+    return statusOf(this.build, this.watch, this.additions, body, numbered);
+  }
+
+  alsoReadFrom(numbered: NumberedText): AlsoReadLink[] {
+    return this.additions.alsoReadFrom(formatIdentity(numbered.identity));
+  }
+
+  withIdentity(identity: string): { body: BuiltBodyOfLaw; numbered: NumberedText } | undefined {
+    return heldWithIdentity(this.build, identity);
   }
 
   referringTo(numbered: NumberedText): Referring[] {
@@ -190,6 +204,7 @@ class Answers {
         ...(isRuleGroup(numbered) ? { members: numbered.members.map((number) => this.memberOf(body, number)) } : {}),
         refersTo: superseded ? [] : this.refersTo(numbered),
         referredToBy: this.library.referringTo(numbered).map((entry) => this.referring(entry)),
+        lawyersAdditions: this.lawyersAdditions(numbered),
         register: this.registerLine(body),
       });
     }
@@ -376,6 +391,19 @@ class Answers {
     });
   }
 
+  /** The lawyer's also-read links from a provision, each naming the provision it leads to as it is numbered today. */
+  private lawyersAdditions(numbered: NumberedText) {
+    return {
+      statement: "These are the lawyer's additions: the lawyer's own judgment, not the text of the law. Present them as the lawyer's, and never quote a reason as words of a provision.",
+      alsoRead: this.library.alsoReadFrom(numbered).map((link) => {
+        const held = this.library.withIdentity(link.to.identity);
+        return held
+          ? { address: formatAddress(held.numbered.address), heading: headingOf(held.body, held.numbered), readerLink: this.linkTo(held.numbered), reason: link.reason }
+          : { address: null, addressAtTheTime: link.to.addressAtTheTime, statement: "The provision this link leads to is no longer in the Library.", reason: link.reason };
+      }),
+    };
+  }
+
   private referring({ from, body, words }: Referring) {
     const withheld = this.withheld(body, from);
     return {
@@ -495,6 +523,8 @@ function describeTextStatus(status: TextStatus) {
     register: status.register,
     laterLaws: status.laterLaws.map((law) => ({ law: law.law, link: law.link, operation: law.touch.operation, statement: describeLaterLaw(law) })),
     pendingBills: status.pendingBills.map(describeBill),
+    // The lawyer's own record, not the publisher's (issue #21).
+    comparedWithPageByTheLawyer: status.comparedWithPage ?? null,
     statement: describeStatus(status),
   };
 }

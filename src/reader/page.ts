@@ -52,6 +52,7 @@ import {
   textStatusOf,
 } from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
+import { LONGEST_REASON, type Additions, type AdditionsProblems } from "../library/additions.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -74,17 +75,18 @@ export function supersededNoticesOf({ library, checkReport }: LibraryBuild): Sup
   return notices;
 }
 
-export function renderReaderPage(build: LibraryBuild, watch: Watch): string {
+export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions): string {
   const { library, checkReport } = build;
   const notices = supersededNoticesOf(build);
-  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "");
+  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions);
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
       const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
       if (!body || !report.check?.passed || !report.register) return renderNotServed(report);
       served.push(body);
-      return renderBodyOfLaw(body, report.check, report.register, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName));
+      const problems = additions.problems().find((p) => p.shortName === body.shortName);
+      return renderBodyOfLaw(body, report.check, report.register, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName), problems);
     })
     .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
@@ -205,6 +207,12 @@ function renderHit({ body, numbered, sentence, matches }: Hit, notices: Supersed
 
 const backToReader = `<p><a href="/">Back to the Reader</a></p>`;
 
+/** The answer to a change to the lawyer's additions that was refused: why, and the way back to the card. */
+export function renderAdditionAnswer(message: string, back: Address | undefined, registers: RegisterLine[]): string {
+  const link = back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
+  return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>\n${link}`, registers);
+}
+
 function linkTo(body: BuiltBodyOfLaw, numbered: NumberedText): string {
   return `<a href="${hrefOf(numbered)}">${escapeHtml(body.provisionWord)} ${escapeHtml(numbered.address.number)}</a>`;
 }
@@ -276,6 +284,7 @@ function renderBodyOfLaw(
   links: Links,
   hasPages: boolean,
   watch: BodyOfLawWatch | undefined,
+  additionsProblems: AdditionsProblems | undefined,
 ): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
@@ -283,6 +292,7 @@ function renderBodyOfLaw(
     `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
   );
   parts.push(renderWatch(watch));
+  parts.push(renderAdditionsProblems(additionsProblems));
   // Front matter and compiler's notes are shown apart from the provisions and have no address.
   if (body.frontMatter.length > 0) parts.push(renderAside("front-matter", body.frontMatter));
   if (body.compilersNotes.length > 0) parts.push(renderAside("compilers-notes", body.compilersNotes, "Compiler's note"));
@@ -310,7 +320,8 @@ function renderBodyOfLaw(
     const group = groupStartingAt.get(provision.address.number);
     if (group) parts.push(renderRuleGroup(body, group, links, renumberings.filter((r) => r.identity === formatIdentity(group.identity)), register));
     const moved = renumberings.filter((r) => r.identity === formatIdentity(provision.identity));
-    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied), links, hasPages, moved, register));
+    const comparedOn = links.comparedOn(provision);
+    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied, comparedOn), links, hasPages, moved, register));
     // An added provision follows the one the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {
@@ -342,7 +353,8 @@ function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, m
   const flags = links.renderLeftBehind(group);
   return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
 ${renderHeading(body, group)}${renumbered}
-${links.renderReferredToBy(group)}${flags === "" ? "" : `\n${flags}`}${text}
+${links.renderReferredToBy(group)}
+${links.renderAlsoRead(group)}${flags === "" ? "" : `\n${flags}`}${text}
 </div>`;
 }
 
@@ -439,13 +451,14 @@ function renderCard(
 <header class="card-head">
 ${renderHeading(body, provision)}
 <div class="card-tools">
-${renderStatus(status, formatAddress(provision.address))}
+${renderStatus(status, formatAddress(provision.address), formatIdentity(provision.identity))}
 <a class="copy-link" href="${escapeHtml(provisionLink(provision.identity, provision.address))}" title="Copy a link that opens this provision, even after a renumbering">Copy link</a>
 <button type="button" class="copy-text" title="Copy the words, with the address and the text status">Copy text</button>
 </div>
 </header>
 ${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 ${links.renderReferredToBy(provision)}
+${links.renderAlsoRead(provision)}
 ${links.noticeOf(provision)}
 ${links.renderLeftBehind(provision)}
 <div class="text">
@@ -482,6 +495,16 @@ function copyText(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus
   ].join("\n");
 }
 
+/** Anything in the body of law's additions file that could not be used. */
+function renderAdditionsProblems(problems: AdditionsProblems | undefined): string {
+  if (!problems) return "";
+  const lines = problems.unreadable === undefined
+    ? []
+    : [`<p class="problem">Your additions file for this body of law could not be read: ${escapeHtml(problems.unreadable)} None of its additions are shown, and it will not be changed until it can be read.</p>`];
+  for (const problem of problems.problems) lines.push(`<p class="problem">${escapeHtml(problem)}</p>`);
+  return lines.join("\n");
+}
+
 /** The body of law's "amendments checked through" date, and anything in the watch's file that could not be used. */
 function renderWatch(watch: BodyOfLawWatch | undefined): string {
   const checked = watch?.amendmentsCheckedThrough;
@@ -504,8 +527,12 @@ const MARK_LABEL: Record<StatusMark, string> = {
   clear: "No unapproved law known",
 };
 
-/** The status mark, which opens to show what is vouched for about the text. */
-function renderStatus(status: TextStatus, address: string): string {
+/**
+ * The status mark, which opens to show what is vouched for about the text,
+ * and the lawyer's own record of comparing the words with their page, with
+ * the button that records a comparison made today.
+ */
+function renderStatus(status: TextStatus, address: string, identity: string): string {
   const mark = markOf(status);
   const { source } = status;
   // Each row is a term and its value as HTML.
@@ -541,11 +568,20 @@ function renderStatus(status: TextStatus, address: string): string {
     ),
   ];
   const list = rows.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${value}</dd>`).join("\n");
+  // The lawyer's own record stands above what is vouched for, set apart as the lawyer's.
+  const compared = status.comparedWithPage === undefined
+    ? "No comparison is recorded."
+    : `<time datetime="${escapeHtml(status.comparedWithPage)}">${escapeHtml(status.comparedWithPage)}</time>`;
   return `<details class="status" data-status="${mark}">
 <summary class="status-mark">${escapeHtml(MARK_LABEL[mark])}</summary>
+<div class="status-panel">
+<div class="compared lawyers-own" data-whose="lawyer">Compared with its page by you: ${compared}
+<form class="record-comparison" method="post" action="/additions/compared"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><button type="submit" title="Records today's date as the day you compared these words with their PDF page">I compared it with its page today</button></form>
+</div>
 <dl class="status-detail">
 ${list}
 </dl>
+</div>
 </details>`;
 }
 
@@ -560,6 +596,9 @@ class Links {
   private readonly numbered = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
   /** For each address, every provision or rule group that refers to it, with the words of each reference, in the Library's order. */
   private readonly referredToBy: Map<string, Referring[]>;
+  /** Each provision and rule group by its identity, with its body of law. */
+  private readonly byIdentity = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
+  private readonly additions: Additions;
   /** The addresses whose words some peek shows, in the order first needed. */
   private readonly peeked = new Set<string>();
 
@@ -570,11 +609,13 @@ class Links {
    */
   readonly noticeOf: (numbered: NumberedText) => string;
 
-  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string) {
+  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions) {
     this.noticeOf = noticeOf;
+    this.additions = additions;
     for (const body of bodies) {
       for (const numbered of [...body.ruleGroups, ...body.provisions]) {
         this.numbered.set(formatAddress(numbered.address), { body, numbered });
+        this.byIdentity.set(formatIdentity(numbered.identity), { body, numbered });
       }
     }
     this.referredToBy = referredToByOf(bodies);
@@ -596,6 +637,43 @@ class Links {
 ${items.join("\n")}
 </ul>
 </div>`;
+  }
+
+  /**
+   * The lawyer's also-read links from a provision, at the top of its card,
+   * each with its reason and the forms to edit or remove it, and the one small
+   * form that adds another. It is marked as the lawyer's and stands apart from
+   * the words, so copied text never carries it. Each link names the provision
+   * it leads to by its identity, so it shows that provision's address today.
+   */
+  renderAlsoRead(provision: NumberedText): string {
+    const from = formatIdentity(provision.identity);
+    const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+    const reasonBox = (value: string) =>
+      `<label>Reason <input name="reason" value="${escapeHtml(value)}" maxlength="${LONGEST_REASON}" required autocomplete="off"></label>`;
+    const items = this.additions.alsoReadFrom(from).map((link) => {
+      const held = this.byIdentity.get(link.to.identity);
+      const target = held
+        ? this.linkToCard(held.body, held.numbered.address)
+        : `<span class="gone">${escapeHtml(link.to.addressAtTheTime)}, which is no longer in the Library</span>`;
+      return `<li>${target} <span class="reason">${escapeHtml(link.reason)}</span>
+<details class="change-also-read"><summary>Edit</summary>
+<form class="edit-also-read" method="post" action="/additions/also-read/edit">${hidden("from", from)}${hidden("to", link.to.identity)}${reasonBox(link.reason)} <button type="submit">Save</button></form>
+<form class="remove-also-read" method="post" action="/additions/also-read/remove">${hidden("from", from)}${hidden("to", link.to.identity)}<button type="submit">Remove this link</button></form>
+</details></li>`;
+    });
+    const list = items.length === 0 ? "" : `\n<ul>\n${items.join("\n")}\n</ul>`;
+    return `<div class="also-read addition" data-whose="lawyer"${items.length === 0 ? " data-empty" : ""}>
+<span class="label">Also read <span class="whose">your links, not the text</span></span>${list}
+<details class="add-also-read-form"><summary>Add an also-read link</summary>
+<form class="add-also-read" method="post" action="/additions/also-read/add">${hidden("from", from)}<label>To <input name="to" size="10" placeholder="52.2" required autocomplete="off"></label> ${reasonBox("")} <button type="submit">Add</button></form>
+</details>
+</div>`;
+  }
+
+  /** The date the lawyer last recorded comparing a provision with its page, if they have. */
+  comparedOn(numbered: NumberedText): string | undefined {
+    return this.additions.comparedOn(formatIdentity(numbered.identity));
   }
 
   /** A paragraph's words, each cross-reference in them marked: a link with peeks, or words shown as not linked. */

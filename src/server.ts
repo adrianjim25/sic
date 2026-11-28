@@ -1,10 +1,13 @@
 // The tool's one local process: it serves the Reader, and agent access at
 // /mcp, over HTTP, bound to the local machine only (ADR 0001).
 //
-// The Reader writes one thing: an approval, from the review page (issue #13).
-// Every request that writes is refused unless it comes from the Reader's own
-// pages, so another website open in the lawyer's browser cannot approve
-// anything; the passphrase is what keeps out programs on this computer.
+// The Reader writes two kinds of thing: an approval, from the review page
+// (issue #13), and the lawyer's additions, from the forms on each card
+// (issue #21). Every request that writes is refused unless it comes from the
+// Reader's own pages, so another website open in the lawyer's browser cannot
+// approve or add anything. For approvals, the passphrase is what keeps out
+// programs on this computer; for additions, that refusal and git history are
+// the whole safeguard (issue #1, "An accepted limit on additions").
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -13,15 +16,25 @@ import { relative } from "node:path";
 import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
-import { findByNumber, searchWords } from "./library/query.ts";
+import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
+import type { Additions, Change } from "./library/additions.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
 import type { Watch } from "./library/watch.ts";
-import { heldAt, heldWithIdentity, openedBy, registersOf, type ProvisionLink } from "./library/served.ts";
-import { anchorOf, renderJumpAnswer, renderOpenedNotice, renderReaderPage, renderSearchAnswer, supersededNoticesOf, withNotice } from "./reader/page.ts";
+import { heldAt, heldWithIdentity, openedBy, registersOf, type Held, type ProvisionLink } from "./library/served.ts";
+import {
+  anchorOf,
+  renderAdditionAnswer,
+  renderJumpAnswer,
+  renderOpenedNotice,
+  renderReaderPage,
+  renderSearchAnswer,
+  supersededNoticesOf,
+  withNotice,
+} from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
@@ -38,13 +51,18 @@ export interface ServingTool {
 }
 
 /** Serves the given build's Library, which must be the result of the build run at this start. */
-export async function serve(libraryDir: string, build: LibraryBuild, watch: Watch, port: number): Promise<ServingTool> {
-  const page = renderReaderPage(build, watch);
+export async function serve(libraryDir: string, build: LibraryBuild, watch: Watch, additions: Additions, port: number): Promise<ServingTool> {
+  // The page is rendered again only after the lawyer changes an addition.
+  let rendered = { version: additions.version, page: renderReaderPage(build, watch, additions) };
+  const readerPage = () => {
+    if (rendered.version !== additions.version) rendered = { version: additions.version, page: renderReaderPage(build, watch, additions) };
+    return rendered.page;
+  };
   const registers = registersOf(build);
   const notices = supersededNoticesOf(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
-  const answerAgentRequest = agentAccess(build, watch);
+  const answerAgentRequest = agentAccess(build, watch, additions);
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (!fromThisMachine(request)) {
@@ -63,6 +81,15 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
         return;
       }
       void approve(request, response, { shortName: approving[1], name: approving[2] });
+      return;
+    }
+    const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|compared)$/.exec(target.pathname);
+    if (adding) {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void writeAddition(request, response, adding[1]);
       return;
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -91,7 +118,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     } else if (path === "/") {
       // A link or jump that opened the Reader may come with a notice of a renumbering (ADR 0003).
       const notice = target.search === "" ? "" : renderOpenedNotice(build, linkOf(target.searchParams));
-      send(response, 200, "text/html; charset=utf-8", withNotice(page, notice));
+      send(response, 200, "text/html; charset=utf-8", withNotice(readerPage(), notice));
     } else if (path === "/reader.css") {
       send(response, 200, "text/css; charset=utf-8", stylesheet);
     } else if (path === "/reader.js") {
@@ -199,6 +226,56 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     }
   };
 
+  /**
+   * Makes one change to the lawyer's additions, from a form on a card: adds,
+   * edits or removes an also-read link, or records that the lawyer compared a
+   * provision with its page today. A change that is made returns the lawyer
+   * to the card; one that is refused says why, and changes nothing.
+   */
+  const writeAddition = async (request: IncomingMessage, response: ServerResponse, what: string) => {
+    const refuse = (status: number, message: string, back?: Held) =>
+      send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, back?.numbered.address, registers));
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was changed.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, "The change did not come from a form on the Reader's page. Nothing was changed.");
+      }
+      const form = await formOf(request);
+      if (form === undefined) return refuse(413, "The change sent more than a form on the Reader's page holds. Nothing was changed.");
+      const from = heldWithIdentity(build, form.get(what === "compared" ? "identity" : "from") ?? "");
+      if (!from) return refuse(404, "The provision the form was on is not in the Library. Nothing was changed.");
+      const fromBody = from.body.shortName;
+      const fromIdentity = formatIdentity(from.numbered.identity);
+      let change: Change;
+      if (what === "also-read/add") {
+        const to = targetNamed(build, from, form.get("to") ?? "");
+        if (typeof to === "string") return refuse(404, to, from);
+        change = await additions.addAlsoRead(fromBody, {
+          from: { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address) },
+          to: { identity: formatIdentity(to.numbered.identity), addressAtTheTime: formatAddress(to.numbered.address) },
+          reason: form.get("reason") ?? "",
+        });
+      } else if (what === "also-read/edit") {
+        change = await additions.editAlsoRead(fromBody, fromIdentity, form.get("to") ?? "", form.get("reason") ?? "");
+      } else if (what === "also-read/remove") {
+        change = await additions.removeAlsoRead(fromBody, fromIdentity, form.get("to") ?? "");
+      } else {
+        change = await additions.recordComparison(fromBody, { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address), on: today() });
+      }
+      if (change.kind === "refused") return refuse(change.status, change.reason, from);
+      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(from.numbered.address))}`, "cache-control": "no-store" }).end();
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Changing an addition (${what}) failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The change could not be made.\n");
+      else response.destroy();
+    }
+  };
+
   // A number held once goes straight to its card. Any other answer is a page
   // that says what was found, and never sends the lawyer to a near guess.
   const jump = (response: ServerResponse, typed: string) => {
@@ -252,6 +329,31 @@ function openProvision(build: LibraryBuild, query: URLSearchParams, response: Se
     return;
   }
   response.writeHead(303, { location: openingAt(build, link, opened.numbered.address), "cache-control": "no-store" }).end();
+}
+
+/**
+ * The provision or rule group an also-read link is typed to lead to: a full
+ * address, "riego 3", or a number, which is looked for first in the body of
+ * law the link starts from. Never a near guess: anything else is the reason
+ * nothing was changed.
+ */
+function targetNamed(build: LibraryBuild, from: Held, typedWithSpaces: string): Held | string {
+  const typed = typedWithSpaces.trim();
+  if (typed === "") return "No provision was typed for the link to lead to. Nothing was changed.";
+  const byAddress = findByAddress(build.library, typed);
+  if (byAddress) return byAddress;
+  const byNumber = findByNumber(build.library, typed);
+  const here = byNumber.filter((found) => found.body === from.body);
+  if (here.length === 1) return here[0];
+  if (byNumber.length === 1) return byNumber[0];
+  if (byNumber.length > 1) return `More than one body of law has a provision numbered “${typed}”. Type it with its body of law, such as “${formatAddress(byNumber[0].numbered.address)}”. Nothing was changed.`;
+  return `No provision has the address or number “${typed}”. Nothing was changed.`;
+}
+
+/** Today's date on this computer, written as 2026-11-28. */
+function today(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 }
 
 /** The provision that held a number no provision holds today, if a renumbering moved one off it. */

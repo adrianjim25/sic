@@ -10,6 +10,7 @@ import { renumberingsInEffect, type Renumbering } from "./history.ts";
 import { latestLawOf, type RegisterContents } from "./register.ts";
 import { textStatusOf, type TextStatus } from "./status.ts";
 import type { Watch } from "./watch.ts";
+import type { Additions } from "./additions.ts";
 
 /** A body of law's amendment register, as every page and every agent answer shows it. */
 export interface RegisterLine {
@@ -35,11 +36,11 @@ export function registerOf({ checkReport }: LibraryBuild, shortName: string): Re
   return report?.problem === undefined ? report?.register : undefined;
 }
 
-/** A provision's or rule group's text status, under its body of law's register and the amendment watch. */
-export function statusOf(build: LibraryBuild, watch: Watch, body: BuiltBodyOfLaw, numbered: NumberedText): TextStatus | undefined {
+/** A provision's or rule group's text status, under its body of law's register, the amendment watch and the lawyer's comparison record. */
+export function statusOf(build: LibraryBuild, watch: Watch, additions: Additions, body: BuiltBodyOfLaw, numbered: NumberedText): TextStatus | undefined {
   const register = registerOf(build, body.shortName);
   const applied = build.checkReport.bodiesOfLaw.find((r) => r.shortName === body.shortName)?.amendments?.applied ?? [];
-  return register && textStatusOf(body, numbered, watch.get(body.shortName), register, applied);
+  return register && textStatusOf(body, numbered, watch.get(body.shortName), register, applied, additions.comparedOn(formatIdentity(numbered.identity)));
 }
 
 /** A provision or rule group that refers to another, with the words that make each reference. */

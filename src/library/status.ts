@@ -30,6 +30,8 @@ export interface TextStatus {
   amendmentsCheckedThrough: string | undefined;
   /** Each bill awaiting the Governor's signature that would amend it. Never the bill's wording. */
   pendingBills: PendingBillFlag[];
+  /** The date the lawyer last recorded comparing these words with their PDF page, when they have (issue #21). It is the lawyer's record, not the publisher's. */
+  comparedWithPage: string | undefined;
 }
 
 /** A law in the register that touches a provision, and whether the base text includes it. */
@@ -63,6 +65,7 @@ export function textStatusOf(
   watch: BodyOfLawWatch | undefined,
   register: RegisterContents,
   applied: readonly AppliedOperation[],
+  comparedWithPage?: string,
 ): TextStatus {
   const identity = formatIdentity(provision.identity);
   const language = body.baseText.language;
@@ -93,6 +96,7 @@ export function textStatusOf(
     register: { number: register.number, signedOn: register.signedOn },
     laterLaws,
     pendingBills: watch?.flags.get(identity) ?? [],
+    comparedWithPage,
   };
 }
 
