@@ -276,9 +276,15 @@ async function readBaseText(
   // second reading keeps the order the content is drawn in, and poppler joins
   // its letters into words by another path.
   const options = ["-layout", "-enc", "UTF-8"];
-  const secondOptions = ["-raw", "-remove-hyphens", "none", "-enc", "UTF-8"];
   const pdftotext = (args: string[]) => run("pdftotext", [...args, path, "-"], { maxBuffer: 256 * 1024 * 1024 });
   try {
+    // Newer poppler can join a word hyphenated across two lines, and is told
+    // not to. An older one, such as Ubuntu 24.04's, has no such option and
+    // stops on it. If an older one joins such a word, the two readings differ
+    // there and the check fails, saying where.
+    const { stdout: helpOut, stderr: help } = await run("pdftotext", ["-h"]);
+    const keepHyphens = (help + helpOut).includes("-remove-hyphens") ? ["-remove-hyphens", "none"] : [];
+    const secondOptions = ["-raw", ...keepHyphens, "-enc", "UTF-8"];
     const [first, second] = await Promise.all([pdftotext(options), pdftotext(secondOptions)]);
     // pdftotext prints its version on standard error.
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
