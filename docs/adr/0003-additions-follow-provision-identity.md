@@ -1,6 +1,7 @@
 ---
 status: accepted
 date: 2026-11-27
+updated: 2026-11-28
 ---
 
 # Additions and links follow a provision's identity, not its number
@@ -15,3 +16,4 @@ Laws renumber provisions and reuse the freed numbers: Ley 132-2025 added a new R
 
 - A link that gives only a number opens today's provision with that number, and says so when the number once belonged to another provision.
 - A law's renumbering is applied as a whole or not at all.
+- The history of identities is kept in the signed amendment register, for good: the list of provision identities, and the renumbering map of every law that renumbers provisions. It does not depend on whether an operation is still needed. A newer base text that already contains a renumbering is read through that history, so replacing a source never moves an addition or a link.

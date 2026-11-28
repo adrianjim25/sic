@@ -75,7 +75,7 @@ A word or phrase that a body of law itself gives a meaning to, such as "sentenci
 _Avoid_: keyword, concept
 
 **Amendment register**:
-The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it.
+The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it. It also keeps the history of provision identities.
 _Avoid_: manifest, inventory, changelog
 
 ### Where it is read
