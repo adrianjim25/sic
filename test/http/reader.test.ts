@@ -17,7 +17,8 @@ test("the Reader page contains every fixture provision card with its number, tit
   assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
   const page = await response.text();
 
-  const cards = provisionCards(page);
+  // The fixture Library also holds riego, the second fixture body of law.
+  const cards = provisionCards(page).filter((card) => card.address.startsWith("huertos "));
   assert.deepEqual(
     cards.map((card) => card.address),
     HUERTOS_PROVISIONS.map((p) => `huertos ${p.number}`),
@@ -58,6 +59,8 @@ function provisionCards(page: string): Card[] {
 
 function visibleText(html: string): string {
   return html
+    // Inline elements, such as a cross-reference's link and peek button, add no space; block elements do.
+    .replace(/<\/?(?:a|span|button|q)\b[^>]*>/g, "")
     .replace(/<[^>]*>/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")

@@ -10,6 +10,10 @@
 // The mechanical check then compares each body of law's words with a second
 // reading of its base text (check.ts). A body of law that fails it is left out
 // of the Library, and the check report says why.
+//
+// Last, cross-references are found in the text of every body of law built, by
+// the patterns each definition gives, and resolved against the whole Library
+// (cross-references.ts).
 
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -29,6 +33,8 @@ import type {
   SpacingFix,
 } from "./definition.ts";
 import { checkWords } from "./check.ts";
+import type { CrossReference, CrossReferenceReport } from "./cross-references.ts";
+import { checkPatterns, linkCrossReferences } from "./cross-references.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
@@ -88,7 +94,11 @@ export interface NumberedText {
   pages: number[];
   /** Its words, one entry per paragraph. */
   text: Paragraph[];
+  /** Each place its words name a provision, an inciso or a body of law, in the order of the text. */
+  crossReferences: CrossReference[];
 }
+
+export type { CrossReference, CrossReferenceReport, Place, Resolved, Target } from "./cross-references.ts";
 
 export type Provision = NumberedText;
 
@@ -125,6 +135,8 @@ export interface BaseTextReport {
   spacingFixes: SpacingFix[];
   /** The mechanical check, when the base text could be read and split. */
   check?: MechanicalCheck;
+  /** The cross-reference patterns and their examples, checked; and, for a body of law in the Library, what the references found need checked. */
+  crossReferences?: Partial<CrossReferenceReport> & Pick<CrossReferenceReport, "patterns" | "notCrossReferences">;
 }
 
 /** The result of the mechanical check on one base text. */
@@ -166,6 +178,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
 
   const bodiesOfLaw: BuiltBodyOfLaw[] = [];
   const reports: BaseTextReport[] = [];
+  const definitions = new Map<string, BodyOfLawDefinition>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
     // A definition is the tool's own code (ADR 0004), so a wrong one stops the build.
@@ -182,6 +195,9 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
         );
       }
     }
+    // Every example phrase of every cross-reference pattern is checked, whether or not the base text can be read.
+    const patterns = checkPatterns(definition);
+    definitions.set(definition.shortName, definition);
     const file = basename(definition.baseText.file);
     try {
       const baseText = await readBaseText(join(dir, definition.baseText.file));
@@ -190,10 +206,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
       if (outcome.passed) {
         bodiesOfLaw.push(body);
-        reports.push({ ...report, extraction: baseText.extraction, check });
+        reports.push({ ...report, extraction: baseText.extraction, check, crossReferences: patterns });
       } else {
         const problem = `The mechanical check failed. ${outcome.difference}`;
-        reports.push({ ...report, extraction: baseText.extraction, check, problem });
+        reports.push({ ...report, extraction: baseText.extraction, check, problem, crossReferences: patterns });
       }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
@@ -207,8 +223,17 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
         readAsText: [],
         skippedLabels: [],
         spacingFixes: [],
+        crossReferences: patterns,
       });
     }
+  }
+
+  const found = linkCrossReferences(
+    bodiesOfLaw.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
+  );
+  for (const report of reports) {
+    const listed = found.get(report.shortName);
+    if (listed && report.crossReferences) report.crossReferences = { ...report.crossReferences, ...listed };
   }
   return { library: { bodiesOfLaw }, checkReport: { bodiesOfLaw: reports } };
 }
@@ -216,6 +241,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
 /** The Library as its record file holds it. Same Library, same bytes. */
 export function serializeLibrary(library: Library): string {
   return JSON.stringify(library, null, 2) + "\n";
+}
+
+function missingDefinition(shortName: string): never {
+  throw new Error(`No definition was kept for ${shortName}.`);
 }
 
 export class BuildError extends Error {
@@ -480,6 +509,8 @@ function splitBodyOfLaw(
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
       text: paragraphsOf(entry, definition, skippedLabels),
+      // Found once every body of law is built, so that a reference to another can be resolved.
+      crossReferences: [],
     };
   };
   const builtGroups = ruleGroups.map((group) => ({ ...build(group), members: group.members.map((m) => m.number) }));

@@ -39,7 +39,8 @@
               "depth": 0,
               "words": "Esta Ley se conocerá como la Ley de Huertos Comunitarios de Villa Inventada."
             }
-          ]
+          ],
+          "crossReferences": []
         },
         {
           "address": {
@@ -76,7 +77,8 @@
               "depth": 0,
               "words": "Se reconoce el derecho de los vecinos a organizarse para ese fin."
             }
-          ]
+          ],
+          "crossReferences": []
         },
         {
           "address": {
@@ -109,7 +111,8 @@
               "depth": 0,
               "words": "Para fines de esta Ley, “huerto” significa un terreno público que la Junta asigna a un grupo de vecinos para el cultivo."
             }
-          ]
+          ],
+          "crossReferences": []
         },
         {
           "address": {
@@ -142,7 +145,8 @@
               "depth": 0,
               "words": "Se crea la Junta de Huertos Comunitarios, compuesta por cinco miembros nombrados por el Alcalde."
             }
-          ]
+          ],
+          "crossReferences": []
         },
         {
           "address": {
@@ -174,6 +178,33 @@
             {
               "depth": 0,
               "words": "Tres miembros constituirán quórum. Las decisiones se tomarán por mayoría de los presentes, salvo lo dispuesto en el Artículo 6 de esta Ley."
+            }
+          ],
+          "crossReferences": [
+            {
+              "words": "Artículo 6 de esta Ley",
+              "at": {
+                "paragraph": 0,
+                "start": 116,
+                "end": 138
+              },
+              "pattern": "An article by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "huertos",
+                    "number": "6"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 125,
+                    "end": 126
+                  },
+                  "words": "6"
+                }
+              ]
             }
           ]
         },
@@ -208,7 +239,8 @@
               "depth": 0,
               "words": "Todo grupo de vecinos podrá solicitar a la Junta un permiso para cultivar un huerto & cuidarlo por un término de dos años."
             }
-          ]
+          ],
+          "crossReferences": []
         },
         {
           "address": {
@@ -240,6 +272,917 @@
             {
               "depth": 0,
               "words": "La Junta podrá revocar un permiso por voto unánime de sus miembros cuando el huerto quede abandonado por más de seis meses."
+            }
+          ],
+          "crossReferences": []
+        }
+      ]
+    },
+    {
+      "shortName": "riego",
+      "title": "Reglamento de Riego de los Huertos de Villa Inventada",
+      "provisionWord": "Norma",
+      "frontMatter": [],
+      "compilersNotes": [],
+      "ruleGroups": [
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2",
+            "source": "reglamento-2025"
+          },
+          "title": "Turnos de riego.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [],
+          "crossReferences": [],
+          "members": [
+            "2.1",
+            "2.2",
+            "2.3",
+            "2.4",
+            "2.5",
+            "2.6",
+            "2.7",
+            "2.8",
+            "2.9",
+            "2.10",
+            "2.11",
+            "2.12"
+          ]
+        }
+      ],
+      "provisions": [
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "1"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "1",
+            "source": "reglamento-2025"
+          },
+          "title": "Alcance.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "Estas normas rigen el riego de los huertos comunitarios."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.1"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.1",
+            "source": "reglamento-2025"
+          },
+          "title": "Primer turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El primer turno comienza a las cinco."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.2"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.2",
+            "source": "reglamento-2025"
+          },
+          "title": "Segundo turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El segundo turno comienza a las seis."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.3"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.3",
+            "source": "reglamento-2025"
+          },
+          "title": "Tercer turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El tercer turno comienza a las siete."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.4"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.4",
+            "source": "reglamento-2025"
+          },
+          "title": "Cuarto turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El cuarto turno comienza a las ocho."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.5"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.5",
+            "source": "reglamento-2025"
+          },
+          "title": "Quinto turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El quinto turno comienza a las nueve."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.6"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.6",
+            "source": "reglamento-2025"
+          },
+          "title": "Sexto turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El sexto turno comienza a las diez."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.7"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.7",
+            "source": "reglamento-2025"
+          },
+          "title": "Séptimo turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El séptimo turno comienza a las once."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.8"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.8",
+            "source": "reglamento-2025"
+          },
+          "title": "Octavo turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El octavo turno comienza a las doce."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.9"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.9",
+            "source": "reglamento-2025"
+          },
+          "title": "Noveno turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El noveno turno comienza a la una."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.10"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.10",
+            "source": "reglamento-2025"
+          },
+          "title": "Décimo turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El décimo turno comienza a las dos."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.11"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.11",
+            "source": "reglamento-2025"
+          },
+          "title": "Undécimo turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El undécimo turno comienza a las tres."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "2.12"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "2.12",
+            "source": "reglamento-2025"
+          },
+          "title": "Duodécimo turno.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "I",
+              "name": "DISPOSICIONES GENERALES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "El duodécimo turno comienza a las cuatro."
+            }
+          ],
+          "crossReferences": []
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "3"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "3",
+            "source": "reglamento-2025"
+          },
+          "title": "Excepciones.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "II",
+              "name": "EXCEPCIONES Y SANCIONES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "inciso": "(a)",
+              "depth": 0,
+              "words": "(a) Las Normas 2.1 a 2.12 no aplican en días de lluvia."
+            },
+            {
+              "inciso": "(b)",
+              "depth": 0,
+              "words": "(b) En sequía, cada huerto riega una vez por semana, salvo lo dispuesto en el inciso (a) de esta norma."
+            },
+            {
+              "inciso": "(c)",
+              "depth": 0,
+              "words": "(c) Lo indicado en el inciso anterior no aplica a los huertos escolares."
+            }
+          ],
+          "crossReferences": [
+            {
+              "words": "Normas 2.1 a 2.12",
+              "at": {
+                "paragraph": 0,
+                "start": 8,
+                "end": 25
+              },
+              "pattern": "A norma by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.1"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.2"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.3"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.4"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.5"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.6"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.7"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.8"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.9"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.10"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.11"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "2.12"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 15,
+                    "end": 25
+                  },
+                  "words": "2.1 a 2.12"
+                }
+              ]
+            },
+            {
+              "words": "inciso (a) de esta norma",
+              "at": {
+                "paragraph": 1,
+                "start": 78,
+                "end": 102
+              },
+              "pattern": "An inciso of this norma",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "3",
+                    "inciso": "(a)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 1,
+                    "start": 85,
+                    "end": 88
+                  },
+                  "words": "(a)"
+                }
+              ]
+            },
+            {
+              "words": "inciso anterior",
+              "at": {
+                "paragraph": 2,
+                "start": 22,
+                "end": 37
+              },
+              "pattern": "The inciso before",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "3",
+                    "inciso": "(b)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 2,
+                    "start": 22,
+                    "end": 37
+                  },
+                  "words": "inciso anterior"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "4"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "4",
+            "source": "reglamento-2025"
+          },
+          "title": "Sanciones.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "II",
+              "name": "EXCEPCIONES Y SANCIONES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "inciso": "(a)",
+              "depth": 0,
+              "words": "(a) Quien riegue fuera de turno pagará la multa que fija la Norma 3(b)."
+            },
+            {
+              "inciso": "(b)",
+              "depth": 0,
+              "words": "(b) La multa se reduce a la mitad en los casos de la Norma 3(z)."
+            },
+            {
+              "inciso": "(c)",
+              "depth": 0,
+              "words": "(c) Lo dispuesto en la Norma 9 se aplicará según dicha norma."
+            }
+          ],
+          "crossReferences": [
+            {
+              "words": "Norma 3(b)",
+              "at": {
+                "paragraph": 0,
+                "start": 60,
+                "end": 70
+              },
+              "pattern": "A norma by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "3",
+                    "inciso": "(b)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 66,
+                    "end": 70
+                  },
+                  "words": "3(b)"
+                }
+              ]
+            },
+            {
+              "words": "Norma 3(z)",
+              "at": {
+                "paragraph": 1,
+                "start": 53,
+                "end": 63
+              },
+              "pattern": "A norma by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "3"
+                  },
+                  "status": "inciso not found",
+                  "inciso": "(z)",
+                  "at": {
+                    "paragraph": 1,
+                    "start": 59,
+                    "end": 63
+                  },
+                  "words": "3(z)"
+                }
+              ]
+            },
+            {
+              "words": "Norma 9",
+              "at": {
+                "paragraph": 2,
+                "start": 23,
+                "end": 30
+              },
+              "pattern": "A norma by number",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "9"
+                  },
+                  "status": "missing",
+                  "at": {
+                    "paragraph": 2,
+                    "start": 29,
+                    "end": 30
+                  },
+                  "words": "9"
+                }
+              ]
+            },
+            {
+              "words": "dicha norma",
+              "at": {
+                "paragraph": 2,
+                "start": 49,
+                "end": 60
+              },
+              "pattern": "A norma named before",
+              "kind": "points back"
+            }
+          ]
+        },
+        {
+          "address": {
+            "bodyOfLaw": "riego",
+            "number": "5"
+          },
+          "identity": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "5",
+            "source": "reglamento-2025"
+          },
+          "title": "Prueba.",
+          "structure": [
+            {
+              "level": "Capítulo",
+              "number": "II",
+              "name": "EXCEPCIONES Y SANCIONES"
+            }
+          ],
+          "pages": [
+            1
+          ],
+          "text": [
+            {
+              "depth": 0,
+              "words": "Las controversias bajo los incisos (a) al (c) de la Norma 3 se prueban conforme a las Reglas de Evidencia."
+            }
+          ],
+          "crossReferences": [
+            {
+              "words": "incisos (a) al (c) de la Norma 3",
+              "at": {
+                "paragraph": 0,
+                "start": 27,
+                "end": 59
+              },
+              "pattern": "Incisos of a norma",
+              "kind": "refers",
+              "targets": [
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "3",
+                    "inciso": "(a)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 35,
+                    "end": 45
+                  },
+                  "words": "(a) al (c)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "3",
+                    "inciso": "(b)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 35,
+                    "end": 45
+                  },
+                  "words": "(a) al (c)"
+                },
+                {
+                  "address": {
+                    "bodyOfLaw": "riego",
+                    "number": "3",
+                    "inciso": "(c)"
+                  },
+                  "status": "found",
+                  "at": {
+                    "paragraph": 0,
+                    "start": 35,
+                    "end": 45
+                  },
+                  "words": "(a) al (c)"
+                }
+              ]
+            },
+            {
+              "words": "Reglas de Evidencia",
+              "at": {
+                "paragraph": 0,
+                "start": 86,
+                "end": 105
+              },
+              "pattern": "The Reglas de Evidencia",
+              "kind": "outside",
+              "body": "Reglas de Evidencia"
             }
           ]
         }
