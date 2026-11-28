@@ -115,18 +115,7 @@ test("fetching the rule group 2 returns its heading, its own words and its membe
 });
 
 test("a member whose amendment is not approved arrives in its group's fetch without wording, with the reason", async (t) => {
-  const library = await copyOfFixtureWithRuleGroupReferences();
-  const file = join(library, "registers", "riego.json");
-  const register = JSON.parse(await readFile(file, "utf8"));
-  register.laws.push({
-    law: "Ley 5-2026",
-    link: "https://leyes.villa-inventada.example/ley-5-2026",
-    includedInBaseText: { es: false },
-    touches: [{ operation: "replace", identity: "riego 2.3 from reglamento-2025", addressAtTheTime: "riego 2.3" }],
-  });
-  await writeFile(file, JSON.stringify(register, null, 2));
-  await signRegisterWithTestPassphrase(library, "riego");
-  const amended = await startTool(library);
+  const amended = await startTool(await withNorma23Replaced());
   t.after(() => amended.stop());
   const agent = await connect(amended, t);
 
@@ -139,6 +128,35 @@ test("a member whose amendment is not approved arrives in its group's fetch with
   // Its neighbours still arrive with their words.
   assert.deepEqual(group.members?.find((m) => m.address === "riego 2.4")?.words?.map((p) => p.words), ["El cuarto turno comienza a las ocho."]);
 });
+
+test("in the rule group's member list, a member whose amendment is not approved shows the superseded notice beside its title", async (t) => {
+  const amended = await startTool(await withNorma23Replaced());
+  t.after(() => amended.stop());
+  const html = await (await fetch(amended.url)).text();
+  const list = /<div\b[^>]*\bdata-rule-group="riego 2"[^>]*>[\s\S]*?<ul\b[^>]*class="members"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
+  const entries = [...list.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(([, inner]) => inner);
+  const third = entries.find((e) => e.includes("Norma 2.3"));
+  assert.ok(third, "2.3 is listed");
+  assert.match(third, /class="superseded"/);
+  assert.match(visibleText(third), /Norma 2\.3 Tercer turno\. Superseded\. Ley 5-2026 .* not current\./);
+  for (const other of entries.filter((e) => e !== third)) assert.doesNotMatch(other, /superseded/, visibleText(other));
+});
+
+/** A copy of the rule-group fixture whose register enters Ley 5-2026, which replaces Norma 2.3 and is not approved. */
+async function withNorma23Replaced(): Promise<string> {
+  const library = await copyOfFixtureWithRuleGroupReferences();
+  const file = join(library, "registers", "riego.json");
+  const register = JSON.parse(await readFile(file, "utf8"));
+  register.laws.push({
+    law: "Ley 5-2026",
+    link: "https://leyes.villa-inventada.example/ley-5-2026",
+    includedInBaseText: { es: false },
+    touches: [{ operation: "replace", identity: "riego 2.3 from reglamento-2025", addressAtTheTime: "riego 2.3" }],
+  });
+  await writeFile(file, JSON.stringify(register, null, 2));
+  await signRegisterWithTestPassphrase(library, "riego");
+  return library;
+}
 
 async function connect(running: RunningTool, t: { after(fn: () => Promise<void>): void }): Promise<Client> {
   const client = new Client({ name: "test-agent", version: "1.0.0" });

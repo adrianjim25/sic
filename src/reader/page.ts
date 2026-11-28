@@ -341,7 +341,9 @@ function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, m
   const members = group.members.map((number) => {
     const member = body.provisions.find((p) => p.address.number === number);
     const title = member ? ` <span class="title">${escapeHtml(member.title)}</span>` : "";
-    return `<li><a href="#${escapeHtml(idOf({ bodyOfLaw: body.shortName, number }))}">${escapeHtml(body.provisionWord)} ${escapeHtml(number)}</a>${title}</li>`;
+    // A title shown here is the member's words, so its superseded notice goes with it, as on its card.
+    const notice = member ? links.noticeOf(member) : "";
+    return `<li><a href="#${escapeHtml(idOf({ bodyOfLaw: body.shortName, number }))}">${escapeHtml(body.provisionWord)} ${escapeHtml(number)}</a>${title}${notice}</li>`;
   });
   const renumbered = moved.length > 0 ? `\n${renderRenumbered(body, moved, register)}` : "";
   const flags = links.renderLeftBehind(group);

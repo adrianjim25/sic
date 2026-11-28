@@ -87,6 +87,7 @@ h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; 
 .rule-group > .label { margin: 0.5rem 0 0; font: 600 0.72rem/1.5 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .rule-group ul.members { margin: 0.2rem 0 0; padding-left: 1.1rem; font: 0.9rem/1.5 system-ui, sans-serif; }
 .rule-group ul.members a { color: var(--accent); }
+.rule-group ul.members p.superseded { margin: 0.15rem 0 0.4rem; font-size: 0.8rem; }
 .referred-to-by .whole-rule-mark { font-size: 0.75rem; }
 
 .front-matter, .compilers-notes {
