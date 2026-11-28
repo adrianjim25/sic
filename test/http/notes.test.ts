@@ -128,6 +128,8 @@ test("an empty note, or a second note on the same provision, is refused and chan
 
   const hidden = await submit(tool, add, { text: "Una nota con \u202e letras invertidas." });
   assert.equal(hidden.status, 400, "a character that hides what is written is refused");
+  const tooLong = await submit(tool, add, { text: "a".repeat(5001) });
+  assert.equal(tooLong.status, 400, "a note longer than 5000 characters is refused");
 
   await submit(tool, add, { text: "La primera." });
   // The same form, sent again from a page shown before the first note was added.

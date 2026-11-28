@@ -423,8 +423,8 @@ mark.quote { background: color-mix(in srgb, var(--accent) 45%, transparent); }
   font: 0.85rem/1.5 system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) { .addition, .lawyers-own { --mine: #b9a0e0; } }
-.also-read .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
-.also-read .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
+.addition .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
+.addition .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
 .also-read ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
 .also-read a { color: var(--accent); }
 .also-read .reason::before { content: "— "; color: var(--muted); }
@@ -440,8 +440,6 @@ form.record-comparison { display: inline; margin: 0 0 0 0.4rem; }
 
 /* The lawyer's note (issue #23), set apart like the other additions. Its line
    breaks are kept as the lawyer wrote them. */
-.note .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
-.note .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
 .note .note-text { margin: 0.2rem 0 0.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
 .note form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-end; margin: 0.3rem 0; }
