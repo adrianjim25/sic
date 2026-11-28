@@ -36,6 +36,14 @@ npm run passphrase -- register rpc
 
 It shows what it will sign before asking for the passphrase: the register's number, the base PDF's fingerprint, how many provision identities it holds, and every law with the provisions it touches and its link. Read that list before typing the passphrase. It writes `library/registers/rpc.json`, which is committed. A law is entered by editing the `laws` list in that file; until the register is signed again, it does not verify and none of the Rules' text is served. `library/registers/rpc.json` holds the five laws from issue #1, entered and not yet signed.
 
+A later law's wording is served only after the lawyer approves it against the law's scan ([issue #12](https://github.com/adrianjim25/lex-workbench/issues/12)). The transcription is an **amendment record** in `library/amendments/<short name>/`, with the scan beside it (see [`library/README.md`](library/README.md)). Until the review page is built, approve a record at the terminal:
+
+```bash
+npm run passphrase -- approve library/amendments/rpc/ley-22-2026.json
+```
+
+It shows the law, its PDF's link, the scan's fingerprint and every wording in full before asking for the passphrase. Read each wording against the scan first. It writes the approval beside the record (`….json.approval.json`), which is committed. Any later edit to the record withdraws the approval, and the tool says so at start.
+
 ### Starting the tool
 
 ```bash
@@ -58,7 +66,7 @@ GitHub runs the same command on every pull request. [`CODING_STANDARDS.md`](CODI
 
 ## Where things are
 
-- [`src/`](src/): the tool. `src/main.ts` starts it; `src/passphrase.ts` is the lawyer's passphrase command (setup and signing); `src/library/` is the Library build; `src/reader/` is the Reader.
+- [`src/`](src/): the tool. `src/main.ts` starts it; `src/passphrase.ts` is the lawyer's passphrase command (setup, signing and approving); `src/library/` is the Library build; `src/reader/` is the Reader.
 - [`library/`](library/): the bodies of law the tool holds, and the record of the last build.
 - [`test/`](test/): tests of the Library build (`test/build/`), of the running tool over HTTP (`test/http/`) and of the passphrase command as the lawyer runs it (`test/commands/`). The fixture body of law is in `test/fixtures/library/`; its key is set up from a test passphrase in `test/fixtures/passphrase.ts`.
 - [`GLOSSARY.md`](GLOSSARY.md): the project's vocabulary. Use these terms.

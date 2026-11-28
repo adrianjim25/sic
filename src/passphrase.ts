@@ -3,10 +3,12 @@
 //   node src/passphrase.ts setup [library folder] [--replace]
 //   node src/passphrase.ts sign <base text> [library folder]
 //   node src/passphrase.ts register <short name> [library folder]
+//   node src/passphrase.ts approve <amendment record> [library folder]
 //
 // `setup` sets up the keys from a passphrase the lawyer chooses and types
 // twice. `sign` signs a base text's fingerprint, and `register` signs a body
-// of law's amendment register (issue #11); each is refused unless the
+// of law's amendment register (issue #11), and `approve` approves an amendment
+// record's wording against its scan (issue #12); each is refused unless the
 // passphrase is the one the keys were set up with.
 //
 // The passphrase is typed at the terminal and not shown. When standard input
@@ -23,13 +25,15 @@ import { readBodyOfLawForRegister } from "./library/build.ts";
 import type { RegisterContents } from "./library/register.ts";
 import { checkAgainstIdentities, describeTouch, readRegisterDraft, signRegister } from "./library/register.ts";
 import { calendarDate } from "./library/calendar.ts";
+import { approveRecord, readAmendmentRecord, scanFingerprintOf } from "./library/amendments.ts";
 
 const DEFAULT_LIBRARY = "library";
 
 const USAGE = `Usage:
   node src/passphrase.ts setup [library folder] [--replace]
   node src/passphrase.ts sign <base text> [library folder]
-  node src/passphrase.ts register <short name> [library folder]`;
+  node src/passphrase.ts register <short name> [library folder]
+  node src/passphrase.ts approve <amendment record> [library folder]`;
 
 async function main(args: string[]): Promise<number> {
   const [command, ...rest] = args;
@@ -49,6 +53,10 @@ async function main(args: string[]): Promise<number> {
     if (command === "register") {
       if (options.length > 0 || operands.length < 1 || operands.length > 2) return usage("register needs the body of law's short name, and may name the library folder");
       return await signRegisterOf(input, operands[0], resolve(operands[1] ?? DEFAULT_LIBRARY));
+    }
+    if (command === "approve") {
+      if (options.length > 0 || operands.length < 1 || operands.length > 2) return usage("approve needs the amendment record's file, and may name the library folder");
+      return await approveRecordAt(input, resolve(operands[0]), resolve(operands[1] ?? DEFAULT_LIBRARY));
     }
     return usage(command === undefined ? "no command given" : `unknown command: ${command}`);
   } finally {
@@ -124,6 +132,46 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   const outcome = await signRegister(libraryDir, register, passphrase);
   if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was signed.`);
   console.log(`Signed amendment register no. ${register.number} of ${shortName}. It is in ${relative(process.cwd(), outcome.path)}; commit it.`);
+  return 0;
+}
+
+/**
+ * Approves every operation in an amendment record: the lawyer has read each
+ * wording against the law's scan. Everything approved is shown in full before
+ * the passphrase is asked for. The review page comes with issue #13; this
+ * command is the way to approve until then, and the way tests approve.
+ */
+async function approveRecordAt(input: PassphraseInput, recordPath: string, libraryDir: string): Promise<number> {
+  const read = await readAmendmentRecord(recordPath);
+  if (read.kind === "problem") return refuse(`${relative(process.cwd(), recordPath)} could not be read as an amendment record: ${read.problem} Nothing was approved.`);
+  const { record } = read;
+  for (const skip of read.skipped) console.error(`Not approved: ${skip}`);
+  if (record.operations.length === 0) return refuse("The record has no replaced wording to approve. Nothing was approved.");
+  // The lawyer approves against the scan that is there, and its fingerprint is part of what is approved.
+  const scan = await scanFingerprintOf(recordPath, record);
+  if (scan !== record.scan.sha256) {
+    return refuse(
+      scan === undefined
+        ? `The scan the record names, ${record.scan.file}, is not beside the record. Nothing was approved.`
+        : `The scan beside the record, ${record.scan.file}, is not the one the record names: its SHA-256 fingerprint is ${scan}, and the record names ${record.scan.sha256}. Nothing was approved.`,
+    );
+  }
+  console.error(
+    [
+      `Approving ${record.law} for ${record.bodyOfLaw}, as read against its scan`,
+      `  Approved on ${record.lawApprovedOn}. Effective date: ${record.effectiveDate}`,
+      `  PDF on SUTRA: ${record.pdf}`,
+      `  Scan: ${record.scan.file}, SHA-256 fingerprint ${record.scan.sha256}`,
+      ...record.operations.flatMap((operation) => [
+        `  Replaces the wording of ${operation.identity}, in ${operation.language}, ${operation.transcribedBy}:`,
+        ...operation.wording.map((p) => `    ${"  ".repeat(p.depth)}${p.inciso === undefined ? "" : `${p.inciso} `}${p.words}`),
+      ]),
+    ].join("\n"),
+  );
+  const passphrase = await input.ask("Passphrase: ");
+  const outcome = await approveRecord(libraryDir, recordPath, record, passphrase);
+  if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was approved.`);
+  console.log(`Approved ${record.law}. The approval is in ${relative(process.cwd(), outcome.path)}; commit it.`);
   return 0;
 }
 

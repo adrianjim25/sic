@@ -12,6 +12,9 @@ library/
 │                            <file>.signature.json beside it: its fingerprint, signed by the lawyer
 ├── registers/
 │   └── <short name>.json    the body of law's amendment register, signed by the lawyer
+├── amendments/
+│   └── <short name>/        one amendment record per later law (<name>.json), the law's scan
+│                            beside it, and <name>.json.approval.json once the lawyer approves it
 ├── verification-key.json    the lawyer's verification key, which every signature is checked against
 ├── library.json             the record of the last build, for git
 ├── check-report.md          what the last build did to each base text
@@ -31,10 +34,22 @@ Each body of law is served only under its amendment register, `registers/<short 
 
 - A missing register, or one whose signature does not verify, serves no text of that body of law, and the tool says why.
 - A base PDF that is not the one the register names serves no text, even if the PDF has a valid signature of its own.
-- A law the base text does not include, with no approved operation (issue #12), is known but not approved: a provision it replaces shows its old wording under a "superseded" notice with a link to the law, and a provision it adds shows no wording.
+- A law the base text does not include, with no approved operation (see below), is known but not approved: a provision it replaces shows its old wording under a "superseded" notice with a link to the law, and a provision it adds shows no wording.
 - Every page of the Reader shows each register's number, signing date and latest law. The Reader remembers in the browser the newest register it has shown, and warns on every page if it is later shown an older one.
 
 To add a law, enter it in the file's `laws` list, then sign the register again with `npm run passphrase -- register <short name>` (see the [README](../README.md)). Until then, the edited register does not verify, and no text of that body of law is served.
+
+## Amendment records and approvals
+
+A later law's wording enters the Library only through the approval gate (ADR 0002, issue #12). Its transcription is an **amendment record**, `amendments/<short name>/<name>.json`, which holds one law: its number (`law`), the day it was approved (`lawApprovedOn`), its effective-date clause, a link to its PDF on SUTRA (`pdf`), the scan the wording was read from with its SHA-256 fingerprint (`scan`), and for each provision it touches the operation, the provision identity, the language, how the wording was transcribed (`typed`, `OCR draft` or `model draft`) and the wording, one entry per paragraph with its `depth` and any `inciso`. So far only `replace` is applied: the wording replaces the provision's words whole.
+
+A record starts as a draft, and the build never puts a draft's wording into the Library. The lawyer reads each wording against the scan and approves the record with `npm run passphrase -- approve <record>`, which writes `<record>.approval.json`: for each operation, the day and a fingerprint of exactly what was approved (the law, its PDF's link and the scan's fingerprint, the provision, the operation, the language, how it was transcribed, and the wording), signed with the passphrase. The build applies an operation only if:
+
+- the law is in the register, as not in that language's base text, and the register enters the operation;
+- an approval beside the record verifies against `verification-key.json`; and
+- the approval's fingerprint is that of the operation as the record now holds it.
+
+A provision so changed shows the law's wording, and its text status says it was applied by hand: the law, the link to its PDF, how it was transcribed and the day the lawyer approved it. Anything else is not applied, and the tool says why at start and in `check-report.md`: an approval that does not verify, one whose record has changed since (a stale approval), one copied from another provision, law or language, or a record for a law not in the register. The tool also says so when the scan beside a record is missing or is not the one the record names; the approval still counts, since it covers the fingerprint the record names. Any edit to a record withdraws its approvals, even one that changes only spacing. Deleting a record and its approval leaves the provision known but not approved, as the register still enters the law; the old wording is never served as current.
 
 ## The check report and the list of provisions
 

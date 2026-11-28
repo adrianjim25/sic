@@ -8,9 +8,11 @@ Signed fingerprint: SHA-256 1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842
 
 Amendment register: no. 3, signed on 2026-11-28. It names this base text's fingerprint, and its identity history holds 7 provision identities, which match the provisions found.
 
-Laws it enters, latest last. A law the base text does not include has no approved operation yet, so what it touches is served as superseded, or with no wording:
+Laws it enters, latest last. What a law the base text does not include touches is served as superseded, or with no wording, until its operation is approved:
 
 - Ley 12-2024 (https://leyes.villa-inventada.example/ley-12-2024), in the es base text: replaces huertos 4-A [huertos 4-A from compilacion-2025]
+
+No amendment record is on file.
 
 Read with: plain text
 
@@ -41,6 +43,8 @@ Signed fingerprint: SHA-256 e466fb280bc49afbd6840f8930070a9a7742ec01b9ca69ceb2cb
 Amendment register: no. 1, signed on 2026-11-28. It names this base text's fingerprint, and its identity history holds 17 provision identities, which match the provisions found.
 
 It enters no law.
+
+No amendment record is on file.
 
 Read with: plain text
 

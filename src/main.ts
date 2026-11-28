@@ -28,6 +28,7 @@ async function main(args: string[]) {
   );
   for (const report of build.checkReport.bodiesOfLaw) {
     if (report.problem !== undefined) console.error(`No text of ${report.shortName} is served: ${report.problem}`);
+    for (const problem of report.amendments?.problems ?? []) console.error(`${report.shortName}: ${problem}`);
   }
   console.log(describeRecordReport(await reconcileRecord(libraryDir, library)));
   await writeBuildFiles(libraryDir, build);

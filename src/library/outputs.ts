@@ -17,6 +17,7 @@ import { join } from "node:path";
 import type { BaseTextReport, BuiltBodyOfLaw, CheckReport, LibraryBuild, NumberedText, StructureUnit } from "./build.ts";
 import { unitsEntered } from "./build.ts";
 import type { SetAsideRule } from "./definition.ts";
+import type { AmendmentsReport } from "./amendments.ts";
 import type { RegisterContents } from "./register.ts";
 import { describeTouch, LANGUAGES } from "./register.ts";
 
@@ -129,6 +130,7 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
     out.push(`Signed fingerprint: SHA-256 ${report.signed.sha256}, signed on ${report.signed.signedOn}; the file matches it.`, "");
   }
   if (report.register !== undefined) out.push(...formatRegister(report.register), "");
+  if (report.amendments !== undefined) out.push(...formatAmendments(report.amendments), "");
   if (report.extraction !== undefined) out.push(`Read with: ${report.extraction}`, "");
   if (report.check !== undefined) {
     const { passed, on, reading } = report.check;
@@ -193,7 +195,7 @@ function formatRegister(register: RegisterContents): string[] {
   return [
     ...out,
     "",
-    "Laws it enters, latest last. A law the base text does not include has no approved operation yet, so what it touches is served as superseded, or with no wording:",
+    "Laws it enters, latest last. What a law the base text does not include touches is served as superseded, or with no wording, until its operation is approved:",
     "",
     ...register.laws.map((law) => {
       const included = LANGUAGES.map((language) => `${law.includedInBaseText[language] ? "in" : "not in"} the ${language} base text`)
@@ -201,6 +203,24 @@ function formatRegister(register: RegisterContents): string[] {
       return `- ${law.law} (${law.link}), ${included}: ${law.touches.map(describeTouch).join("; ")}`;
     }),
   ];
+}
+
+/** What the build did with the body of law's amendment records: what it applied, what awaits approval, and what it could not use. */
+function formatAmendments({ applied, drafts, problems }: AmendmentsReport): string[] {
+  if (applied.length === 0 && drafts.length === 0 && problems.length === 0) return ["No amendment record is on file."];
+  const out: string[] = [];
+  const list = (heading: string, lines: string[]) => {
+    if (lines.length === 0) return;
+    if (out.length > 0) out.push("");
+    out.push(heading, "", ...lines);
+  };
+  list(
+    "Wording applied by hand, each approved by the lawyer against the law's scan. The mechanical check does not cover it:",
+    applied.map((a) => `- ${a.law} for ${a.identity} (${a.language}), ${a.transcribedBy}, approved on ${a.approvedOn}; PDF: ${a.pdf}`),
+  );
+  list("Drafts awaiting the lawyer's approval, whose wording is not in the Library:", drafts.map((d) => `- ${d}`));
+  list("**Not applied.** Amendment records and approvals the build could not use:", problems.map((p) => `- ${p}`));
+  return out;
 }
 
 /** The cross-reference patterns with their checked examples, and every reference the lawyer should check. */

@@ -12,7 +12,9 @@
 // it was signed and its latest law (ADR 0004, issue #11). A provision that a
 // law in the register changed, where the change is not approved, shows a
 // "superseded" notice above its words; a provision such a law adds shows no
-// wording. The Reader's script remembers the newest register it has shown and
+// wording. A provision whose amendment the lawyer approved shows the law's
+// wording, and its text status says it was applied by hand (issue #12). The
+// Reader's script remembers the newest register it has shown and
 // warns on every page if it is later shown an older one.
 
 import type { Address } from "../library/address.ts";
@@ -32,10 +34,20 @@ import type {
 } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
+import type { AppliedOperation } from "../library/amendments.ts";
 import type { RegisterContents } from "../library/register.ts";
 import { latestLawOf } from "../library/register.ts";
 import type { LaterLaw, StatusMark, TextStatus } from "../library/status.ts";
-import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, textStatusOf } from "../library/status.ts";
+import {
+  describeBill,
+  describeLaterLaw,
+  describeOfficial,
+  describeStatus,
+  formatPages,
+  markOf,
+  supersededBy,
+  textStatusOf,
+} from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
 
 /** A body of law's amendment register, as every page shows it. */
@@ -70,7 +82,7 @@ export function supersededNoticesOf({ library, checkReport }: LibraryBuild): Sup
     const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
     if (!body || !report.register || report.problem !== undefined) continue;
     for (const numbered of [...body.ruleGroups, ...body.provisions]) {
-      const notice = renderSuperseded(body, textStatusOf(body, numbered, undefined, report.register).laterLaws);
+      const notice = renderSuperseded(body, textStatusOf(body, numbered, undefined, report.register, report.amendments?.applied ?? []));
       if (notice !== "") notices.set(formatIdentity(numbered.identity), notice);
     }
   }
@@ -87,7 +99,7 @@ export function renderReaderPage(build: LibraryBuild, watch: Watch): string {
       const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
       if (!body || !report.check?.passed || !report.register) return renderNotServed(report);
       served.push(body);
-      return renderBodyOfLaw(body, report.check, report.register, links, report.pdf !== undefined, watch.get(body.shortName));
+      return renderBodyOfLaw(body, report.check, report.register, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName));
     })
     .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
@@ -243,6 +255,7 @@ function renderBodyOfLaw(
   body: BuiltBodyOfLaw,
   check: MechanicalCheck,
   register: RegisterContents,
+  applied: readonly AppliedOperation[],
   links: Links,
   hasPages: boolean,
   watch: BodyOfLawWatch | undefined,
@@ -280,7 +293,7 @@ function renderBodyOfLaw(
     previous = provision.structure;
     const group = groupStartingAt.get(provision.address.number);
     if (group) parts.push(renderRuleGroup(body, group, links));
-    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register), links, hasPages));
+    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied), links, hasPages));
     // An added provision follows the one the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {
@@ -348,14 +361,18 @@ const MAX_DEPTH = 4;
  * changed it and whose change is not approved: the words (or the number)
  * shown are the base text's, and are not current.
  */
-function renderSuperseded(body: BuiltBodyOfLaw, laws: LaterLaw[]): string {
-  return laws
+function renderSuperseded(body: BuiltBodyOfLaw, { laterLaws, handApplied }: TextStatus): string {
+  return laterLaws
     .filter((law) => law.state === "not approved")
     .map((law) => {
       const shown = law.touch.operation === "renumber" ? "The number shown is that" : "The words below are those";
       // Only a notice that the words are superseded greys them; a renumbering leaves the words current.
       const what = law.touch.operation === "renumber" ? "number" : "wording";
-      return `<p class="superseded" data-superseded="${what}">Superseded. ${renderLawLink(law.law, law.link)} ${escapeHtml(supersededBy(law))}. ${shown} of the ${escapeHtml(body.baseText.compilation)} (“${escapeHtml(body.baseText.upToDate)}”), and ${law.touch.operation === "renumber" ? "is" : "are"} not current.</p>`;
+      // Words applied by hand are that law's, not the compilation's.
+      const of = handApplied !== undefined && law.touch.operation !== "renumber"
+        ? `of ${escapeHtml(handApplied.law)}, applied by hand`
+        : `of the ${escapeHtml(body.baseText.compilation)} (“${escapeHtml(body.baseText.upToDate)}”)`;
+      return `<p class="superseded" data-superseded="${what}">Superseded. ${renderLawLink(law.law, law.link)} ${escapeHtml(supersededBy(law))}. ${shown} ${of}, and ${law.touch.operation === "renumber" ? "is" : "are"} not current.</p>`;
     })
     .join("\n");
 }
@@ -390,7 +407,7 @@ ${links.noticeOf(provision)}
 <div class="text">
 ${paragraphs}
 </div>
-${hasPages ? renderOfficialPage(body, provision) : ""}
+${hasPages ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
 </article>`;
 }
 
@@ -399,12 +416,12 @@ ${hasPages ? renderOfficialPage(body, provision) : ""}
  * lawyer opens them. The Reader's script loads each image only then; the tool
  * renders it from the verified PDF at that moment.
  */
-function renderOfficialPage(body: BuiltBodyOfLaw, provision: Provision): string {
+function renderOfficialPage(body: BuiltBodyOfLaw, provision: Provision, replacedBy: string | undefined): string {
   const images = provision.pages
     .map((page) => `<img data-src="/page/${encodeURIComponent(body.shortName)}/${page}.png" alt="Page ${page} of the base PDF">`)
     .join("\n");
   return `<details class="official-page">
-<summary>Official page (${escapeHtml(formatPages(provision.pages))})</summary>
+<summary>${replacedBy === undefined ? "Official page" : `The base text's page, with the words ${escapeHtml(replacedBy)} replaced`} (${escapeHtml(formatPages(provision.pages))})</summary>
 ${images}
 </details>`;
 }
@@ -439,6 +456,7 @@ function renderWatch(watch: BodyOfLawWatch | undefined): string {
 const MARK_LABEL: Record<StatusMark, string> = {
   superseded: "Superseded",
   attention: "Bill awaiting signature",
+  "hand-applied": "Applied by hand",
   clear: "No unapproved law known",
 };
 
@@ -448,12 +466,26 @@ function renderStatus(status: TextStatus, address: string): string {
   const { source } = status;
   // Each row is a term and its value as HTML.
   const text = (term: string, value: string): [string, string] => [term, escapeHtml(value)];
+  const { handApplied } = status;
+  // Hand-applied words come from the law, read against its scan; the compilation is what they replace.
+  const sourceRows: [string, string][] =
+    handApplied === undefined
+      ? [
+          text("Source", source.compilation),
+          text("Publisher", source.publisher),
+          text("Publisher's statement of how current it is", `“${source.upToDate}”`),
+          text("Official", describeOfficial(source.official)),
+          text("Page", formatPages(source.pages)),
+        ]
+      : [
+          text("Source", `${handApplied.law}, applied by hand`),
+          ["Law's PDF on SUTRA", renderLawLink(`${handApplied.law} (PDF)`, handApplied.pdf)],
+          text("Transcription", handApplied.transcribedBy),
+          text("Approved against the scan on", handApplied.approvedOn),
+          text("Replaces the words of", `${source.compilation}, ${formatPages(source.pages)}`),
+        ];
   const rows: [string, string][] = [
-    text("Source", source.compilation),
-    text("Publisher", source.publisher),
-    text("Publisher's statement of how current it is", `“${source.upToDate}”`),
-    text("Official", describeOfficial(source.official)),
-    text("Page", formatPages(source.pages)),
+    ...sourceRows,
     text("Amendments checked through", status.amendmentsCheckedThrough ?? "No check is recorded."),
     ...(status.laterLaws.length === 0
       ? [text("Later laws", `No law in amendment register no. ${status.register.number} touches this provision.`)]
