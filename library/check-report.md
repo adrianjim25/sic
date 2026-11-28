@@ -16,15 +16,17 @@ Laws it enters, latest last. What a law the base text does not include touches i
 - Ley 172-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026172.htm), not in the es base text: replaces rpc 23.1(c)(1) [rpc 23.1 from compilacion-2023]
 - Ley 178-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026178.htm), not in the es base text: replaces rpc 25.2 [rpc 25.2 from compilacion-2023]; replaces rpc 40.6 [rpc 40.6 from compilacion-2023]
 
-Drafts awaiting the lawyer's approval, whose wording is not in the Library:
+Operations applied by hand, each approved by the lawyer against the law's scan. The mechanical check does not cover them:
 
-- Ley 132-2025 for the renumbering (es)
-- Ley 132-2025 for rpc 57.5 from ley-132-2025 (es)
-- Ley 22-2026 for rpc 9.3 from compilacion-2023 (es)
-- Ley 94-2026 for rpc 55.7 from ley-94-2026 (es)
-- Ley 172-2026 for rpc 23.1 from compilacion-2023 (es)
-- Ley 178-2026 for rpc 25.2 from compilacion-2023 (es)
-- Ley 178-2026 for rpc 40.6 from compilacion-2023 (es)
+- Ley 132-2025 renumbers rpc 57.5 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 132-2025 renumbers rpc 57.6 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 132-2025 renumbers rpc 57.7 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 132-2025 adds rpc 57.5 from ley-132-2025 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 22-2026 replaces the wording of rpc 9.3 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152812/0022c0171.pdf
+- Ley 94-2026 adds rpc 55.7 from ley-94-2026 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/159403/Ley%2094-2026.pdf
+- Ley 172-2026 replaces the wording of rpc 23.1 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152439/Ley%20172-2026.pdf
+- Ley 178-2026 replaces the wording of rpc 25.2 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
+- Ley 178-2026 replaces the wording of rpc 40.6 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
 
 Read with: poppler pdftotext 26.10.0, -layout -enc UTF-8
 
@@ -96,7 +98,7 @@ Outside references, to bodies of law the Library does not hold:
 - rpc 41.3: "Reglas de Evidencia" names Reglas de Evidencia
 - rpc 44.2: "Ley Núm. 235 de 12 de agosto de 1998" names Ley Núm. 235 de 12 de agosto de 1998
 - rpc 55.3: "Reglas de Evidencia" names Reglas de Evidencia
-- rpc 57.6: "Ley Núm. 50 de 4 de agosto de 1947" names Ley Núm. 50 de 4 de agosto de 1947
+- rpc 57.7: "Ley Núm. 50 de 4 de agosto de 1947" names Ley Núm. 50 de 4 de agosto de 1947
 - rpc 73: "Reglas de Procedimiento Civil de 1979" names Reglas de Procedimiento Civil de 1979
 - rpc 73: "Código de Enjuiciamiento Civil" names Código de Enjuiciamiento Civil
 - rpc 73: "Regla 72 de Procedimiento Civil de 1979" names Procedimiento Civil de 1979
