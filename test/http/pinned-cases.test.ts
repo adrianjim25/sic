@@ -10,7 +10,8 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, truncate, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -342,4 +343,42 @@ test("when two copies of the tool pin the same case at once, the one refused lea
   assert.deepEqual(statuses, [303, 409]);
   assert.deepEqual(await readFile(join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`)), OPINION, "the pinned case's copy is still kept");
   for (const tool of [first, second]) assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 200);
+});
+
+test("a kept copy replaced by a special file or an oversized one is set aside, and the Reader, the copy's link and agents still answer at once", async (t) => {
+  const site = await standIn(t, { "/ts/2026/2026tspr41.pdf": OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await pin(tool, "huertos 6", THE_CASE);
+  const kept = join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`);
+  const quickly = { signal: AbortSignal.timeout(5_000) };
+
+  // A named pipe, which a plain read would wait on for ever.
+  await rm(kept);
+  execFileSync("mkfifo", [kept]);
+  const page = await (await fetch(tool.url, quickly)).text();
+  assert.ok(pinnedOf(cardOf(page, "huertos 6")).includes("The kept copy could not be read, so it is not shown"), pinnedOf(cardOf(page, "huertos 6")));
+  assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url), quickly)).status, 500);
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));
+  t.after(() => agent.close());
+  const result = await agent.callTool({ name: "get_provision", arguments: { address: "huertos 6" } }, undefined, { timeout: 5_000 });
+  const content = Array.isArray(result.content) ? result.content : [];
+  const fetched = JSON.parse(String(content[0]?.text)) as { lawyersAdditions: { pinnedCases: { keptCopy: { matchesFingerprint: boolean } }[] } };
+  assert.equal(fetched.lawyersAdditions.pinnedCases[0].keptCopy.matchesFingerprint, false);
+
+  // Larger than any opinion the tool keeps: it is not read at all.
+  await rm(kept);
+  await writeFile(kept, "");
+  await truncate(kept, 50 * 1024 * 1024 + 1);
+  const larger = await (await fetch(tool.url, quickly)).text();
+  assert.ok(pinnedOf(cardOf(larger, "huertos 6")).includes("no longer matches the fingerprint recorded when it was fetched"), pinnedOf(cardOf(larger, "huertos 6")));
+  assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url), quickly)).status, 409);
+
+  // Started again with the pipe in place, the tool still starts.
+  await rm(kept);
+  execFileSync("mkfifo", [kept]);
+  await tool.stop();
+  const again = await startTool(library, { env: { LEX_WORKBENCH_OPINION_STAND_IN: site.origin }, startLimitMs: 20_000 });
+  t.after(() => again.stop());
+  assert.match(again.output(), new RegExp(`The kept copy of an opinion, ${OPINION_SHA256}\\.pdf, could not be read\\.`));
 });

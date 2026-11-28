@@ -13,12 +13,16 @@
 // the opinion itself.
 //
 // One copy that cannot be read is reported and set aside; it never stops the
-// tool, the Reader or agent access.
+// tool, the Reader or agent access. Only a plain file is read, never one
+// larger than any opinion the tool keeps, and it is opened so that a special
+// file, such as a named pipe, cannot make the read wait.
 
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { mkdir, open, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { LARGEST_OPINION } from "./opinions.ts";
 import { isObject } from "./record.ts";
 import { sha256Of } from "./signed-base-text.ts";
 
@@ -29,6 +33,7 @@ export const KEPT_COPIES_FOLDER = "opinions";
 export type KeptCopyState = "matches" | "changed" | "missing" | "unreadable";
 
 interface FileTimes {
+  isFile(): boolean;
   size: number;
   mtimeMs: number;
   ctimeMs: number;
@@ -72,13 +77,33 @@ export class KeptCopies {
 
   /** The copy's bytes, only if they still have the fingerprint they were kept under. */
   async read(sha256: string): Promise<{ state: "matches"; bytes: Buffer } | { state: "changed" | "missing" | "unreadable" }> {
-    let bytes: Buffer;
+    let file;
     try {
-      bytes = await readFile(this.pathOf(sha256));
+      // Opened without waiting: a named pipe would otherwise hold the open until something wrote to it.
+      file = await open(this.pathOf(sha256), constants.O_RDONLY | constants.O_NONBLOCK);
     } catch (error) {
       return { state: isObject(error) && error.code === "ENOENT" ? "missing" : "unreadable" };
     }
-    return sha256Of(bytes) === sha256 ? { state: "matches", bytes } : { state: "changed" };
+    try {
+      // What was opened is checked, not the name, so the file cannot be swapped between the check and the read.
+      const opened = await file.stat();
+      if (!opened.isFile()) return { state: "unreadable" };
+      // No opinion larger than this was ever kept, so a larger file is not the one fetched, and is not read.
+      if (opened.size > LARGEST_OPINION) return { state: "changed" };
+      const bytes = Buffer.alloc(opened.size);
+      let length = 0;
+      while (length < bytes.length) {
+        const { bytesRead } = await file.read(bytes, length, bytes.length - length, length);
+        if (bytesRead === 0) break;
+        length += bytesRead;
+      }
+      const read = bytes.subarray(0, length);
+      return sha256Of(read) === sha256 ? { state: "matches", bytes: read } : { state: "changed" };
+    } catch {
+      return { state: "unreadable" };
+    } finally {
+      await file.close();
+    }
   }
 
   /** What each copy was last found to be. A copy never checked is taken as missing until it is. */
@@ -97,6 +122,11 @@ export class KeptCopies {
         file = await stat(this.pathOf(sha256));
       } catch (error) {
         this.found(sha256, undefined, { state: isObject(error) && error.code === "ENOENT" ? "missing" : "unreadable" });
+        continue;
+      }
+      // A special file is set aside without being opened.
+      if (!file.isFile()) {
+        this.found(sha256, file, { state: "unreadable" });
         continue;
       }
       const last = this.checked.get(sha256);

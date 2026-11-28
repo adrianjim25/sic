@@ -22,7 +22,7 @@ export const STAND_IN_VARIABLE = "LEX_WORKBENCH_OPINION_STAND_IN";
 export type OpinionSite = "judiciary" | "courtListener";
 
 /** The longest opinion PDF the tool keeps. The longest opinions of the Tribunal Supremo are a few megabytes. */
-const LARGEST_OPINION = 50 * 1024 * 1024;
+export const LARGEST_OPINION = 50 * 1024 * 1024;
 /** How long a fetch may take before the tool gives up and keeps the links only. */
 const LONGEST_FETCH_MS = 30_000;
 /** How many times a site may send the tool on to another address. */
