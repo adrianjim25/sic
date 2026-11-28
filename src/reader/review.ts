@@ -7,7 +7,7 @@
 
 import type { Paragraph } from "../library/build.ts";
 import type { RegisterLine } from "../library/served.ts";
-import type { OperationUnderReview, RecordName, Review } from "../library/review.ts";
+import type { OperationUnderReview, RecordName, RecordUnderReview } from "../library/review.ts";
 import { escapeHtml, renderPage } from "./page.ts";
 
 export function reviewPathOf({ shortName, name }: RecordName): string {
@@ -29,7 +29,7 @@ ${records
 }
 
 /** One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it. */
-export function renderReviewPage(review: Review, scanPages: number, registers: RegisterLine[]): string {
+export function renderReviewPage(review: RecordUnderReview, scanPages: number, registers: RegisterLine[]): string {
   const { record } = review;
   const path = reviewPathOf(review);
   const notes: string[] = [];
@@ -39,6 +39,7 @@ export function renderReviewPage(review: Review, scanPages: number, registers: R
       `The scan beside the record, ${record.scan.file}, is not the one the record names: its SHA-256 fingerprint is ${review.scan.sha256}, and the record names ${record.scan.sha256}. The wording cannot be approved against it.`,
     );
   }
+  notes.push(...review.approvalProblems);
   for (const skip of review.skipped) notes.push(`Not approved here: ${skip}`);
   if (review.secondDraftProblem !== undefined) notes.push(`The second draft beside the record could not be shown: ${review.secondDraftProblem}`);
 

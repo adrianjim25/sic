@@ -164,18 +164,27 @@ export async function readSecondDraft(
 /**
  * The day each operation of a record was approved, by its fingerprint as the
  * record now stands, for every approval beside it that verifies against the
- * committed verification key.
+ * committed verification key; and why any approval beside it could not be used.
  */
-export async function approvedOnByFingerprint(libraryDir: string, recordPath: string, record: AmendmentRecord): Promise<Map<string, string>> {
+export async function approvalsOf(
+  libraryDir: string,
+  recordPath: string,
+  record: AmendmentRecord,
+): Promise<{ approvedOn: Map<string, string>; problems: string[] }> {
   const approvals = await readApprovals(approvalFileOf(recordPath), await readVerificationKey(libraryDir), record.bodyOfLaw);
   const approved = new Map<string, string>();
-  if (approvals.kind === "problem") return approved;
+  if (approvals.kind === "problem") return { approvedOn: approved, problems: [`The approvals beside the record could not be used: ${approvals.problem}`] };
+  const problems = approvals.setAside.map((set) =>
+    set.why === "unreadable"
+      ? `Approval ${set.number} beside the record could not be read as an approval.`
+      : `Approval ${set.number} beside the record was not made with the lawyer's passphrase: its signature does not verify against the verification key.`,
+  );
   for (const operation of record.operations) {
     const fingerprint = fingerprintOf(record, operation);
     const approval = approvals.verified.find((a) => a.fingerprint === fingerprint);
     if (approval) approved.set(fingerprint, approval.approvedOn);
   }
-  return approved;
+  return { approvedOn: approved, problems };
 }
 
 /** The command that approves a record. */
@@ -257,8 +266,14 @@ export async function approveRecord(
 
 /** The scan's fingerprint, if the file beside the record can be read. */
 export async function scanFingerprintOf(recordPath: string, record: AmendmentRecord): Promise<string | undefined> {
+  const scan = await scanOf(recordPath, record);
+  return scan === undefined ? undefined : sha256Of(scan);
+}
+
+/** The bytes of the scan beside a record, if the file can be read. */
+export async function scanOf(recordPath: string, record: AmendmentRecord): Promise<Buffer | undefined> {
   try {
-    return sha256Of(await readFile(join(recordPath, "..", record.scan.file)));
+    return await readFile(join(recordPath, "..", record.scan.file));
   } catch {
     return undefined;
   }

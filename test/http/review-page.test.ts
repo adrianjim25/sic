@@ -199,3 +199,29 @@ test("the passphrase is never written to disk or to the tool's output", async (t
     }
   }
 });
+
+test("no other website can show the review page inside its own, where its form would pass for the Reader's", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  await addLaw3Record(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  for (const path of [REVIEW, "/review", "/"]) {
+    const policy = (await fetch(new URL(path, tool.url))).headers.get("content-security-policy") ?? "";
+    assert.match(policy, /frame-ancestors 'none'/, path);
+  }
+});
+
+test("an approval file that cannot be used is reported on the review page, not passed over", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  const record = await addLaw3Record(library);
+  await writeFile(approvalOf(record), "not an approval");
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const html = visibleText(await (await fetch(new URL(REVIEW, tool.url))).text());
+  assert.match(html, /The approvals beside the record could not be used: it is not JSON\./);
+  assert.match(html, /Not approved: this wording is a draft\./);
+});

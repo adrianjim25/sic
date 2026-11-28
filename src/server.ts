@@ -8,6 +8,7 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
 import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
@@ -75,10 +76,10 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     const path = target.pathname;
     const reviewing = /^\/review\/([^/]+)\/([^/]+)(?:\/scan\/([1-9]\d{0,4})\.png)?$/.exec(path);
     if (path === "/review") {
-      void answering(response, "the list of amendment records", async () => send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), registers)));
+      void answerOrReportFailure(response, "the list of amendment records", async () => send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), registers)));
     } else if (reviewing) {
       const named = { shortName: reviewing[1], name: reviewing[2] };
-      void answering(response, "a review page", () => (reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3]))));
+      void answerOrReportFailure(response, "a review page", () => (reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3]))));
     } else if (path === "/provision") {
       openProvision(build, target.searchParams, response);
     } else if (path.startsWith("/page/")) {
@@ -137,8 +138,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     if (review.kind !== "review" || review.scan.kind !== "matches" || page > (await pagesOf(review.scan.bytes))) {
       return send(response, 404, "text/plain; charset=utf-8", "No such page of the scan.\n");
     }
-    const image = await runPoppler("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], review.scan.bytes);
-    send(response, 200, "image/png", image);
+    send(response, 200, "image/png", await renderPdfPage(review.scan.bytes, page));
   };
 
   /**
@@ -185,7 +185,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
         "text/html; charset=utf-8",
         renderApprovalAnswer(
           { ...named, law },
-          { approved: true, message: `Approved ${law}. The approval is in ${named.name}.json.approval.json beside the record; commit it. It applies when the tool is next started.` },
+          { approved: true, message: `Approved ${law}. The approval is in ${relative(libraryDir, outcome.path)}; commit it. It applies when the tool is next started.` },
           registers,
         ),
       );
@@ -286,8 +286,7 @@ async function renderOfficialPage(build: LibraryBuild, path: string, response: S
       );
       return;
     }
-    const image = await runPoppler("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], bytes);
-    send(response, 200, "image/png", image);
+    send(response, 200, "image/png", await renderPdfPage(bytes, page));
   } catch (error) {
     console.error(`Rendering ${path} failed: ${error instanceof Error ? error.message : error}`);
     if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The page could not be rendered.\n");
@@ -295,8 +294,13 @@ async function renderOfficialPage(build: LibraryBuild, path: string, response: S
   }
 }
 
+/** One page of a PDF as a PNG image, from exactly the bytes given. */
+function renderPdfPage(pdf: Uint8Array, page: number): Promise<Buffer> {
+  return runPoppler("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], pdf);
+}
+
 /** Answers a request that reads files, so that one that fails says so and stops nothing else. */
-async function answering(response: ServerResponse, what: string, answer: () => Promise<void>) {
+async function answerOrReportFailure(response: ServerResponse, what: string, answer: () => Promise<void>) {
   try {
     await answer();
   } catch (error) {
@@ -369,7 +373,8 @@ function send(
 ) {
   response.writeHead(status, {
     "content-type": contentType,
-    "content-security-policy": "default-src 'self'",
+    // No other website may show a page of the tool inside its own, where the page's forms would pass for the Reader's.
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   });

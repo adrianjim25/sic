@@ -9,7 +9,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { AmendmentRecord, ReplaceOperation, SecondDraftOperation } from "./amendments.ts";
-import { AMENDMENTS_FOLDER, approvedOnByFingerprint, fingerprintOf, readAmendmentRecord, readSecondDraft, recordFilesIn } from "./amendments.ts";
+import { AMENDMENTS_FOLDER, approvalsOf, fingerprintOf, readAmendmentRecord, readSecondDraft, recordFilesIn, scanOf } from "./amendments.ts";
 import { runPoppler } from "./pdf.ts";
 import { sha256Of } from "./signed-base-text.ts";
 
@@ -56,7 +56,7 @@ export type ScanCheck =
   | { kind: "missing" }
   | { kind: "differs"; sha256: string };
 
-export interface Review extends RecordName {
+export interface RecordUnderReview extends RecordName {
   kind: "review";
   path: string;
   record: AmendmentRecord;
@@ -64,11 +64,13 @@ export interface Review extends RecordName {
   skipped: string[];
   scan: ScanCheck;
   operations: OperationUnderReview[];
+  /** Why approvals beside the record could not be used. */
+  approvalProblems: string[];
   /** Why the second draft beside the record could not be shown, if it could not. */
   secondDraftProblem?: string;
 }
 
-export type ReviewOutcome = Review | { kind: "not found" } | { kind: "problem"; problem: string };
+export type ReviewOutcome = RecordUnderReview | { kind: "not found" } | { kind: "problem"; problem: string };
 
 /** Everything the review page of one record shows, read from disk now. */
 export async function readForReview(libraryDir: string, named: RecordName): Promise<ReviewOutcome> {
@@ -76,6 +78,7 @@ export async function readForReview(libraryDir: string, named: RecordName): Prom
   const path = recordPathOf(libraryDir, named);
   const read = await readAmendmentRecord(path);
   if (read.kind === "problem") {
+    // A record that is there and cannot be read is reported; one that is not there is not found.
     try {
       await readFile(path);
     } catch {
@@ -84,11 +87,11 @@ export async function readForReview(libraryDir: string, named: RecordName): Prom
     return { kind: "problem", problem: read.problem };
   }
   const { record } = read;
-  const approved = await approvedOnByFingerprint(libraryDir, path, record);
+  const approvals = await approvalsOf(libraryDir, path, record);
   const second = await readSecondDraft(path);
   const operations = record.operations.map((operation): OperationUnderReview => {
     const fingerprint = fingerprintOf(record, operation);
-    const approvedOn = approved.get(fingerprint);
+    const approvedOn = approvals.approvedOn.get(fingerprint);
     const match = second.kind === "draft" ? second.operations.find((s) => s.identity === operation.identity && s.language === operation.language) : undefined;
     return { operation, fingerprint, ...(approvedOn ? { approvedOn } : {}), ...(match ? { second: match } : {}) };
   });
@@ -100,6 +103,7 @@ export async function readForReview(libraryDir: string, named: RecordName): Prom
     skipped: read.skipped,
     scan: await checkScan(path, record),
     operations,
+    approvalProblems: approvals.problems,
     ...(second.kind === "problem" ? { secondDraftProblem: second.problem } : {}),
   };
 }
@@ -121,12 +125,8 @@ function recordPathOf(libraryDir: string, { shortName, name }: RecordName): stri
 }
 
 async function checkScan(path: string, record: AmendmentRecord): Promise<ScanCheck> {
-  let bytes: Buffer;
-  try {
-    bytes = await readFile(join(path, "..", record.scan.file));
-  } catch {
-    return { kind: "missing" };
-  }
+  const bytes = await scanOf(path, record);
+  if (bytes === undefined) return { kind: "missing" };
   const sha256 = sha256Of(bytes);
   return sha256 === record.scan.sha256 ? { kind: "matches", bytes } : { kind: "differs", sha256 };
 }
