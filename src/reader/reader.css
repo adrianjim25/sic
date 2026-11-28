@@ -195,3 +195,11 @@ details.official-page img { display: block; width: 100%; height: auto; margin-to
   .provision:has(> details.official-page[open]) > .text { grid-column: 1; }
   .provision > details.official-page[open] { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; }
 }
+details.official-page img:not([src]) { display: none; }
+details.official-page .page-problem {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--attention);
+  background: var(--card);
+  color: var(--ink);
+}

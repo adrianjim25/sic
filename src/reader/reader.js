@@ -43,10 +43,42 @@ document.addEventListener(
   (event) => {
     const details = event.target;
     if (!(details instanceof HTMLDetailsElement) || !details.open || !details.classList.contains("official-page")) return;
-    for (const image of details.querySelectorAll("img[data-src]")) {
-      image.src = image.dataset.src;
-      image.removeAttribute("data-src");
-    }
+    for (const image of details.querySelectorAll("img[data-src]")) loadPage(image);
   },
   true,
 );
+
+/**
+ * Loads one official page. A page that loads keeps its image. A page that
+ * fails shows the tool's reason beside it, such as a PDF changed since the
+ * start, and keeps its data-src, so closing and opening it again tries again.
+ */
+function loadPage(image) {
+  if (image.dataset.state === "loading") return;
+  const url = image.dataset.src;
+  image.dataset.state = "loading";
+  const earlier = image.nextElementSibling;
+  if (earlier?.classList.contains("page-problem")) earlier.remove();
+
+  image.onload = () => {
+    image.dataset.state = "loaded";
+    image.removeAttribute("data-src");
+  };
+  image.onerror = async () => {
+    image.dataset.state = "failed";
+    image.removeAttribute("src");
+    let reason = "The page could not be shown.";
+    try {
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) reason = (await response.text()).trim() || reason;
+    } catch {
+      reason = "The page could not be shown: the tool did not answer.";
+    }
+    const problem = document.createElement("p");
+    problem.className = "page-problem";
+    problem.textContent = `${reason} Close this page and open it again to try again.`;
+    image.after(problem);
+  };
+  image.removeAttribute("src");
+  image.src = url;
+}
