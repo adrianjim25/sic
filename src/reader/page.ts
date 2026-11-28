@@ -53,7 +53,7 @@ import {
   textStatusOf,
 } from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
-import { LONGEST_HOLDING, LONGEST_REASON, NOT_VOUCHED_FOR, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
+import { CASE_LIMITS, LONGEST_REASON, NOT_VOUCHED_FOR, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -762,13 +762,13 @@ ${items.join("\n")}
 <span class="label">Pinned cases <span class="whose">your choice, not vouched for</span></span>${list}
 <details class="pin-case-form"><summary>Pin a case</summary>
 <form class="pin-case" method="post" action="/additions/pinned/add"><input type="hidden" name="identity" value="${escapeHtml(identity)}">
-${field("Case name", "name", 'required maxlength="300"')}
-${field("Citation", "citation", 'required maxlength="100" placeholder="2026 TSPR 41"')}
-${field("Court", "court", 'required maxlength="150"')}
+${field("Case name", "name", `required maxlength="${CASE_LIMITS.name}"`)}
+${field("Citation", "citation", `required maxlength="${CASE_LIMITS.citation}" placeholder="2026 TSPR 41"`)}
+${field("Court", "court", `required maxlength="${CASE_LIMITS.court}"`)}
 ${field("Decided", "decided", 'type="date" required')}
-${field("CourtListener link", "courtListener", 'type="url" maxlength="2000" placeholder="https://www.courtlistener.com/opinion/…"')}
-${field("The Judiciary's link", "judiciary", 'type="url" maxlength="2000" placeholder="https://dts.poderjudicial.pr/ts/…pdf"')}
-${field("What it holds", "holds", `required maxlength="${LONGEST_HOLDING}"`)}
+${field("CourtListener link", "courtListener", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="https://www.courtlistener.com/opinion/…"`)}
+${field("The Judiciary's link", "judiciary", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="https://dts.poderjudicial.pr/ts/…pdf"`)}
+${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}
 <div class="pin-explained">Pinning fetches the opinion's PDF from the Judiciary's link, or else the CourtListener link, and keeps it here with this case. Only the opinion's address is sent.</div>
 <button type="submit">Pin and fetch the opinion</button></form>
 </details>
@@ -789,13 +789,13 @@ ${field("What it holds", "holds", `required maxlength="${LONGEST_HOLDING}"`)}
       const { from, fetchedOn, sha256 } = pinned.keptCopy;
       const href = `/opinion/${sha256}.pdf`;
       const state = this.additions.keptCopies.stateOf(sha256);
-      const fetched = `Kept copy fetched on ${escapeHtml(fetchedOn)} from <span class="kept-from">${escapeHtml(from)}</span>.`;
+      const fetched = `Kept copy fetched on ${escapeHtml(fetchedOn)} from <span class="kept-from">${escapeHtml(from)}</span>, with the fingerprint <code class="fingerprint">${sha256}</code>.`;
       if (state === "matches") {
         copy = `<div class="kept">${fetched} <a href="${href}" target="_blank" rel="noopener">Open the kept copy</a></div>
 <details class="kept-copy"${this.shown === sha256 ? " open" : ""}><summary>Show it here</summary><iframe src="${href}" loading="lazy" title="${escapeHtml(`The kept copy of ${pinned.name}`)}"></iframe></details>`;
       } else {
-        const what = state === "changed" ? "no longer matches the fingerprint recorded when it was fetched" : "is missing from the additions folder";
-        copy = `<div class="kept problem">${fetched} The kept copy ${what}, so it is not shown. It is not the copy you saw. Restore it from git, or fetch it again from the links.</div>`;
+        const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[state];
+        copy = `<div class="kept problem">${fetched} The kept copy ${what}, so it is not shown: it may not be the copy you saw. Restore it from git. The links above still open the opinion on its site.</div>`;
       }
     }
     return `<li class="pinned-case"><span class="case-name">${escapeHtml(pinned.name)}</span>, <span class="citation">${escapeHtml(pinned.citation)}</span> (<span class="court">${escapeHtml(pinned.court)}</span>, <time datetime="${escapeHtml(pinned.decided)}">${escapeHtml(pinned.decided)}</time>)

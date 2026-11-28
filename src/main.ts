@@ -48,9 +48,10 @@ async function main(args: string[]) {
     for (const problem of body.problems) console.error(`${body.shortName}: ${problem}`);
   }
 
-  for (const sha256 of additions.keptFingerprints()) {
+  const keptProblems = { changed: "no longer matches its fingerprint", missing: "is missing", unreadable: "could not be read" };
+  for (const sha256 of new Set(additions.keptFingerprints())) {
     const state = additions.keptCopies.stateOf(sha256);
-    if (state !== "matches") console.error(`The kept copy of an opinion, ${sha256}.pdf, ${state === "changed" ? "no longer matches its fingerprint" : "is missing"}.`);
+    if (state !== "matches") console.error(`The kept copy of an opinion, ${sha256}.pdf, ${keptProblems[state]}.`);
   }
 
   // Only tests set this: a stand-in on this machine answers for the Judiciary's site and CourtListener.

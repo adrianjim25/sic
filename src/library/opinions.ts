@@ -73,7 +73,8 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
         return { kind: "not fetched", reason: `the site sent the tool on to ${current}, which is not on the Judiciary's site or CourtListener, so it was not fetched.` };
       }
       const real = new URL(current);
-      const sent = standIn ? new URL(`${real.pathname}${real.search}`, standIn) : real;
+      // The path is set on the stand-in's own address, never resolved against it: a path such as //elsewhere/ would otherwise name another host.
+      const sent = standIn ? Object.assign(new URL(standIn), { pathname: real.pathname, search: real.search }) : real;
       const response = await fetch(sent, {
         redirect: "manual",
         credentials: "omit",

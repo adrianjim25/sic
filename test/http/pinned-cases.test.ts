@@ -131,7 +131,7 @@ test("pinning a case fetches its PDF from the Judiciary's site, shows it beside 
   for (const shown of ["Comunidad Los Huertos v. Junta de Riego", "2026 TSPR 41", "Tribunal Supremo de Puerto Rico", "2026-03-12", THE_CASE.holds, NOT_VOUCHED_FOR]) {
     assert.ok(pinned.includes(shown), `${shown} in: ${pinned}`);
   }
-  assert.ok(pinned.includes(`Kept copy fetched on ${todayHere()} from ${JUDICIARY_LINK}`), pinned);
+  assert.ok(pinned.includes(`Kept copy fetched on ${todayHere()} from ${JUDICIARY_LINK} , with the fingerprint ${OPINION_SHA256} .`), pinned);
   assert.match(card, new RegExp(`<a\\b[^>]*href="${COURTLISTENER_LINK}"[^>]*>CourtListener</a>`));
   assert.match(card, new RegExp(`<a\\b[^>]*href="${JUDICIARY_LINK}"[^>]*>The Judiciary's copy</a>`));
   assert.match(card, new RegExp(`<a\\b[^>]*href="/opinion/${OPINION_SHA256}\\.pdf"[^>]*>Open the kept copy</a>`), "the kept copy opens in one click");
@@ -209,7 +209,7 @@ test("a link to any other host is not fetched: the pin is refused, and a site th
   for (const links of elsewhere) {
     const response = await pin(tool, "huertos 6", { ...THE_CASE, ...links });
     assert.equal(response.status, 400, JSON.stringify(links));
-    assert.match(visibleText(await response.text()), /must be an https address on (poderjudicial\.pr|courtlistener\.com)\. The tool fetches from nowhere else, so nothing was fetched and nothing was changed\./);
+    assert.match(visibleText(await response.text()), /must be an https address on (poderjudicial\.pr|courtlistener\.com)\. The tool fetches from nowhere else, so nothing was fetched\. Nothing was changed\./);
   }
   assert.equal(site.requests.length, 0, "nothing was fetched");
   await assert.rejects(readFile(join(library, "additions", "huertos.json")), "nothing was pinned");
@@ -235,7 +235,7 @@ test("a kept PDF changed on disk is reported as no longer matching its fingerpri
   const kept = join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`);
   await writeFile(kept, Buffer.from("%PDF-1.4\n% otra opinión, puesta en su lugar\n%%EOF\n", "latin1"));
 
-  const NO_LONGER_MATCHES = "The kept copy no longer matches the fingerprint recorded when it was fetched, so it is not shown.";
+  const NO_LONGER_MATCHES = "The kept copy no longer matches the fingerprint recorded when it was fetched, so it is not shown: it may not be the copy you saw.";
   const card = cardOf(await readerPage(tool), "huertos 6");
   assert.ok(pinnedOf(card).includes(NO_LONGER_MATCHES), pinnedOf(card));
   assert.doesNotMatch(card, /Open the kept copy|<iframe/);

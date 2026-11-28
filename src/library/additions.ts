@@ -44,11 +44,8 @@ export const LONGEST_REASON = 300;
 /** The notice every pinned case carries: nothing is vouched for about the opinion (issue #1, "Cases and opinion files"). */
 export const NOT_VOUCHED_FOR = "The tool does not know whether this case is still good law, or whether the court has corrected the opinion since this copy was kept.";
 
-/** The longest note on what a pinned case holds: one line. */
-export const LONGEST_HOLDING = 300;
-
-/** The longest link to an opinion the tool keeps. */
-const LONGEST_LINK = 2000;
+/** The longest each field of a pinned case may be, in characters. The Reader's form holds the same limits. */
+export const CASE_LIMITS = { name: 300, citation: 100, court: 150, holds: 300, link: 2000 } as const;
 
 /** A provision an addition attaches to: its identity, and its address when the addition was made. */
 export interface Attached {
@@ -386,34 +383,34 @@ export function samePinnedCase(identity: string, citation: string): (pinned: Pin
 }
 
 /**
- * The case the lawyer typed, checked, or why it cannot be pinned. A link is
- * kept only if it is on its own site, so the tool never fetches from anywhere
- * else.
+ * The case the lawyer typed, or a pinned case as its file holds it, checked;
+ * or what is wrong with it, for the caller to say. `field` gives each field
+ * as it was sent or written. A link is kept only if it is on its own site,
+ * so the tool never fetches from anywhere else.
  */
-export function caseDetailsOf(typed: Record<keyof CaseDetails, string>): CaseDetails | string {
-  const name = typed.name.trim();
-  const citation = typed.citation.trim();
-  const court = typed.court.trim();
-  const holds = typed.holds.trim();
-  if (!isLine(name, 300)) return "A pinned case needs the case's name, on one line. Nothing was changed.";
-  if (!isLine(citation, 100)) return "A pinned case needs its citation, on one line, such as 2026 TSPR 41. Nothing was changed.";
-  if (!isLine(court, 150)) return "A pinned case needs the court that decided it, on one line. Nothing was changed.";
-  if (!isCalendarDate(typed.decided.trim())) return "A pinned case needs the date of the decision, written as 2026-03-12. Nothing was changed.";
-  if (!isLine(holds, LONGEST_HOLDING)) return `A pinned case needs a note of one line, up to ${LONGEST_HOLDING} characters, on what it holds. Nothing was changed.`;
-  const courtListener = typed.courtListener.trim();
-  const judiciary = typed.judiciary.trim();
-  if (courtListener === "" && judiciary === "") return "A pinned case needs a link to its CourtListener page or to the Judiciary's copy. Nothing was changed.";
+export function caseDetailsOf(field: (name: keyof CaseDetails) => unknown): CaseDetails | string {
+  const text = (name: keyof CaseDetails) => {
+    const value = field(name);
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const [name, citation, court, decided, holds, courtListener, judiciary] = (["name", "citation", "court", "decided", "holds", "courtListener", "judiciary"] as const).map(text);
+  if (!isLine(name, CASE_LIMITS.name)) return "A pinned case needs the case's name, on one line.";
+  if (!isLine(citation, CASE_LIMITS.citation)) return "A pinned case needs its citation, on one line, such as 2026 TSPR 41.";
+  if (!isLine(court, CASE_LIMITS.court)) return "A pinned case needs the court that decided it, on one line.";
+  if (!isCalendarDate(decided)) return "A pinned case needs the date of the decision, written as 2026-03-12.";
+  if (!isLine(holds, CASE_LIMITS.holds)) return `A pinned case needs a note of one line, up to ${CASE_LIMITS.holds} characters, on what it holds.`;
+  if (courtListener === "" && judiciary === "") return "A pinned case needs a link to its CourtListener page or to the Judiciary's copy.";
   if (courtListener !== "" && !isLinkTo(courtListener, "courtListener")) {
-    return "The CourtListener link must be an https address on courtlistener.com. The tool fetches from nowhere else, so nothing was fetched and nothing was changed.";
+    return "The CourtListener link must be an https address on courtlistener.com. The tool fetches from nowhere else, so nothing was fetched.";
   }
   if (judiciary !== "" && !isLinkTo(judiciary, "judiciary")) {
-    return "The Judiciary's link must be an https address on poderjudicial.pr. The tool fetches from nowhere else, so nothing was fetched and nothing was changed.";
+    return "The Judiciary's link must be an https address on poderjudicial.pr. The tool fetches from nowhere else, so nothing was fetched.";
   }
   return {
     name,
     citation,
     court,
-    decided: typed.decided.trim(),
+    decided,
     ...(courtListener !== "" ? { courtListener } : {}),
     ...(judiciary !== "" ? { judiciary } : {}),
     holds,
@@ -421,7 +418,7 @@ export function caseDetailsOf(typed: Record<keyof CaseDetails, string>): CaseDet
 }
 
 function isLinkTo(value: unknown, site: OpinionSite): value is string {
-  return isLine(value, LONGEST_LINK) && siteOf(value) === site;
+  return isLine(value, CASE_LIMITS.link) && siteOf(value) === site;
 }
 
 function refused(status: number, reason: string): Change {
@@ -482,7 +479,7 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
   }
   for (const [i, comparison] of comparisons.entries()) {
     const attached = attachedOf(comparison);
-    if (!isObject(comparison) || !attached || !isCalendarDate(comparison.on) || typeof comparison.wordingFingerprint !== "string" || !/^[0-9a-f]{64}$/.test(comparison.wordingFingerprint)) {
+    if (!isObject(comparison) || !attached || !isCalendarDate(comparison.on) || !isFingerprint(comparison.wordingFingerprint)) {
       return `entry ${i + 1} in "comparedWithPage" does not have an "identity", an "addressAtTheTime", a date "on" written as 2026-11-28 and the "wordingFingerprint" of the words compared.`;
     }
     const unknown = unknownFieldOf(comparison, ["identity", "addressAtTheTime", "on", "wordingFingerprint"]);
@@ -500,25 +497,17 @@ function pinnedCaseOf(value: unknown): PinnedCase | string {
   if (!isObject(value) || !attached) return `does not have an "identity" and an "addressAtTheTime".`;
   const unknown = unknownFieldOf(value, PINNED_CASE_FIELDS) ?? (isObject(value.keptCopy) ? unknownFieldOf(value.keptCopy, ["from", "fetchedOn", "sha256"]) : undefined);
   if (unknown !== undefined) return `has a field the tool does not know: "${unknown}".`;
-  const details = caseDetailsOf({
-    name: typeof value.name === "string" ? value.name : "",
-    citation: typeof value.citation === "string" ? value.citation : "",
-    court: typeof value.court === "string" ? value.court : "",
-    decided: typeof value.decided === "string" ? value.decided : "",
-    courtListener: typeof value.courtListener === "string" ? value.courtListener : "",
-    judiciary: typeof value.judiciary === "string" ? value.judiciary : "",
-    holds: typeof value.holds === "string" ? value.holds : "",
-  });
-  if (typeof details === "string") return `cannot be read: ${details.replace(/ (Nothing was|The tool fetches).*$/, "")}`;
   const linksAsWritten = (value.courtListener === undefined || typeof value.courtListener === "string") && (value.judiciary === undefined || typeof value.judiciary === "string");
   if (!linksAsWritten) return `has a link that is not text.`;
+  const details = caseDetailsOf((name) => value[name]);
+  if (typeof details === "string") return `cannot be read: ${details}`;
   if (!isCalendarDate(value.pinnedOn)) return `does not have the date it was pinned, "pinnedOn", written as 2026-11-28.`;
   const kept = value.keptCopy;
   if (kept === null) {
     if (value.noCopyBecause !== undefined && !isLine(value.noCopyBecause, 500)) return `has a "noCopyBecause" that is not one line.`;
     return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}) };
   }
-  if (!isObject(kept) || siteOf(String(kept.from)) === undefined || !isLine(kept.from, LONGEST_LINK) || !isCalendarDate(kept.fetchedOn) || !isFingerprint(kept.sha256)) {
+  if (!isObject(kept) || siteOf(String(kept.from)) === undefined || !isLine(kept.from, CASE_LIMITS.link) || !isCalendarDate(kept.fetchedOn) || !isFingerprint(kept.sha256)) {
     return `has a "keptCopy" that is neither null nor the address on the Judiciary's site or CourtListener it was fetched "from", the date "fetchedOn" and its "sha256".`;
   }
   if (value.noCopyBecause !== undefined) return `has a "keptCopy" and says why there is none.`;

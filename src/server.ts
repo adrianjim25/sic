@@ -193,11 +193,12 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     await additions.keptCopies.check([sha256]);
     if (kept.state !== "matches") {
       if (kept.state === "missing") return send(response, 404, "text/plain; charset=utf-8", "The kept copy is missing from the additions folder. Restore it from git.\n");
+      if (kept.state === "unreadable") return send(response, 500, "text/plain; charset=utf-8", "The kept copy could not be read. Restore it from git.\n");
       return send(
         response,
         409,
         "text/plain; charset=utf-8",
-        "The kept copy no longer matches the fingerprint recorded when it was fetched, so it is not shown: it is not the copy you saw. Restore it from git, or fetch it again.\n",
+        "The kept copy no longer matches the fingerprint recorded when it was fetched, so it is not shown: it may not be the copy you saw. Restore it from git.\n",
       );
     }
     send(response, 200, "application/pdf", kept.bytes, { frameAncestors: "'self'", disposition: `inline; filename="${sha256}.pdf"` });
@@ -345,16 +346,8 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
    * fetched, the case is kept with its links only, and the card says why.
    */
   const pinCase = async (response: ServerResponse, form: URLSearchParams, on: Held, refuse: (status: number, message: string, back?: Held) => void) => {
-    const details = caseDetailsOf({
-      name: form.get("name") ?? "",
-      citation: form.get("citation") ?? "",
-      court: form.get("court") ?? "",
-      decided: form.get("decided") ?? "",
-      courtListener: form.get("courtListener") ?? "",
-      judiciary: form.get("judiciary") ?? "",
-      holds: form.get("holds") ?? "",
-    });
-    if (typeof details === "string") return refuse(400, details, on);
+    const details = caseDetailsOf((name) => form.get(name));
+    if (typeof details === "string") return refuse(400, `${details} Nothing was changed.`, on);
     const identity = formatIdentity(on.numbered.identity);
     const address = formatAddress(on.numbered.address);
     // Checked again when the case is written; checked here so nothing is fetched for a case that is already pinned.
@@ -365,7 +358,11 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     if (fetched.kind === "fetched") pinned.keptCopy = { from: link, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) };
     else pinned.noCopyBecause = fetched.reason;
     const change = await additions.addPinnedCase(on.body.shortName, pinned);
-    if (change.kind === "refused") return refuse(change.status, change.reason, on);
+    if (change.kind === "refused") {
+      // A copy kept for a pin that was refused is removed, unless another pinned case keeps the same file.
+      if (pinned.keptCopy && !additions.keptFingerprints().includes(pinned.keptCopy.sha256)) await additions.keptCopies.discard(pinned.keptCopy.sha256);
+      return refuse(change.status, change.reason, on);
+    }
     const shown = pinned.keptCopy ? `?shown=${pinned.keptCopy.sha256}` : "";
     response.writeHead(303, { location: `/${shown}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
   };
@@ -599,7 +596,7 @@ function send(
   status: number,
   contentType: string,
   body: string | Uint8Array,
-  file: { frameAncestors: string; disposition: string } | undefined = undefined,
+  file?: { frameAncestors: string; disposition: string },
 ) {
   response.writeHead(status, {
     "content-type": contentType,
