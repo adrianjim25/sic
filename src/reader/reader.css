@@ -1,0 +1,76 @@
+/* The Reader's look. Patterns may follow Lex-Ray; colours, typeface and
+   branding are the tool's own. */
+
+:root {
+  --paper: #fbfaf7;
+  --card: #ffffff;
+  --ink: #1f2328;
+  --muted: #5f6670;
+  --rule: #e3e0d8;
+  --accent: #2f5d50;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #16181b;
+    --card: #1e2125;
+    --ink: #e7e5e0;
+    --muted: #a0a6ad;
+    --rule: #33373c;
+    --accent: #8cc2b0;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 17px/1.6 Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif;
+}
+
+.masthead {
+  position: sticky;
+  top: 0;
+  padding: 0.6rem 1.5rem;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+  font: 600 0.85rem/1.4 system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+.masthead .place { color: var(--muted); font-weight: 400; }
+
+main {
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 4rem;
+}
+
+h1 { font-size: 1.6rem; line-height: 1.25; margin: 1rem 0 1.5rem; }
+
+h2.structure {
+  margin: 2.25rem 0 0.75rem;
+  font: 600 0.8rem/1.4 system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+h2.structure.depth-0 { color: var(--accent); font-size: 0.85rem; }
+h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+.provision {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+  margin: 0 0 1rem;
+}
+.provision h3 { margin: 0 0 0.5rem; font-size: 1.05rem; line-height: 1.35; }
+.provision h3 .number { color: var(--accent); margin-right: 0.35rem; }
+.provision .text p { margin: 0 0 0.6rem; }
+.provision .text p:last-child { margin-bottom: 0; }
+
+.empty { color: var(--muted); }

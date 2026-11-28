@@ -1,0 +1,65 @@
+// The one command that starts the tool:
+//
+//   node src/main.ts [library folder] [--port N]
+//
+// It runs the Library build, then serves the result on the local machine only.
+// The build runs at every start; nothing served is read back from a stored
+// file (ADR 0004).
+
+import { resolve } from "node:path";
+
+import { buildLibrary } from "./library/build.ts";
+import { describeRecordReport, reconcileRecord } from "./library/record.ts";
+import { serve } from "./server.ts";
+
+const DEFAULT_LIBRARY = "library";
+const DEFAULT_PORT = 4317;
+
+async function main(args: string[]) {
+  const { libraryDir, port } = parseArgs(args);
+
+  const library = await buildLibrary(libraryDir);
+  const provisions = library.bodiesOfLaw.reduce((n, body) => n + body.provisions.length, 0);
+  console.log(
+    `Built the Library from ${libraryDir}: ${count(library.bodiesOfLaw.length, "body of law", "bodies of law")}, ${count(provisions, "provision", "provisions")}.`,
+  );
+  console.log(describeRecordReport(await reconcileRecord(libraryDir, library)));
+
+  const { server, url } = await serve(library, port);
+  console.log(`Reader: ${url}`);
+
+  const stop = () => server.close(() => process.exit(0));
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function parseArgs(args: string[]): { libraryDir: string; port: number } {
+  let libraryDir = DEFAULT_LIBRARY;
+  let port = DEFAULT_PORT;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--port") {
+      port = Number(args[++i]);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) usage(`not a port: ${args[i]}`);
+    } else if (arg.startsWith("-")) {
+      usage(`unknown option: ${arg}`);
+    } else {
+      libraryDir = arg;
+    }
+  }
+  return { libraryDir: resolve(libraryDir), port };
+}
+
+function usage(problem: string): never {
+  console.error(`${problem}\nUsage: node src/main.ts [library folder] [--port N]`);
+  process.exit(2);
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  console.error(error instanceof Error ? `${error.name}: ${error.message}` : error);
+  process.exit(1);
+});
