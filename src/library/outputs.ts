@@ -2,7 +2,8 @@
 //
 // - provisions/<short name>.txt, the plain list of every heading the build
 //   found, in order, with its pages, to review once against the PDF's headings;
-// - check-report.md, what the build did to each base text: how it was read,
+// - check-report.md, what the build did to each base text: the fingerprint
+//   the lawyer signed that it matched, how it was read,
 //   which declared rules set lines aside and how many, and anything the
 //   lawyer should check against the PDF.
 //
@@ -121,6 +122,9 @@ function formatCheckReport(report: CheckReport): string {
 
 function formatBaseTextReport(report: BaseTextReport): string[] {
   const out = [`## ${report.shortName}: ${report.file}`, ""];
+  if (report.signed !== undefined) {
+    out.push(`Signed fingerprint: SHA-256 ${report.signed.sha256}, signed on ${report.signed.signedOn}; the file matches it.`, "");
+  }
   if (report.extraction !== undefined) out.push(`Read with: ${report.extraction}`, "");
   if (report.check !== undefined) {
     const { passed, on, reading } = report.check;

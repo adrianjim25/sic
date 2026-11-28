@@ -11,12 +11,13 @@ import { execFile } from "node:child_process";
 import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import { buildLibrary } from "../../src/library/build.ts";
+import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
-const LIBRARY = fileURLToPath(new URL("../../library", import.meta.url));
+// The PDF signed with the test passphrase, since only the lawyer can sign it with theirs.
+const LIBRARY = await signedCopyOfRepositoryLibrary();
 
 test("the build reads and checks the Rules with a pdftotext that has no -remove-hyphens option", async () => {
   const real = (await promisify(execFile)("sh", ["-c", "command -v pdftotext"])).stdout.trim();

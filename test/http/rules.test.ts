@@ -4,20 +4,18 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
+import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 import { searchResults } from "./search-results.ts";
 import { startTool } from "./tool.ts";
 
-const REPOSITORY = fileURLToPath(new URL("../../", import.meta.url));
-
 // The tool writes into the library folder it is given, so it gets a copy. The
-// definition names its PDF by a path relative to itself, so the sources come too.
-const library = join(await mkdtemp(join(tmpdir(), "lex-workbench-")), "library");
-await cp(join(REPOSITORY, "library"), library, { recursive: true });
+// definition names its PDF by a path relative to itself, so the sources come
+// too. The PDF is signed with the test passphrase, since only the lawyer can
+// sign it with theirs.
+const library = await signedCopyOfRepositoryLibrary();
 const tool = await startTool(library);
 test.after(() => tool.stop());
 
