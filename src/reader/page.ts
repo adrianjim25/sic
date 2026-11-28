@@ -9,7 +9,7 @@
 // top what refers to it, each entry with the words that make the reference.
 
 import type { Address } from "../library/address.ts";
-import { formatAddress, formatIdentity } from "../library/address.ts";
+import { formatAddress, formatIdentity, provisionLink } from "../library/address.ts";
 import type {
   CrossReference,
   BaseTextReport,
@@ -25,8 +25,11 @@ import type {
 } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
+import type { StatusMark, TextStatus } from "../library/status.ts";
+import { describeBill, describeOfficial, describeStatus, formatPages, markOf, textStatusOf } from "../library/status.ts";
+import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
 
-export function renderReaderPage({ library, checkReport }: LibraryBuild): string {
+export function renderReaderPage({ library, checkReport }: LibraryBuild, watch: Watch): string {
   const links = new Links(library.bodiesOfLaw);
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
@@ -34,7 +37,7 @@ export function renderReaderPage({ library, checkReport }: LibraryBuild): string
       const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
       if (!body || !report.check?.passed) return renderNotServed(report);
       served.push(body);
-      return renderBodyOfLaw(body, report.check, links);
+      return renderBodyOfLaw(body, report.check, links, report.pdf !== undefined, watch.get(body.shortName));
     })
     .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
@@ -163,12 +166,13 @@ function renderNotServed(report: BaseTextReport): string {
 </section>`;
 }
 
-function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck, links: Links): string {
+function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck, links: Links, hasPages: boolean, watch: BodyOfLawWatch | undefined): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
   parts.push(
     `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
   );
+  parts.push(renderWatch(watch));
   // Front matter and compiler's notes are shown apart from the provisions and have no address.
   if (body.frontMatter.length > 0) parts.push(renderAside("front-matter", body.frontMatter));
   if (body.compilersNotes.length > 0) parts.push(renderAside("compilers-notes", body.compilersNotes, "Compiler's note"));
@@ -184,7 +188,7 @@ function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck, links: Li
     previous = provision.structure;
     const group = groupStartingAt.get(provision.address.number);
     if (group) parts.push(renderRuleGroup(body, group, links));
-    parts.push(renderCard(body, provision, links));
+    parts.push(renderCard(body, provision, links, hasPages, watch));
   }
   parts.push(`</section>`);
   return parts.join("\n");
@@ -239,15 +243,98 @@ function renderParagraphs(numbered: NumberedText, links?: Links): string {
 // The stylesheet indents up to this many steps; anything deeper shows at the deepest.
 const MAX_DEPTH = 4;
 
-function renderCard(body: BuiltBodyOfLaw, provision: Provision, links: Links): string {
+function renderCard(body: BuiltBodyOfLaw, provision: Provision, links: Links, hasPages: boolean, watch: BodyOfLawWatch | undefined): string {
   const paragraphs = renderParagraphs(provision, links);
+  const status = textStatusOf(body, provision, watch);
   return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
+<header class="card-head">
 ${renderHeading(body, provision)}
+<div class="card-tools">
+${renderStatus(status, formatAddress(provision.address))}
+<a class="copy-link" href="${escapeHtml(provisionLink(provision.identity, provision.address))}" title="Copy a link that opens this provision, even after a renumbering">Copy link</a>
+<button type="button" class="copy-text" title="Copy the words, with the address and the text status">Copy text</button>
+</div>
+</header>
+<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 ${links.renderReferredToBy(provision)}
 <div class="text">
 ${paragraphs}
 </div>
+${hasPages ? renderOfficialPage(body, provision) : ""}
 </article>`;
+}
+
+/**
+ * The official pages a provision came from, shown beside its card when the
+ * lawyer opens them. The Reader's script loads each image only then; the tool
+ * renders it from the verified PDF at that moment.
+ */
+function renderOfficialPage(body: BuiltBodyOfLaw, provision: Provision): string {
+  const images = provision.pages
+    .map((page) => `<img data-src="/page/${encodeURIComponent(body.shortName)}/${page}.png" alt="Page ${page} of the base PDF">`)
+    .join("\n");
+  return `<details class="official-page">
+<summary>Official page (${escapeHtml(formatPages(provision.pages))})</summary>
+${images}
+</details>`;
+}
+
+/** What copy text copies: the heading, the words as paragraphs indented as the card shows them, the address, and the text status. */
+function copyText(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus): string {
+  return [
+    `${body.provisionWord} ${provision.address.number} ${provision.title}`,
+    "",
+    provision.text.map((p) => "    ".repeat(p.depth) + p.words).join("\n\n"),
+    "",
+    formatAddress(provision.address),
+    describeStatus(status),
+  ].join("\n");
+}
+
+/** The body of law's "amendments checked through" date, and anything in the watch's file that could not be used. */
+function renderWatch(watch: BodyOfLawWatch | undefined): string {
+  const checked = watch?.amendmentsCheckedThrough;
+  const lines = [
+    checked === undefined
+      ? `<p class="watch">No check of the legislature's record for amendments is recorded.</p>`
+      : `<p class="watch">Amendments checked through <time datetime="${escapeHtml(checked)}">${escapeHtml(checked)}</time>.</p>`,
+  ];
+  if (watch?.unreadable !== undefined) {
+    lines.push(`<p class="problem">The amendment watch's file for this body of law could not be read: ${escapeHtml(watch.unreadable)} No bill awaiting signature is shown.</p>`);
+  }
+  for (const problem of watch?.problems ?? []) lines.push(`<p class="problem">${escapeHtml(problem)}</p>`);
+  return lines.join("\n");
+}
+
+const MARK_LABEL: Record<StatusMark, string> = {
+  attention: "Bill awaiting signature",
+  unconfirmed: "Later laws not shown",
+};
+
+/** The status mark, which opens to show what is vouched for about the text. */
+function renderStatus(status: TextStatus, address: string): string {
+  const mark = markOf(status);
+  const { source } = status;
+  const rows: [string, string][] = [
+    ["Source", source.compilation],
+    ["Publisher", source.publisher],
+    ["Publisher's statement of how current it is", `“${source.upToDate}”`],
+    ["Official", describeOfficial(source.official)],
+    ["Page", formatPages(source.pages)],
+    ["Amendments checked through", status.amendmentsCheckedThrough ?? "No check is recorded."],
+    ["Later laws", "Not recorded in the Library yet: this body of law has no amendment register, so a later law that changed these words is not shown."],
+    ...status.pendingBills.map((flag): [string, string] => [
+      "Bill awaiting signature",
+      describeBill(flag) + (flag.addressAtTheTime === address ? "" : ` (it named this provision ${flag.addressAtTheTime})`),
+    ]),
+  ];
+  const list = rows.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${escapeHtml(value)}</dd>`).join("\n");
+  return `<details class="status" data-status="${mark}">
+<summary class="status-mark">${escapeHtml(MARK_LABEL[mark])}</summary>
+<dl class="status-detail">
+${list}
+</dl>
+</details>`;
 }
 
 /** The id of an address's card, or of an inciso's first paragraph: "rpc-52.2", "rpc-52.2(e)". */

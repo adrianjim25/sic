@@ -37,3 +37,13 @@ export function formatAddress(address: Address): string {
 export function formatIdentity(identity: ProvisionIdentity): string {
   return `${identity.bodyOfLaw} ${identity.numberOnEntry} from ${identity.source}`;
 }
+
+/**
+ * The link the tool makes to a provision (issue #1, "Links made by the tool"):
+ * it carries the provision identity and the address at the time, so it opens
+ * the same provision after a law renumbers it.
+ */
+export function provisionLink(identity: ProvisionIdentity, address: Address): string {
+  const query = new URLSearchParams({ identity: formatIdentity(identity), address: formatAddress(address) });
+  return `/provision?${query.toString().replace(/\+/g, "%20")}`;
+}

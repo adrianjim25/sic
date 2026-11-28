@@ -13,6 +13,10 @@ const definition: BodyOfLawDefinition = {
     language: "es",
     file: "texto.txt",
     source: "compilacion-2025",
+    compilation: "Compilación de la Ley de Huertos Comunitarios, 2025",
+    publisher: "Junta de Huertos Comunitarios de Villa Inventada",
+    upToDate: "Actualizada hasta el 1 de enero de 2025",
+    official: { says: "not official", words: "Esta compilación no es oficial." },
   },
   provision: {
     word: "Artículo",

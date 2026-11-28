@@ -8,6 +8,7 @@
   --muted: #5f6670;
   --rule: #e3e0d8;
   --accent: #2f5d50;
+  --attention: #a3471b;
   color-scheme: light;
 }
 
@@ -19,6 +20,7 @@
     --muted: #a0a6ad;
     --rule: #33373c;
     --accent: #8cc2b0;
+    --attention: #f0a070;
     color-scheme: dark;
   }
 }
@@ -105,6 +107,100 @@ p.check {
   background: var(--card);
   font: 0.9rem/1.5 system-ui, sans-serif;
   overflow-wrap: anywhere;
+}
+
+/* The amendments checked through date, and what the watch's file could not give. */
+p.watch {
+  margin: -1rem 0 1.5rem;
+  font: 0.8rem/1.4 system-ui, sans-serif;
+  color: var(--muted);
+}
+p.check + p.watch { margin-top: -1.25rem; }
+.body-of-law > p.problem {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--attention);
+  background: var(--card);
+  font: 0.85rem/1.5 system-ui, sans-serif;
+}
+
+/* A card's header: its heading, then the status mark, copy link and copy text. */
+.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-bottom: 0.5rem; }
+.card-head h3 { flex: 1 1 18rem; margin: 0; }
+.card-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; font: 0.75rem/1.4 system-ui, sans-serif; }
+.card-tools a.copy-link, .card-tools button.copy-text {
+  color: var(--muted);
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.1rem 0.45rem;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.card-tools a.copy-link:hover, .card-tools button.copy-text:hover { color: var(--ink); border-color: var(--muted); }
+
+/* The status mark: a dot and a word, which open to what is vouched for. */
+details.status { position: relative; }
+details.status > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  color: var(--muted);
+}
+details.status > summary::-webkit-details-marker { display: none; }
+details.status > summary::before {
+  content: "";
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+}
+details.status[data-status="attention"] > summary { color: var(--attention); font-weight: 600; }
+details.status[data-status="attention"] > summary::before { background: var(--attention); border-color: var(--attention); }
+details.status[open] > .status-detail {
+  /* It opens rightwards, over the card, clear of the chapter rail on the left. */
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  width: min(28rem, 85vw);
+  margin: 0.35rem 0 0;
+  padding: 0.75rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.3rem 0.75rem;
+}
+.status-detail dt { color: var(--muted); }
+.status-detail dd { margin: 0; color: var(--ink); }
+
+/* The official page, beside the card's words once it is opened. */
+details.official-page { margin-top: 0.75rem; font: 0.8rem/1.4 system-ui, sans-serif; }
+details.official-page > summary { cursor: pointer; color: var(--muted); }
+details.official-page img { display: block; width: 100%; height: auto; margin-top: 0.5rem; border: 1px solid var(--rule); background: #fff; }
+@media (min-width: 70rem) {
+  main:has(details.official-page[open]) { max-width: 76rem; }
+  .provision:has(> details.official-page[open]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 1.5rem;
+  }
+  .provision:has(> details.official-page[open]) > :not(details.official-page) { grid-column: 1; }
+  /* The page spans every row the card's other parts take, however many there are. */
+  .provision > details.official-page[open] { grid-column: 2; grid-row: 1 / span 12; margin-top: 0; }
+}
+details.official-page img:not([src]) { display: none; }
+details.official-page .page-problem {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--attention);
+  background: var(--card);
+  color: var(--ink);
 }
 
 /* Cross-references: a link to the card named, with a peek beside it. Words

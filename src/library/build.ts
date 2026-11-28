@@ -20,7 +20,7 @@
 // the patterns each definition gives, and resolved against the whole Library
 // (cross-references.ts).
 
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -29,6 +29,7 @@ import { promisify } from "node:util";
 import type { Address, ProvisionIdentity } from "./address.ts";
 import { formatAddress } from "./address.ts";
 import type {
+  BaseTextSource,
   BodyOfLawDefinition,
   HeadingForm,
   IncisoForm,
@@ -39,6 +40,7 @@ import type {
 } from "./definition.ts";
 import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
+import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
 import { checkPatterns, linkCrossReferences } from "./cross-references.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
@@ -57,6 +59,8 @@ export interface BuiltBodyOfLaw {
   title: string;
   /** The word that heads a provision, as printed, so the Reader can head a card without knowing it. */
   provisionWord: string;
+  /** What the base text's publisher says about it, which every provision's text status shows. */
+  baseText: { language: "es" } & BaseTextSource;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
   frontMatter: string[];
   /** Compiler's notes set aside by the definition's rules, one string per paragraph. They are never a provision's words. */
@@ -149,6 +153,19 @@ export interface BaseTextReport {
   check?: MechanicalCheck;
   /** The cross-reference patterns and their examples, checked; and, for a body of law in the Library, what the references found need checked. */
   crossReferences?: Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> & Partial<FoundReport>;
+  /** The base PDF the served text was read from, when the base text is a PDF and passed the mechanical check. */
+  pdf?: ServedPdf;
+}
+
+/**
+ * Where a served body of law's base PDF is, and how many pages it has. Its
+ * official pages are rendered from it on request, only from bytes that still
+ * have the signed fingerprint the build verified (`signed.sha256`), and never
+ * stored (ADR 0004).
+ */
+export interface ServedPdf {
+  path: string;
+  pages: number;
 }
 
 /** The result of the mechanical check on one base text. */
@@ -220,7 +237,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
       const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
       if (outcome.passed) {
         bodiesOfLaw.push(body);
-        reports.push({ ...report, ...howRead, crossReferences: patterns });
+        reports.push({ ...report, ...howRead, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
       } else {
         const problem = `The mechanical check failed. ${outcome.difference}`;
         reports.push({ ...report, ...howRead, problem, crossReferences: patterns });
@@ -301,7 +318,7 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
 async function readBaseText(
   path: string,
   key: VerificationKeyOutcome,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn }> {
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn; pdf?: ServedPdf }> {
   const file = basename(path);
   let bytes: Buffer;
   try {
@@ -340,6 +357,7 @@ async function readBaseText(
       secondReading: second,
       secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
       signed,
+      pdf: { path, pages: first.split("\f").filter((page, i, all) => i < all.length - 1 || page.trim() !== "").length },
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "pdftotext") {
@@ -350,22 +368,8 @@ async function readBaseText(
 }
 
 /** pdftotext's reading of a PDF given as bytes on its standard input, so it reads exactly the bytes that were checked. */
-function pdftotext(options: string[], pdf: Buffer): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn("pdftotext", [...options, "-", "-"], { stdio: ["pipe", "pipe", "pipe"] });
-    const out: Buffer[] = [];
-    let stderr = "";
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
-    child.once("error", reject);
-    // pdftotext may stop reading early, as when it refuses an option; its exit says why.
-    child.stdin.on("error", () => {});
-    child.once("close", (code) => {
-      if (code === 0) resolve(Buffer.concat(out).toString("utf8"));
-      else reject(new Error(stderr.trim() || `pdftotext exited with code ${code}`));
-    });
-    child.stdin.end(pdf);
-  });
+async function pdftotext(options: string[], pdf: Buffer): Promise<string> {
+  return (await runPoppler("pdftotext", [...options, "-", "-"], pdf)).toString("utf8");
 }
 
 /** A heading and the paragraphs under it, before rule groups are told apart. */
@@ -561,6 +565,7 @@ function splitBodyOfLaw(
       shortName: definition.shortName,
       title: definition.title,
       provisionWord: definition.provision.word,
+      baseText: { language: definition.baseText.language, ...sourceOf(definition.baseText) },
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
       ruleGroups: builtGroups,
@@ -773,4 +778,9 @@ function headingPattern(form: HeadingForm): RegExp {
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** What a base text's publisher says about it, and nothing else the definition gives. */
+function sourceOf({ compilation, publisher, upToDate, official }: BaseTextSource): BaseTextSource {
+  return { compilation, publisher, upToDate, official };
 }

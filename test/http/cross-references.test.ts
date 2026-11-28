@@ -76,8 +76,10 @@ function idOf(address: string): string {
   return address.replace(" ", "-");
 }
 
+/** The links in some HTML, leaving out a card's own copy link, which is a tool and not a cross-reference. */
 function linksIn(html: string): { href: string; words: string }[] {
-  return [...html.matchAll(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, href, words]) => ({
+  const links = [...html.matchAll(/<a\b([^>]*)\bhref="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].filter(([, before]) => !/class="copy-link"/.test(before));
+  return links.map(([, , href, words]) => ({
     href: href.replace(/&quot;/g, '"').replace(/&amp;/g, "&"),
     words: visibleText(words),
   }));

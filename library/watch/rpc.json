@@ -1,0 +1,26 @@
+{
+  "amendmentsCheckedThrough": "2026-11-26",
+  "pendingBills": [
+    {
+      "bill": "P. de la C. 887",
+      "sentToGovernor": "2026-11-17",
+      "touches": [{ "identity": "rpc 40.2 from compilacion-2023", "addressAtTheTime": "rpc 40.2" }]
+    },
+    {
+      "bill": "P. del S. 53",
+      "touches": [{ "identity": "rpc 60 from compilacion-2023", "addressAtTheTime": "rpc 60" }]
+    },
+    {
+      "bill": "P. de la C. 1393",
+      "touches": [{ "identity": "rpc 60 from compilacion-2023", "addressAtTheTime": "rpc 60" }]
+    },
+    {
+      "bill": "P. de la C. 1397",
+      "touches": [
+        { "identity": "rpc 37.2 from compilacion-2023", "addressAtTheTime": "rpc 37.2" },
+        { "identity": "rpc 37.5 from compilacion-2023", "addressAtTheTime": "rpc 37.5" },
+        { "identity": "rpc 37.6 from compilacion-2023", "addressAtTheTime": "rpc 37.6" }
+      ]
+    }
+  ]
+}

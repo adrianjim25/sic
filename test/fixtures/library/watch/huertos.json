@@ -1,0 +1,18 @@
+{
+  "amendmentsCheckedThrough": "2026-11-20",
+  "pendingBills": [
+    {
+      "bill": "P. de la C. 101",
+      "sentToGovernor": "2026-11-10",
+      "touches": [{ "identity": "huertos 4-A from compilacion-2025", "addressAtTheTime": "huertos 4-A" }],
+      "wording": "TEXTO DEL PROYECTO QUE EL READER NUNCA MUESTRA"
+    },
+    {
+      "bill": "P. del S. 202",
+      "touches": [
+        { "identity": "huertos 4-A from compilacion-2025", "addressAtTheTime": "huertos 4-A" },
+        { "identity": "huertos 5 from compilacion-2025", "addressAtTheTime": "huertos 5" }
+      ]
+    }
+  ]
+}

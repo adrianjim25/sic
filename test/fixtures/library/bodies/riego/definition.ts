@@ -20,6 +20,10 @@ const definition: BodyOfLawDefinition = {
     language: "es",
     file: "texto.txt",
     source: "reglamento-2025",
+    compilation: "Reglamento de Riego de los Huertos de Villa Inventada, 2025",
+    publisher: "Junta de Huertos Comunitarios de Villa Inventada",
+    upToDate: "Vigente al 1 de marzo de 2025",
+    official: { says: "official", words: "Texto oficial publicado por la Junta." },
   },
   provision: {
     word: "Norma",

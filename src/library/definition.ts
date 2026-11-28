@@ -106,7 +106,7 @@ export interface BodyOfLawDefinition {
     file: string;
     /** The source that brings the provisions in, named in each provision identity. */
     source: string;
-  };
+  } & BaseTextSource;
   /** How a provision's heading is printed. */
   provision: HeadingForm;
   /** The levels of structure above a provision, outermost first. */
@@ -241,4 +241,20 @@ export interface SpacingFix {
   printed: string;
   /** The same words with the gaps closed. It may differ from `printed` only by spaces taken out. */
   reads: string;
+}
+
+/**
+ * What a base text's publisher says about it, in the publisher's own words
+ * where it has them. Every card's text status shows it (issue #1, "Text
+ * status"; ADR 0005).
+ */
+export interface BaseTextSource {
+  /** The compilation's name as the Reader shows it. */
+  compilation: string;
+  /** Who published it. */
+  publisher: string;
+  /** The publisher's own statement of how up to date the text is, in its words: "hasta marzo de 2023". */
+  upToDate: string;
+  /** Whether the publisher calls the text official, with its own words when it says either. */
+  official: { says: "official" | "not official"; words: string } | { says: "nothing" };
 }

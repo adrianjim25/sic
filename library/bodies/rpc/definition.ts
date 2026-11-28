@@ -36,6 +36,12 @@ const definition: BodyOfLawDefinition = {
     language: "es",
     file: "../../sources/rpc/reglas-de-procedimiento-civil-marzo-2023.es.pdf",
     source: "compilacion-2023",
+    // From the title page and the Secretariado's footnote on it (page 1).
+    compilation: "Reglas de Procedimiento Civil de Puerto Rico (según enmendadas)",
+    publisher: "Secretariado de la Conferencia Judicial y Notarial del Tribunal Supremo de Puerto Rico",
+    upToDate: "contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023",
+    // The PDF does not call itself official, nor say that it is not.
+    official: { says: "nothing" },
   },
   provision: {
     word: "Regla",

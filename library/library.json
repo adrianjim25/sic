@@ -4,6 +4,15 @@
       "shortName": "rpc",
       "title": "Reglas de Procedimiento Civil de Puerto Rico",
       "provisionWord": "Regla",
+      "baseText": {
+        "language": "es",
+        "compilation": "Reglas de Procedimiento Civil de Puerto Rico (según enmendadas)",
+        "publisher": "Secretariado de la Conferencia Judicial y Notarial del Tribunal Supremo de Puerto Rico",
+        "upToDate": "contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023",
+        "official": {
+          "says": "nothing"
+        }
+      },
       "frontMatter": [
         "REGLAS DE PROCEDIMIENTO CIVIL DE PUERTO RICO (según enmendadas)1",
         "REGLAS DE PROCEDIMIENTO CIVIL DE PUERTO RICO"
