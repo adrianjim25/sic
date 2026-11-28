@@ -110,17 +110,30 @@ const definition: BodyOfLawDefinition = {
       {
         name: "An inciso of this rule",
         reads: "incisos here",
-        pattern: new RegExp(
-          String.raw`\b(?:sub)?incisos?\s+(?<incisos>${LABELS})(?:\s+(?:de\s+esta\s+regla|de\s+este\s+inciso|anteriores|anterior|que\s+anteceden|que\s+antecede))?`,
-          "u",
-        ),
+        within: "provision",
+        pattern: new RegExp(String.raw`\b(?:sub)?incisos?\s+(?<incisos>${LABELS})\s+de\s+esta\s+regla`, "u"),
         examples: [
           { phrase: "inciso (a) de esta regla", names: ["(a)"] }, // 4.3
           { phrase: "incisos (a) y (b) de esta regla", names: ["(a)", "(b)"] }, // 59.2
+        ],
+      },
+      {
+        name: "An inciso of this inciso",
+        reads: "incisos here",
+        within: "inciso",
+        pattern: new RegExp(String.raw`\b(?:sub)?incisos?\s+(?<incisos>${LABELS})\s+de\s+este\s+inciso`, "u"),
+        examples: [
+          { phrase: "subincisos (1), (2) y (3) de este inciso", names: ["(1)", "(2)", "(3)"] }, // 34.3
+        ],
+      },
+      {
+        name: "An inciso named by label",
+        reads: "incisos here",
+        pattern: new RegExp(String.raw`\b(?:sub)?incisos?\s+(?<incisos>${LABELS})(?:\s+(?:anteriores|anterior|que\s+anteceden|que\s+antecede))?`, "u"),
+        examples: [
           { phrase: "incisos (a) al (e) que anteceden", names: ["(a) to (e)"] }, // 4.5
           { phrase: "subinciso (5) anterior", names: ["(5)"] }, // 4.5
           { phrase: "inciso (a) que antecede", names: ["(a)"] }, // 27.7
-          { phrase: "subincisos (1), (2) y (3) de este inciso", names: ["(1)", "(2)", "(3)"] }, // 34.3
           { phrase: "inciso (j)", names: ["(j)"] }, // 63.2
         ],
       },

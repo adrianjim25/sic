@@ -45,7 +45,9 @@ Found by the definition's fixed patterns. Every example phrase was run through i
 
 - A rule by number (provisions): "Regla 47", "Reglas 43.1, 44.1, 47, 48.2, 48.4, 49.2 y 52.2", "Regla 15.2(b)", "Regla 4.3(b)(2) y (5)", "Regla 20.2(a) o (b)", "Reglas 27.6 ó 28", "Regla 63.1 (a) a (i)", "Regla 72 de Procedimiento Civil de 1979"
 - Incisos of a rule (provisions): "inciso (b) de la Regla 34.3", "incisos (1) al (6) de la Regla 10.2"
-- An inciso of this rule (incisos here): "inciso (a) de esta regla", "incisos (a) y (b) de esta regla", "incisos (a) al (e) que anteceden", "subinciso (5) anterior", "inciso (a) que antecede", "subincisos (1), (2) y (3) de este inciso", "inciso (j)"
+- An inciso of this rule (incisos here): "inciso (a) de esta regla", "incisos (a) y (b) de esta regla"
+- An inciso of this inciso (incisos here): "subincisos (1), (2) y (3) de este inciso"
+- An inciso named by label (incisos here): "incisos (a) al (e) que anteceden", "subinciso (5) anterior", "inciso (a) que antecede", "inciso (j)"
 - The inciso before (inciso before): "inciso anterior", "subincisos (1), (2) y (3) del inciso anterior"
 - A rule or inciso named before (points back): "dicha regla", "dicho inciso"
 - A body of law the Library does not hold (body of law): "Reglas de Evidencia", "Reglas de Procedimiento Civil de 1979", "Código de Enjuiciamiento Civil", "Ley Núm. 39 de 20 de abril de 1942"

@@ -66,11 +66,22 @@ const definition: BodyOfLawDefinition = {
       {
         name: "An inciso of this norma",
         reads: "incisos here",
-        pattern: new RegExp(String.raw`\bincisos?\s+(?<incisos>${LABELS})(?:\s+de\s+esta\s+norma)?`, "u"),
-        examples: [
-          { phrase: "inciso (a) de esta norma", names: ["(a)"] },
-          { phrase: "incisos (a) y (b)", names: ["(a)", "(b)"] },
-        ],
+        within: "provision",
+        pattern: new RegExp(String.raw`\bincisos?\s+(?<incisos>${LABELS})\s+de\s+esta\s+norma`, "u"),
+        examples: [{ phrase: "inciso (a) de esta norma", names: ["(a)"] }],
+      },
+      {
+        name: "An inciso of this inciso",
+        reads: "incisos here",
+        within: "inciso",
+        pattern: new RegExp(String.raw`\b(?:sub)?incisos?\s+(?<incisos>${LABELS})\s+de\s+este\s+inciso`, "u"),
+        examples: [{ phrase: "subinciso (2) de este inciso", names: ["(2)"] }],
+      },
+      {
+        name: "An inciso named by label",
+        reads: "incisos here",
+        pattern: new RegExp(String.raw`\bincisos?\s+(?<incisos>${LABELS})`, "u"),
+        examples: [{ phrase: "incisos (a) y (b)", names: ["(a)", "(b)"] }],
       },
       {
         name: "The inciso before",

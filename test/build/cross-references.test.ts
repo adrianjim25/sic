@@ -241,6 +241,39 @@ test("a range that crosses a rule group's heading covers the provisions between 
   assert.deepEqual(range.targets.map((t) => formatAddress(t.address)), ["riego 1", "riego 2.1", "riego 2.2"]);
 });
 
+test("\"de este inciso\" names an inciso inside the one that holds the words, and is flagged, not linked elsewhere, when it is not there", async () => {
+  const library = await copyOfFixture();
+  // Norma 6 has a (2) under (a) and under (c), but none under (b).
+  const norma6 = [
+    "Norma 6. Parcelas escolares.",
+    "(a) Las escuelas solicitan parcela:",
+    "(1) por escrito;",
+    "(2) antes de marzo.",
+    "(b) Las parcelas escolares se asignan:",
+    "(1) conforme al subinciso (2) de este inciso.",
+    "(c) Las escuelas devuelven la parcela:",
+    "(1) según el subinciso (2) de este inciso;",
+    "(2) al terminar el curso.",
+  ].join("\n\n");
+  await rewrite(library, "riego", "texto.txt", (t) => `${t.trimEnd()}\n\n${norma6}\n`);
+  await signWithTestPassphrase(library, join(library, "bodies", "riego", "texto.txt"));
+  const build = await buildLibrary(library);
+  const norma = numbered(body(build.library, "riego"), "6");
+  const [inB, inC] = references(norma).filter((r) => r.words === "subinciso (2) de este inciso");
+  assert.ok(inB && inB.kind === "refers" && inC && inC.kind === "refers");
+
+  // In (b)(1) there is no (b)(2): the reference goes to Norma 6 with a flag, never to (a)(2) or (c)(2).
+  assert.deepEqual(
+    inB.targets.map((t) => ({ address: formatAddress(t.address), status: t.status, inciso: t.status === "inciso not found" ? t.inciso : undefined })),
+    [{ address: "riego 6", status: "inciso not found", inciso: "(2)" }],
+  );
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "riego");
+  assert.ok(report?.crossReferences?.incisosNotFound?.some((n) => n.provision === "riego 6" && n.inciso === "(2)"));
+
+  // In (c)(1), (c)(2) is there.
+  assert.deepEqual(inC.targets.map((t) => [formatAddress(t.address), t.status]), [["riego 6(c)(2)", "found"]]);
+});
+
 test("two bodies of law cited by the same name stop the build", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", "definition.ts", (d) => d.replace('citedAs: ["Reglamento de Riego"]', 'citedAs: ["Ley de Huertos Comunitarios"]'));

@@ -379,14 +379,16 @@ function resolve(
   };
   const { pattern } = match;
   if (pattern.reads === "incisos here") {
-    const context = contextOf(own, numbered, paragraph);
-    return reading.pieces.flatMap((piece) => resolveIncisos(numbered, own, piece, context).map((r) => placed(r, piece)));
+    // A pattern may say the incisos are counted from the provision's top level, or stay inside the incisos that hold the words.
+    const [context, scope]: [string[], Scope] =
+      pattern.within === "provision" ? [[], "exact"] : [contextOf(own, numbered, paragraph), pattern.within === "inciso" ? "inside" : "nearest"];
+    return reading.pieces.flatMap((piece) => resolveIncisos(numbered, own, piece, context, scope).map((r) => placed(r, piece)));
   }
   if (pattern.reads === "inciso before") {
     const before = incisoBefore(numbered, own, contextOf(own, numbered, paragraph), pattern.level);
     if (before === undefined) return [placed({ address: numbered.address, status: "inciso not found", inciso: match.words })];
     if (reading.pieces.length === 0) return [placed({ address: { ...numbered.address, inciso: before.join("") }, status: "found" })];
-    return reading.pieces.flatMap((piece) => resolveIncisos(numbered, own, piece, before, true).map((r) => placed(r, piece)));
+    return reading.pieces.flatMap((piece) => resolveIncisos(numbered, own, piece, before, "exact").map((r) => placed(r, piece)));
   }
   return reading.pieces.flatMap((piece) => resolveNumbered(target, piece).map((r) => placed(r, piece)));
 }
@@ -399,7 +401,7 @@ function resolveNumbered(body: HeldBody, piece: Piece): Resolved[] {
   const numbered = from.number === undefined ? undefined : body.get(from.number);
   if (sameNumber && numbered) {
     // A range of incisos inside one provision: "63.1(a) a (i)".
-    return resolveIncisos(numbered, body, piece, [], true);
+    return resolveIncisos(numbered, body, piece, [], "exact");
   }
   // A range of provisions, expanded against the Library's order and never by arithmetic.
   const first = from.number === undefined ? -1 : body.inOrder.findIndex((n) => n.address.number === from.number);
@@ -425,21 +427,26 @@ function resolveItem(body: HeldBody, item: Item): Resolved {
 }
 
 /**
- * Incisos named by label inside one provision, one or a range. Each label is
- * looked for inside the incisos that hold the words, innermost first, so that
- * "(5)" in 4.5(b) is 4.5(b)(5); then anywhere in the provision, nearest the
- * words first. With `exact`, the labels are inside `context` and nowhere else.
+ * Where labels are looked for, against `context`, the labels of an inciso:
+ * - `exact`: right inside `context` and nowhere else.
+ * - `inside`: inside the incisos `context` names, innermost first, never at the provision's top level or elsewhere.
+ * - `nearest`: inside the incisos `context` names, innermost first, so that
+ *   "(5)" in 4.5(b) is 4.5(b)(5); then at the top level; then anywhere in the
+ *   provision.
  */
-function resolveIncisos(numbered: NumberedText, body: HeldBody, piece: Piece, context: string[], exact = false): Resolved[] {
+type Scope = "exact" | "inside" | "nearest";
+
+/** Incisos named by label inside one provision, one or a range, looked for as `scope` says. A label not found there is flagged. */
+function resolveIncisos(numbered: NumberedText, body: HeldBody, piece: Piece, context: string[], scope: Scope): Resolved[] {
   const chains = numbered.text.map((p) => p.inciso);
   const find = (labels: string[]): string | undefined => {
     const has = (chain: string) => chains.includes(chain);
-    for (let depth = context.length; depth >= 0; depth--) {
+    const shallowest = scope === "exact" ? context.length : scope === "inside" ? 1 : 0;
+    for (let depth = context.length; depth >= shallowest; depth--) {
       const chain = [...context.slice(0, depth), ...labels].join("");
       if (has(chain)) return chain;
-      if (exact) break;
     }
-    if (exact) return undefined;
+    if (scope !== "nearest") return undefined;
     const suffix = labels.join("");
     return chains.find((c): c is string => c !== undefined && c.endsWith(suffix) && body.labelsOf(c).length >= labels.length);
   };

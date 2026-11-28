@@ -2425,7 +2425,7 @@
                 "start": 342,
                 "end": 364
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso named by label",
               "kind": "refers",
               "targets": [
                 {
@@ -2451,7 +2451,7 @@
                 "start": 76,
                 "end": 108
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso named by label",
               "kind": "refers",
               "targets": [
                 {
@@ -3847,7 +3847,7 @@
                 "start": 144,
                 "end": 173
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso named by label",
               "kind": "refers",
               "targets": [
                 {
@@ -8238,7 +8238,7 @@
                 "start": 98,
                 "end": 121
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso named by label",
               "kind": "refers",
               "targets": [
                 {
@@ -9844,7 +9844,7 @@
                 "start": 215,
                 "end": 255
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso of this inciso",
               "kind": "refers",
               "targets": [
                 {
@@ -13043,7 +13043,7 @@
                 "start": 353,
                 "end": 372
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso named by label",
               "kind": "refers",
               "targets": [
                 {
@@ -13095,7 +13095,7 @@
                 "start": 892,
                 "end": 902
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso named by label",
               "kind": "refers",
               "targets": [
                 {
@@ -17758,7 +17758,7 @@
                 "start": 277,
                 "end": 287
               },
-              "pattern": "An inciso of this rule",
+              "pattern": "An inciso named by label",
               "kind": "refers",
               "targets": [
                 {
