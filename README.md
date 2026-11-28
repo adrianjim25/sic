@@ -78,15 +78,27 @@ The same process that serves the Reader serves agent access at <http://127.0.0.1
 claude mcp add --transport http lex-workbench http://127.0.0.1:4317/mcp
 ```
 
-Then, with the tool running (`npm start`), type `/mcp` in Claude Code: `lex-workbench` should show as connected, with five tools. An agent can fetch a provision by its address (`rpc 52.2`, `rpc 52.2(e)`), search by words, and list the bodies of law, their chapters and their provisions. Each answer has the exact words, the text status, the amendment register's number and signing date, and a link that opens the Reader at the provision. An unknown address or words not found return nothing, said plainly, and a provision whose amendment is not approved returns no wording, with the reason and a link to the law. No tool writes anything.
+Then, with the tool running (`npm start`), type `/mcp` in Claude Code: `lex-workbench` should show as connected, with six tools. An agent can fetch a provision by its address (`rpc 52.2`, `rpc 52.2(e)`), check a quotation against it, search by words, and list the bodies of law, their chapters and their provisions. Each answer has the exact words, the text status, the amendment register's number and signing date, and a link that opens the Reader at the provision. An unknown address or words not found return nothing, said plainly, and a provision whose amendment is not approved returns no wording, with the reason and a link to the law. No tool writes anything.
 
 Claude Code reaches the tool only while it is running; start it first. If you started it on another port with `--port`, use that port in the address. To remove it: `claude mcp remove lex-workbench`.
+
+### Connecting Codex
+
+Codex connects to the same running tool, at the same address ([issue #25](https://github.com/adrianjim25/lex-workbench/issues/25)). It gets the same six tools and the same instructions for agents, so Codex and Claude Code quote the same words, with the same text status and the same Reader links. Add it to Codex once:
+
+```bash
+codex mcp add lex-workbench --url http://127.0.0.1:4317/mcp
+```
+
+This writes the entry to `~/.codex/config.toml`, so Codex has it in every folder, not only this one. Codex then says the server "may or may not require login"; it does not, since only programs on this computer can reach it, so skip `codex mcp login`. Then, with the tool running (`npm start`), type `/mcp` in Codex: `lex-workbench` should be listed with its six tools. `codex mcp list` shows the entry from a terminal.
+
+As with Claude Code, Codex reaches the tool only while it is running, and a tool started with `--port` needs that port in the address. To remove it: `codex mcp remove lex-workbench`.
 
 ## Where things are
 
 - [`src/`](src/): the tool. `src/main.ts` starts it; `src/passphrase.ts` is the lawyer's passphrase command (setup, signing and approving); `src/library/` is the Library build; `src/reader/` is the Reader; `src/agent/` is agent access.
 - [`library/`](library/): the bodies of law the tool holds, and the record of the last build.
-- [`test/`](test/): tests of the Library build (`test/build/`), of the running tool over HTTP (`test/http/`) and of the passphrase command as the lawyer runs it (`test/commands/`). The fixture body of law is in `test/fixtures/library/`; its key is set up from a test passphrase in `test/fixtures/passphrase.ts`.
+- [`test/`](test/): tests of the Library build (`test/build/`), of the running tool over HTTP (`test/http/`, with agent access as Claude Code and as Codex reach it) and of the passphrase command as the lawyer runs it (`test/commands/`). The fixture body of law is in `test/fixtures/library/`; its key is set up from a test passphrase in `test/fixtures/passphrase.ts`.
 - [`GLOSSARY.md`](GLOSSARY.md): the project's vocabulary. Use these terms.
 - [`docs/adr/`](docs/adr/): decisions that would be costly to reverse, with the reasons.
 - [`docs/research/2026-11-26-fact-check-gemini-assessment.md`](docs/research/2026-11-26-fact-check-gemini-assessment.md): a fact-check of the assessment below, against primary sources.
