@@ -133,8 +133,6 @@ p.check {
 .rail a { color: var(--ink); text-decoration: none; }
 .rail a:hover .name { text-decoration: underline; }
 .rail .level { color: var(--accent); font-weight: 600; margin-right: 0.25rem; }
-.rail .name { text-transform: lowercase; }
-.rail .name::first-letter { text-transform: uppercase; }
 @media (min-width: 78rem) {
   .rail {
     position: fixed;

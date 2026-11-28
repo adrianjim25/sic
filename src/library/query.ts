@@ -39,12 +39,18 @@ function withoutProvisionWord(typed: string, word: string): string {
   return typed;
 }
 
+/** Where some words sit in a sentence: [start, end) positions into it. */
+export interface Span {
+  start: number;
+  end: number;
+}
+
 /** One sentence where the searched words appear, with each place they appear in it. */
 export interface Hit extends Found {
   /** The sentence as the Library holds it, or the title when the words are in the title. */
   sentence: string;
-  /** Where the words appear in the sentence, as [start, end) positions into it, in order. */
-  matches: { start: number; end: number }[];
+  /** Where the words appear in the sentence, in order. */
+  matches: Span[];
 }
 
 export interface SearchAnswer {
@@ -87,18 +93,22 @@ function inTextOrder(body: BuiltBodyOfLaw): NumberedText[] {
   });
 }
 
-/** A paragraph cut after each mark that ends a sentence, perhaps followed by a closing quote or bracket. */
+/**
+ * A paragraph cut after each full stop, question mark or exclamation mark,
+ * perhaps followed by a closing quote or bracket. A semicolon or colon does
+ * not end a sentence, so a list of incisos joined by them stays whole.
+ */
 function sentencesOf(paragraph: string): string[] {
   return paragraph
     .trim()
-    .split(/(?<=[.;:?!][”"’)\]]*)\s+/u)
+    .split(/(?<=[.?!][”"’)\]]*)\s+/u)
     .filter((sentence) => sentence !== "");
 }
 
 /** Where the folded words appear in a sentence, starting at the start of a word. */
-function placesIn(sentence: string, wanted: string): { start: number; end: number }[] {
+function placesIn(sentence: string, wanted: string): Span[] {
   const folded = fold(sentence);
-  const places: { start: number; end: number }[] = [];
+  const places: Span[] = [];
   let from = 0;
   for (;;) {
     const at = folded.text.indexOf(wanted, from);

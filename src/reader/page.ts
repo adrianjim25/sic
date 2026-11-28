@@ -69,15 +69,16 @@ export function anchorOf(address: Address): string {
 }
 
 /** The answer to a typed jump that does not land on one card: nothing has that number, or more than one body of law has it. */
-export function renderJumpAnswer(typed: string, found: Found[]): string {
+export function renderJumpAnswer(typedWithSpaces: string, found: Found[]): string {
+  const typed = typedWithSpaces.trim();
   if (found.length === 0) {
-    const what = typed.trim() === "" ? "No number was typed." : `No provision is numbered “${escapeHtml(typed.trim())}”.`;
+    const what = typed === "" ? "No number was typed." : `No provision is numbered “${escapeHtml(typed)}”.`;
     return renderPage("Jump", `<p class="nothing-found">${what} The Reader has not moved.</p>\n${backToReader}`);
   }
   const choices = found.map(({ body, numbered }) => `<li>${linkTo(body, numbered)} in ${escapeHtml(body.title)}</li>`);
   return renderPage(
     "Jump",
-    `<p>More than one body of law has a provision numbered “${escapeHtml(typed.trim())}”. Choose one:</p>\n<ul class="choices">\n${choices.join("\n")}\n</ul>\n${backToReader}`,
+    `<p>More than one body of law has a provision numbered “${escapeHtml(typed)}”. Choose one:</p>\n<ul class="choices">\n${choices.join("\n")}\n</ul>\n${backToReader}`,
   );
 }
 
