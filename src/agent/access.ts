@@ -213,6 +213,9 @@ class Answers {
     return json({
       words,
       results: hits.map(({ body, numbered, sentence }) => {
+        // A hit in words that are not current still names its provision, with the
+        // reason and no words: the lawyer chose this (issue #18), so the agent
+        // learns where to look and quotes nothing superseded.
         const withheld = this.withheld(body, numbered);
         return {
           address: formatAddress(numbered.address),
