@@ -3,7 +3,8 @@
 // - provisions/<short name>.txt, the plain list of every heading the build
 //   found, in order, with its pages, to review once against the PDF's headings;
 // - check-report.md, what the build did to each base text: the fingerprint
-//   the lawyer signed that it matched, how it was read,
+//   the lawyer signed that it matched, the amendment register it is served
+//   under, how it was read,
 //   which declared rules set lines aside and how many, and anything the
 //   lawyer should check against the PDF.
 //
@@ -16,6 +17,8 @@ import { join } from "node:path";
 import type { BaseTextReport, BuiltBodyOfLaw, CheckReport, LibraryBuild, NumberedText, StructureUnit } from "./build.ts";
 import { unitsEntered } from "./build.ts";
 import type { SetAsideRule } from "./definition.ts";
+import type { RegisterContents } from "./register.ts";
+import { describeTouch, LANGUAGES } from "./register.ts";
 
 export const PROVISION_LISTS_FOLDER = "provisions";
 export const CHECK_REPORT_FILE = "check-report.md";
@@ -125,6 +128,7 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
   if (report.signed !== undefined) {
     out.push(`Signed fingerprint: SHA-256 ${report.signed.sha256}, signed on ${report.signed.signedOn}; the file matches it.`, "");
   }
+  if (report.register !== undefined) out.push(...formatRegister(report.register), "");
   if (report.extraction !== undefined) out.push(`Read with: ${report.extraction}`, "");
   if (report.check !== undefined) {
     const { passed, on, reading } = report.check;
@@ -178,6 +182,25 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
   }
   if (report.crossReferences) out.push("", ...formatCrossReferences(report.crossReferences));
   return out;
+}
+
+/** The amendment register a body of law is served under, and what each law in it means for the base text. */
+function formatRegister(register: RegisterContents): string[] {
+  const out = [
+    `Amendment register: no. ${register.number}, signed on ${register.signedOn}. It names this base text's fingerprint, and its identity history holds ${register.identities.length} provision identities, which match the provisions found.`,
+  ];
+  if (register.laws.length === 0) return [...out, "", "It enters no law."];
+  return [
+    ...out,
+    "",
+    "Laws it enters, latest last. A law the base text does not include has no approved operation yet, so what it touches is served as superseded, or with no wording:",
+    "",
+    ...register.laws.map((law) => {
+      const included = LANGUAGES.map((language) => `${law.includedInBaseText[language] ? "in" : "not in"} the ${language} base text`)
+        .join(", ");
+      return `- ${law.law} (${law.link}), ${included}: ${law.touches.map(describeTouch).join("; ")}`;
+    }),
+  ];
 }
 
 /** The cross-reference patterns with their checked examples, and every reference the lawyer should check. */

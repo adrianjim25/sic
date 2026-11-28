@@ -1,0 +1,43 @@
+{
+  "bodyOfLaw": "rpc",
+  "laws": [
+    {
+      "law": "Ley 132-2025",
+      "link": "https://www.lexjuris.com/lexlex/Leyes2025/lexl2025132.htm",
+      "includedInBaseText": { "es": false },
+      "touches": [
+        { "operation": "add", "identity": "rpc 57.5 from ley-132-2025", "addressAtTheTime": "rpc 57.5", "after": "rpc 57.4 from compilacion-2023" },
+        { "operation": "renumber", "identity": "rpc 57.5 from compilacion-2023", "addressAtTheTime": "rpc 57.5", "becomes": "rpc 57.6" },
+        { "operation": "renumber", "identity": "rpc 57.6 from compilacion-2023", "addressAtTheTime": "rpc 57.6", "becomes": "rpc 57.7" },
+        { "operation": "renumber", "identity": "rpc 57.7 from compilacion-2023", "addressAtTheTime": "rpc 57.7", "becomes": "rpc 57.8" }
+      ]
+    },
+    {
+      "law": "Ley 22-2026",
+      "link": "https://www.lexjuris.com/lexlex/Leyes2026/lexl2026022.htm",
+      "includedInBaseText": { "es": false },
+      "touches": [{ "operation": "replace", "identity": "rpc 9.3 from compilacion-2023", "addressAtTheTime": "rpc 9.3" }]
+    },
+    {
+      "law": "Ley 94-2026",
+      "link": "https://www.lexjuris.com/lexlex/Leyes2026/lexl2026094.htm",
+      "includedInBaseText": { "es": false },
+      "touches": [{ "operation": "add", "identity": "rpc 55.7 from ley-94-2026", "addressAtTheTime": "rpc 55.7", "after": "rpc 55.6 from compilacion-2023" }]
+    },
+    {
+      "law": "Ley 172-2026",
+      "link": "https://www.lexjuris.com/lexlex/Leyes2026/lexl2026172.htm",
+      "includedInBaseText": { "es": false },
+      "touches": [{ "operation": "replace", "identity": "rpc 23.1 from compilacion-2023", "addressAtTheTime": "rpc 23.1(c)(1)" }]
+    },
+    {
+      "law": "Ley 178-2026",
+      "link": "https://www.lexjuris.com/lexlex/Leyes2026/lexl2026178.htm",
+      "includedInBaseText": { "es": false },
+      "touches": [
+        { "operation": "replace", "identity": "rpc 25.2 from compilacion-2023", "addressAtTheTime": "rpc 25.2" },
+        { "operation": "replace", "identity": "rpc 40.6 from compilacion-2023", "addressAtTheTime": "rpc 40.6" }
+      ]
+    }
+  ]
+}

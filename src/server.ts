@@ -10,7 +10,7 @@ import { findByNumber, searchWords } from "./library/query.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import type { Watch } from "./library/watch.ts";
-import { anchorOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
+import { anchorOf, registersOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
@@ -26,6 +26,7 @@ export interface ServingTool {
 /** Serves the given build's Library, which must be the result of the build run at this start. */
 export async function serve(build: LibraryBuild, watch: Watch, port: number): Promise<ServingTool> {
   const page = renderReaderPage(build, watch);
+  const registers = registersOf(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
 
@@ -51,7 +52,7 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
     } else if (path === "/jump") {
       jump(response, target.searchParams.get("to") ?? "");
     } else if (path === "/search") {
-      send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? "")));
+      send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? ""), registers));
     } else if (path === "/") {
       send(response, 200, "text/html; charset=utf-8", page);
     } else if (path === "/reader.css") {
@@ -70,7 +71,7 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
     if (found.length === 1) {
       response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(found[0].numbered.address))}` }).end();
     } else {
-      send(response, found.length === 0 ? 404 : 200, "text/html; charset=utf-8", renderJumpAnswer(typed, found));
+      send(response, found.length === 0 ? 404 : 200, "text/html; charset=utf-8", renderJumpAnswer(typed, found, registers));
     }
   };
 

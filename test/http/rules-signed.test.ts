@@ -1,26 +1,37 @@
 // Test place two: the running tool, started on a copy of the repository's own
 // library folder exactly as committed, serves the Reglas de Procedimiento
-// Civil because the lawyer signed the PDF's fingerprint with their passphrase
-// (issue #9). Signing is the lawyer's step, so until the lawyer's verification
-// key is committed this test is skipped, and says so.
+// Civil because the lawyer signed the PDF's fingerprint and the amendment
+// register with their passphrase (issues #9 and #11). Signing is the lawyer's
+// step, so until the lawyer's verification key and signed register are
+// committed this test is skipped, and says so.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, cp, mkdtemp } from "node:fs/promises";
+import { access, cp, mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { REPOSITORY_LIBRARY } from "../fixtures/passphrase.ts";
 import { startTool } from "./tool.ts";
 
-const signed = await access(join(REPOSITORY_LIBRARY, "verification-key.json")).then(
+const keySetUp = await access(join(REPOSITORY_LIBRARY, "verification-key.json")).then(
   () => true,
   () => false,
 );
+// A register the lawyer has signed carries a signature; the draft committed with issue #11 does not.
+const registerSigned = await readFile(join(REPOSITORY_LIBRARY, "registers", "rpc.json"), "utf8").then(
+  (text) => "signature" in JSON.parse(text),
+  () => false,
+);
+const skip = !keySetUp
+  ? "the lawyer has not set up the passphrase and signed the Rules' PDF yet (npm run passphrase -- setup, then sign)"
+  : !registerSigned
+    ? "the lawyer has not signed the Rules' amendment register yet (npm run passphrase -- register rpc)"
+    : false;
 
 test(
   "the Rules' PDF, signed by the lawyer, is served",
-  { skip: signed ? false : "the lawyer has not set up the passphrase and signed the Rules' PDF yet (npm run passphrase -- setup, then sign)" },
+  { skip },
   async (t) => {
     const library = join(await mkdtemp(join(tmpdir(), "lex-workbench-")), "library");
     await cp(REPOSITORY_LIBRARY, library, { recursive: true });

@@ -1,0 +1,37 @@
+{
+  "bodyOfLaw": "huertos",
+  "number": 3,
+  "signedOn": "2026-11-28",
+  "baseTexts": {
+    "es": {
+      "file": "texto.txt",
+      "sha256": "1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783"
+    }
+  },
+  "laws": [
+    {
+      "law": "Ley 12-2024",
+      "link": "https://leyes.villa-inventada.example/ley-12-2024",
+      "includedInBaseText": {
+        "es": true
+      },
+      "touches": [
+        {
+          "operation": "replace",
+          "identity": "huertos 4-A from compilacion-2025",
+          "addressAtTheTime": "huertos 4-A"
+        }
+      ]
+    }
+  ],
+  "identities": [
+    "huertos 1 from compilacion-2025",
+    "huertos 2 from compilacion-2025",
+    "huertos 3 from compilacion-2025",
+    "huertos 4 from compilacion-2025",
+    "huertos 4-A from compilacion-2025",
+    "huertos 5 from compilacion-2025",
+    "huertos 6 from compilacion-2025"
+  ],
+  "signature": "qV+e2JFb2nQxSM/cvWTcn5K6lJdf0jbhTDzcPYsfK7p/BCQY2gsQ24rh+xlUix0xRwA8/RGcrPBswCK1BSQVDg=="
+}

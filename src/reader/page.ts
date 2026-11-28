@@ -7,6 +7,13 @@
 // with a peek button beside it that opens the target's words in a popover on
 // the same page, so the lawyer need not leave the card. Every card shows at its
 // top what refers to it, each entry with the words that make the reference.
+//
+// Every page shows each body of law's amendment register: its number, the day
+// it was signed and its latest law (ADR 0004, issue #11). A provision that a
+// law in the register changed, where the change is not approved, shows a
+// "superseded" notice above its words; a provision such a law adds shows no
+// wording. The Reader's script remembers the newest register it has shown and
+// warns on every page if it is later shown an older one.
 
 import type { Address } from "../library/address.ts";
 import { formatAddress, formatIdentity, provisionLink } from "../library/address.ts";
@@ -25,19 +32,41 @@ import type {
 } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
-import type { StatusMark, TextStatus } from "../library/status.ts";
-import { describeBill, describeOfficial, describeStatus, formatPages, markOf, textStatusOf } from "../library/status.ts";
+import type { RegisterContents } from "../library/register.ts";
+import { latestLawOf } from "../library/register.ts";
+import type { LaterLaw, StatusMark, TextStatus } from "../library/status.ts";
+import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, textStatusOf } from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
 
-export function renderReaderPage({ library, checkReport }: LibraryBuild, watch: Watch): string {
-  const links = new Links(library.bodiesOfLaw);
+/** A body of law's amendment register, as every page shows it. */
+export interface RegisterLine {
+  shortName: string;
+  title: string;
+  number: number;
+  signedOn: string;
+  latestLaw: string | undefined;
+}
+
+/** The register of every body of law whose text is served, for the line every page shows. */
+export function registersOf({ checkReport }: LibraryBuild): RegisterLine[] {
+  return checkReport.bodiesOfLaw.flatMap((report) =>
+    report.register && report.problem === undefined
+      ? [{ shortName: report.shortName, title: report.title, number: report.register.number, signedOn: report.register.signedOn, latestLaw: latestLawOf(report.register) }]
+      : [],
+  );
+}
+
+export function renderReaderPage(build: LibraryBuild, watch: Watch): string {
+  const { library, checkReport } = build;
+  const notices = new Map<string, string>();
+  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "");
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
       const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
-      if (!body || !report.check?.passed) return renderNotServed(report);
+      if (!body || !report.check?.passed || !report.register) return renderNotServed(report);
       served.push(body);
-      return renderBodyOfLaw(body, report.check, links, report.pdf !== undefined, watch.get(body.shortName));
+      return renderBodyOfLaw(body, report.check, report.register, links, report.pdf !== undefined, watch.get(body.shortName), notices);
     })
     .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
@@ -45,7 +74,7 @@ export function renderReaderPage({ library, checkReport }: LibraryBuild, watch: 
   const keys = `<p class="keys">Keys: <kbd>j</kbd> next provision, <kbd>k</kbd> previous, <kbd>g</kbd> go to a number, <kbd>/</kbd> search.</p>\n`;
   // The peeks are rendered last: rendering the cards is what finds the provisions they show.
   const content = `${rail}${keys}${checkReport.bodiesOfLaw.length > 0 ? bodies : empty}`;
-  return renderPage("Reader", content, "", links.renderPeeks());
+  return renderPage("Reader", content, registersOf(build), "", links.renderPeeks());
 }
 
 /** The rail: each served body of law's outermost units of structure, such as the Rules' chapters, each a link to its heading. */
@@ -82,29 +111,31 @@ export function anchorOf(address: Address): string {
 }
 
 /** The answer to a typed jump that does not land on one card: nothing has that number, or more than one body of law has it. */
-export function renderJumpAnswer(typedWithSpaces: string, found: Found[]): string {
+export function renderJumpAnswer(typedWithSpaces: string, found: Found[], registers: RegisterLine[]): string {
   const typed = typedWithSpaces.trim();
   if (found.length === 0) {
     const what = typed === "" ? "No number was typed." : `No provision is numbered “${escapeHtml(typed)}”.`;
-    return renderPage("Jump", `<p class="nothing-found">${what} The Reader has not moved.</p>\n${backToReader}`);
+    return renderPage("Jump", `<p class="nothing-found">${what} The Reader has not moved.</p>\n${backToReader}`, registers);
   }
   const choices = found.map(({ body, numbered }) => `<li>${linkTo(body, numbered)} in ${escapeHtml(body.title)}</li>`);
   return renderPage(
     "Jump",
     `<p>More than one body of law has a provision numbered “${escapeHtml(typed)}”. Choose one:</p>\n<ul class="choices">\n${choices.join("\n")}\n</ul>\n${backToReader}`,
+    registers,
   );
 }
 
 /** The answer to a word search: each sentence the words appear in, with the words marked, or a plain statement that nothing was found. */
-export function renderSearchAnswer({ words, hits }: SearchAnswer): string {
-  if (words === "") return renderPage("Search", `<p class="nothing-found">Nothing was found: no words were searched for.</p>\n${backToReader}`, words);
+export function renderSearchAnswer({ words, hits }: SearchAnswer, registers: RegisterLine[]): string {
+  if (words === "") return renderPage("Search", `<p class="nothing-found">Nothing was found: no words were searched for.</p>\n${backToReader}`, registers, words);
   if (hits.length === 0) {
-    return renderPage("Search", `<p class="nothing-found">Nothing was found for “${escapeHtml(words)}”.</p>\n${backToReader}`, words);
+    return renderPage("Search", `<p class="nothing-found">Nothing was found for “${escapeHtml(words)}”.</p>\n${backToReader}`, registers, words);
   }
   const count = `${hits.length} ${hits.length === 1 ? "sentence" : "sentences"}`;
   return renderPage(
     "Search",
     `<p class="found">“${escapeHtml(words)}” is in ${count}.</p>\n<ol class="results">\n${hits.map(renderHit).join("\n")}\n</ol>`,
+    registers,
     words,
   );
 }
@@ -132,8 +163,12 @@ function hrefOf(numbered: NumberedText): string {
   return escapeHtml(`/#${encodeURIComponent(anchorOf(numbered.address))}`);
 }
 
-/** Every page of the Reader: the masthead with its jump and search boxes, then the given content, then anything that sits outside it, such as peeks. */
-function renderPage(place: string, content: string, searched = "", outside = ""): string {
+/**
+ * Every page of the Reader: the masthead with its jump and search boxes and
+ * each body of law's amendment register, then the given content, then
+ * anything that sits outside it, such as peeks.
+ */
+function renderPage(place: string, content: string, registers: RegisterLine[], searched = "", outside = ""): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -148,6 +183,7 @@ function renderPage(place: string, content: string, searched = "", outside = "")
 <a class="tool" href="/">Lex Workbench</a> <span class="place">${escapeHtml(place)}</span>
 <form class="jump" action="/jump" method="get" role="search"><label>Go to <input name="to" size="8" placeholder="52.2" autocomplete="off"></label></form>
 <form class="search" action="/search" method="get" role="search"><label>Search <input type="search" name="q" value="${escapeHtml(searched)}" placeholder="apelación" autocomplete="off"></label></form>
+${renderRegisters(registers)}
 </header>
 <main>
 ${content}
@@ -158,6 +194,20 @@ ${outside}
 `;
 }
 
+/**
+ * The line in the masthead with each register's number, signing date and
+ * latest law. The Reader's script reads its data attributes to compare each
+ * register with the newest one this browser has shown.
+ */
+function renderRegisters(registers: RegisterLine[]): string {
+  if (registers.length === 0) return "";
+  const items = registers.map(
+    ({ shortName, title, number, signedOn, latestLaw }) =>
+      `<span class="register" data-body-of-law="${escapeHtml(shortName)}" data-number="${number}" data-signed-on="${escapeHtml(signedOn)}" data-latest-law="${escapeHtml(latestLaw ?? "")}" data-title="${escapeHtml(title)}">${escapeHtml(title)}: amendment register no. ${number}, signed on <time datetime="${escapeHtml(signedOn)}">${escapeHtml(signedOn)}</time>; ${latestLaw === undefined ? "no law entered" : `latest law ${escapeHtml(latestLaw)}`}</span>`,
+  );
+  return `<p class="registers">${items.join("\n")}</p>`;
+}
+
 /** A body of law whose base text could not be read, split or checked: its name, and why none of its text is served. */
 function renderNotServed(report: BaseTextReport): string {
   return `<section class="body-of-law not-served" data-body-of-law="${escapeHtml(report.shortName)}">
@@ -166,7 +216,15 @@ function renderNotServed(report: BaseTextReport): string {
 </section>`;
 }
 
-function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck, links: Links, hasPages: boolean, watch: BodyOfLawWatch | undefined): string {
+function renderBodyOfLaw(
+  body: BuiltBodyOfLaw,
+  check: MechanicalCheck,
+  register: RegisterContents,
+  links: Links,
+  hasPages: boolean,
+  watch: BodyOfLawWatch | undefined,
+  notices: Map<string, string>,
+): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
   parts.push(
@@ -179,6 +237,24 @@ function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck, links: Li
   // A rule group's heading is shown just before its first member.
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
 
+  // Provisions added by laws that the base text does not include, with no approved operation, by the provision each follows.
+  const language = body.baseText.language;
+  const addedAfter = new Map<string, { identity: string; card: string }[]>();
+  for (const law of register.laws) {
+    if (law.includedInBaseText[language]) continue;
+    for (const touch of law.touches) {
+      if (touch.operation !== "add") continue;
+      const card = renderAddedNotApproved(body, touch.addressAtTheTime, touch.identity, law.law, law.link);
+      addedAfter.set(touch.after, [...(addedAfter.get(touch.after) ?? []), { identity: touch.identity, card }]);
+    }
+  }
+  // Each card's superseded notice is rendered first: peeks of the provision show it too.
+  const statuses = new Map(body.provisions.map((provision) => [provision, textStatusOf(body, provision, watch, register)]));
+  for (const [provision, status] of statuses) {
+    const notice = renderSuperseded(body, status.laterLaws);
+    if (notice !== "") notices.set(formatIdentity(provision.identity), notice);
+  }
+
   // A structure heading is shown where a provision's place differs from the one before.
   let previous: StructureUnit[] = [];
   for (const provision of body.provisions) {
@@ -188,7 +264,16 @@ function renderBodyOfLaw(body: BuiltBodyOfLaw, check: MechanicalCheck, links: Li
     previous = provision.structure;
     const group = groupStartingAt.get(provision.address.number);
     if (group) parts.push(renderRuleGroup(body, group, links));
-    parts.push(renderCard(body, provision, links, hasPages, watch));
+    const status = statuses.get(provision) ?? textStatusOf(body, provision, watch, register);
+    parts.push(renderCard(body, provision, status, links, hasPages));
+    // An added provision follows the one the register names; one added after it follows it in turn.
+    const follow = (identity: string) => {
+      for (const added of addedAfter.get(identity) ?? []) {
+        parts.push(added.card);
+        follow(added.identity);
+      }
+    };
+    follow(formatIdentity(provision.identity));
   }
   parts.push(`</section>`);
   return parts.join("\n");
@@ -243,9 +328,36 @@ function renderParagraphs(numbered: NumberedText, links?: Links): string {
 // The stylesheet indents up to this many steps; anything deeper shows at the deepest.
 const MAX_DEPTH = 4;
 
-function renderCard(body: BuiltBodyOfLaw, provision: Provision, links: Links, hasPages: boolean, watch: BodyOfLawWatch | undefined): string {
+/**
+ * The notice above a provision's words for each law the register knows that
+ * changed it and whose change is not approved: the words (or the number)
+ * shown are the base text's, and are not current.
+ */
+function renderSuperseded(body: BuiltBodyOfLaw, laws: LaterLaw[]): string {
+  return laws
+    .filter((law) => law.state === "not approved")
+    .map((law) => {
+      const shown = law.touch.operation === "renumber" ? "The number shown is that" : "The words below are those";
+      return `<p class="superseded">Superseded. ${renderLawLink(law.law, law.link)} ${escapeHtml(supersededBy(law))}. ${shown} of the ${escapeHtml(body.baseText.compilation)} (“${escapeHtml(body.baseText.upToDate)}”), and ${law.touch.operation === "renumber" ? "is" : "are"} not current.</p>`;
+    })
+    .join("\n");
+}
+
+/** A provision a law adds, where that law's operation is not approved: its place, and no wording. */
+function renderAddedNotApproved(body: BuiltBodyOfLaw, address: string, identity: string, law: string, link: string): string {
+  const number = address.startsWith(`${body.shortName} `) ? address.slice(body.shortName.length + 1) : address;
+  return `<article class="added-not-approved" data-added-address="${escapeHtml(address)}" data-identity="${escapeHtml(identity)}">
+<h3><span class="number">${escapeHtml(body.provisionWord)} ${escapeHtml(number)}</span></h3>
+<p class="no-wording">${renderLawLink(law, link)} adds this provision. It has no wording here until its wording is approved.</p>
+</article>`;
+}
+
+function renderLawLink(law: string, link: string): string {
+  return `<a class="law" href="${escapeHtml(link)}" rel="noreferrer">${escapeHtml(law)}</a>`;
+}
+
+function renderCard(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus, links: Links, hasPages: boolean): string {
   const paragraphs = renderParagraphs(provision, links);
-  const status = textStatusOf(body, provision, watch);
   return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
 <header class="card-head">
 ${renderHeading(body, provision)}
@@ -257,6 +369,7 @@ ${renderStatus(status, formatAddress(provision.address))}
 </header>
 <template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 ${links.renderReferredToBy(provision)}
+${links.noticeOf(provision)}
 <div class="text">
 ${paragraphs}
 </div>
@@ -307,28 +420,32 @@ function renderWatch(watch: BodyOfLawWatch | undefined): string {
 }
 
 const MARK_LABEL: Record<StatusMark, string> = {
+  superseded: "Superseded",
   attention: "Bill awaiting signature",
-  unconfirmed: "Later laws not shown",
+  clear: "No unapproved law known",
 };
 
 /** The status mark, which opens to show what is vouched for about the text. */
 function renderStatus(status: TextStatus, address: string): string {
   const mark = markOf(status);
   const { source } = status;
+  // Each row is a term and its value as HTML.
+  const text = (term: string, value: string): [string, string] => [term, escapeHtml(value)];
   const rows: [string, string][] = [
-    ["Source", source.compilation],
-    ["Publisher", source.publisher],
-    ["Publisher's statement of how current it is", `“${source.upToDate}”`],
-    ["Official", describeOfficial(source.official)],
-    ["Page", formatPages(source.pages)],
-    ["Amendments checked through", status.amendmentsCheckedThrough ?? "No check is recorded."],
-    ["Later laws", "Not recorded in the Library yet: this body of law has no amendment register, so a later law that changed these words is not shown."],
-    ...status.pendingBills.map((flag): [string, string] => [
-      "Bill awaiting signature",
-      describeBill(flag) + (flag.addressAtTheTime === address ? "" : ` (it named this provision ${flag.addressAtTheTime})`),
-    ]),
+    text("Source", source.compilation),
+    text("Publisher", source.publisher),
+    text("Publisher's statement of how current it is", `“${source.upToDate}”`),
+    text("Official", describeOfficial(source.official)),
+    text("Page", formatPages(source.pages)),
+    text("Amendments checked through", status.amendmentsCheckedThrough ?? "No check is recorded."),
+    ...(status.laterLaws.length === 0
+      ? [text("Later laws", `No law in amendment register no. ${status.register.number} touches this provision.`)]
+      : status.laterLaws.map((law): [string, string] => ["Later laws", `${renderLawLink(law.law, law.link)}: ${escapeHtml(describeLaterLaw(law))}`])),
+    ...status.pendingBills.map((flag) =>
+      text("Bill awaiting signature", describeBill(flag) + (flag.addressAtTheTime === address ? "" : ` (it named this provision ${flag.addressAtTheTime})`)),
+    ),
   ];
-  const list = rows.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${escapeHtml(value)}</dd>`).join("\n");
+  const list = rows.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${value}</dd>`).join("\n");
   return `<details class="status" data-status="${mark}">
 <summary class="status-mark">${escapeHtml(MARK_LABEL[mark])}</summary>
 <dl class="status-detail">
@@ -356,7 +473,15 @@ class Links {
   /** The addresses whose words some peek shows, in the order first needed. */
   private readonly peeked = new Set<string>();
 
-  constructor(bodies: BuiltBodyOfLaw[]) {
+  /**
+   * `noticeOf` gives a provision's superseded notice, shown above its words on
+   * its card and in every peek at it. It is asked only once the cards are
+   * rendered.
+   */
+  readonly noticeOf: (numbered: NumberedText) => string;
+
+  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string) {
+    this.noticeOf = noticeOf;
     for (const body of bodies) {
       for (const numbered of [...body.ruleGroups, ...body.provisions]) {
         this.numbered.set(formatAddress(numbered.address), { body, numbered });
@@ -421,6 +546,7 @@ ${items.join("\n")}
       const { body, numbered } = found;
       return `<div class="peek" id="${escapeHtml(peekIdOf(numbered.address))}" popover>
 ${renderHeading(body, numbered)}
+${this.noticeOf(numbered)}
 <div class="text">
 ${renderParagraphs(numbered)}
 </div>
