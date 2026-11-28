@@ -208,7 +208,7 @@ test("an agent receives a provision's also-read links labelled as the lawyer's j
   t.after(() => agent.close());
 
   const { tools } = await agent.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["get_provision", "list_bodies_of_law", "list_chapters", "list_provisions", "search"], "no tool writes an addition");
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "list_bodies_of_law", "list_chapters", "list_provisions", "search"], "no tool writes an addition");
   for (const tool of tools) assert.equal(tool.annotations?.readOnlyHint, true, `${tool.name} only reads`);
   assert.match(agent.getInstructions() ?? "", /also-read links[^.]*as the lawyer's judgment/);
 

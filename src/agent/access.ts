@@ -19,11 +19,12 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { formatAddress, formatIdentity, provisionLink, type Address } from "../library/address.ts";
+import { formatAddress, formatIdentity, provisionLink, quoteLink, type Address } from "../library/address.ts";
 import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGroup, StructureUnit, Target } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
-import { heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
+import { checkQuote } from "../library/quote.ts";
+import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
 import type { Additions, AlsoReadLink } from "../library/additions.ts";
@@ -32,7 +33,8 @@ import type { Additions, AlsoReadLink } from "../library/additions.ts";
 export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
 
 Rules for every answer that uses it:
-- Quote a provision's words exactly as this tool returns them, character for character, and give its Reader link with every quotation, so the lawyer can check the quote in one click.
+- Quote a provision's words exactly as this tool returns them, character for character.
+- Check every quotation with check_quote before you give it, and give the quote link it returns with the quotation, so the lawyer can check the quote in one click. When check_quote says the words are not in the provision, do not give them as a quotation.
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
 - A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links as the lawyer's judgment, never as the text of the law, and never quote a link's reason as words of a provision.
@@ -88,7 +90,7 @@ class AgentLibrary {
       {
         title: "Fetch a provision",
         description:
-          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the amendment register, and a link that opens the Reader at it. An unknown address returns nothing.",
+          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. An unknown address returns nothing.",
         inputSchema: { address: z.string().describe('The address: "rpc 52.2", "rpc 52.2(e)".') },
         annotations: READ_ONLY,
       },
@@ -104,6 +106,20 @@ class AgentLibrary {
         annotations: READ_ONLY,
       },
       ({ words }) => answers.search(words),
+    );
+    server.registerTool(
+      "check_quote",
+      {
+        title: "Check a quotation",
+        description:
+          "Check quoted words against a provision or rule group, by its address as get_provision takes it. Differences in whitespace and in the style of quotation marks are ignored; any other difference, a capital, an accent, a comma, means the words are not there. Words that are there return a quote link that opens the Reader with them highlighted. Words that are not there return a plain statement and no link.",
+        inputSchema: {
+          address: z.string().describe('The address: "rpc 52.2".'),
+          words: z.string().describe("The quoted words, without the quotation marks around them."),
+        },
+        annotations: READ_ONLY,
+      },
+      ({ address, words }) => answers.quote(address, words),
     );
     server.registerTool(
       "list_bodies_of_law",
@@ -201,6 +217,7 @@ class Answers {
       return json({
         ...this.summary(body, numbered),
         ...(inciso === undefined ? {} : { inciso }),
+        // Each member with its own words and text status, under the approval gate (issue #19).
         ...(isRuleGroup(numbered) ? { members: numbered.members.map((number) => this.memberOf(body, number)) } : {}),
         refersTo: superseded ? [] : this.refersTo(numbered),
         referredToBy: this.library.referringTo(numbered).map((entry) => this.referring(entry)),
@@ -244,6 +261,37 @@ class Answers {
         };
       }),
       registers: this.library.registersFor().map(describeRegister),
+    });
+  }
+
+  quote(typed: string, quoted: string): CallToolResult {
+    const found = findByAddress(this.library.held, typed);
+    const address = typed.trim();
+    if (!found) {
+      const added = this.addedAt(address);
+      if (added) return this.nothing(`${address} has no wording, so no words can be checked against it. ${withheldFromAdded(added.added).reason}`);
+      return this.nothing(`No provision or rule group has the address “${address}” in the Library. No words were checked.`);
+    }
+    const { body, numbered, inciso } = found;
+    const at = formatAddress(numbered.address);
+    // A quote link highlights words in a whole provision; words found elsewhere in it are not the inciso's.
+    if (inciso !== undefined) return this.nothing(`check_quote checks a whole provision. Give the address ${at}, without the inciso ${inciso}. No words were checked.`);
+    // Words that are not current are never confirmed as a quotation.
+    const withheld = this.withheld(body, numbered);
+    if (withheld) return this.nothing(`The words of ${at} are not given, so no quotation from them is confirmed. ${withheld.reason} ${withheld.link}`);
+    const { words, places } = checkQuote(numbered, quoted);
+    if (words === "") return this.nothing("No words were given to check.");
+    if (places.length === 0) {
+      return this.nothing(
+        `The words “${words}” are not in ${at}. No quote link is given. Only differences in whitespace and in the style of quotation marks are ignored; check every other character against the provision's words.`,
+      );
+    }
+    return json({
+      address: at,
+      quotedWords: words,
+      quoteLink: `${this.origin}${quoteLink(numbered.identity, numbered.address, body.baseText.language, words)}`,
+      textStatus: this.textStatus(body, numbered),
+      register: this.registerLine(body),
     });
   }
 
@@ -384,8 +432,10 @@ class Answers {
         }
         const held = this.library.at(target.address);
         if (!held) return [];
-        const flag = target.status === "inciso not found" ? { statement: `${formatAddress(wholeOf(target.address))} has no inciso ${target.inciso}.` } : {};
-        return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), address: key, ...flag, ...renumberingFlagOf(reference.words, target) }];
+        const flag = flagOf(target);
+        // A rule group named is listed with its members, each with its Reader link (issue #19).
+        const members = isRuleGroup(held.numbered) ? { members: held.numbered.members.map((number) => this.memberLink(held.body, number)) } : {};
+        return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), ...members, address: key, ...(flag === undefined ? {} : { statement: flag }), ...renumberingFlagOf(reference.words, target) }];
       });
       return [...named, ...leftOut];
     });
@@ -416,7 +466,14 @@ class Answers {
     };
   }
 
+  /** A rule group's member, with its words and text status, or with no words and the reason. */
   private memberOf(body: BuiltBodyOfLaw, number: string) {
+    const held = this.library.at({ bodyOfLaw: body.shortName, number });
+    return held ? this.summary(held.body, held.numbered) : { address: `${body.shortName} ${number}` };
+  }
+
+  /** A rule group's member, named, with its Reader link. */
+  private memberLink(body: BuiltBodyOfLaw, number: string) {
     const held = this.library.at({ bodyOfLaw: body.shortName, number });
     return { address: `${body.shortName} ${number}`, ...(held ? { readerLink: this.linkTo(held.numbered) } : {}) };
   }

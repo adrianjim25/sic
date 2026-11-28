@@ -279,3 +279,13 @@ test("two bodies of law cited by the same name stop the build", async () => {
   await rewrite(library, "riego", "definition.ts", (d) => d.replace('citedAs: ["Reglamento de Riego"]', 'citedAs: ["Ley de Huertos Comunitarios"]'));
   await assert.rejects(buildLibrary(library), /huertos and riego are both cited as "Ley de Huertos Comunitarios"/);
 });
+
+test("Regla 10.2 refers to the rule group 36, which resolves to the group and is not reported as missing (issue #19)", () => {
+  const rules = body(rulesBuild.library, "rpc");
+  const reference = references(numbered(rules, "10.2")).find((r) => r.words === "Regla 36");
+  assert.ok(reference && reference.kind === "refers", "10.2 names \"Regla 36\"");
+  assert.deepEqual(reference.targets.map((t) => [formatAddress(t.address), t.status]), [["rpc 36", "found"]]);
+  assert.ok(rules.ruleGroups.some((g) => g.address.number === "36"), "36 is a rule group");
+  const missing = rulesBuild.checkReport.bodiesOfLaw.find((r) => r.shortName === "rpc")?.crossReferences?.missingTargets ?? [];
+  assert.ok(!missing.some((m) => m.address === "rpc 36"));
+});

@@ -27,6 +27,7 @@ import type { Watch } from "./library/watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
   anchorOf,
+  quoteOnPage,
   renderAdditionAnswer,
   renderJumpAnswer,
   renderOpenedNotice,
@@ -118,8 +119,11 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? ""), registers, notices));
     } else if (path === "/") {
       // A link or jump that opened the Reader may come with a notice of a renumbering (ADR 0003).
-      const notice = target.search === "" ? "" : renderOpenedNotice(build, linkOf(target.searchParams));
-      send(response, 200, "text/html; charset=utf-8", withNotice(readerPage(), notice));
+      const link = linkOf(target.searchParams);
+      const notice = target.search === "" ? "" : renderOpenedNotice(build, link);
+      // A quote link's page is made for it, with the quoted words highlighted on their card.
+      const shown = link.quote === undefined ? readerPage() : renderReaderPage(build, watch, additions, quoteOnPage(build, link));
+      send(response, 200, "text/html; charset=utf-8", withNotice(shown, notice));
     } else if (path === "/reader.css") {
       send(response, 200, "text/css; charset=utf-8", stylesheet);
     } else if (path === "/reader.js") {
@@ -381,21 +385,32 @@ function openedFormerHolder(build: LibraryBuild, address: string | undefined) {
   return opened && "formerHolders" in opened ? opened.formerHolders[0]?.held : undefined;
 }
 
-/** Where a link or jump lands: the card, and the link itself when the Reader has a notice to show for it. */
+/** Where a link or jump lands: the card, and the link itself when the Reader has a notice or quoted words to show for it. */
 function openingAt(build: LibraryBuild, link: ProvisionLink, address: { bodyOfLaw: string; number: string }): string {
   const anchor = `#${encodeURIComponent(anchorOf(address))}`;
-  if (renderOpenedNotice(build, link) === "") return `/${anchor}`;
+  if (link.quote === undefined && renderOpenedNotice(build, link) === "") return `/${anchor}`;
   const query = new URLSearchParams();
   if (link.identity !== undefined) query.set("identity", link.identity);
   if (link.address !== undefined) query.set("address", link.address);
+  if (link.quote !== undefined) {
+    if (link.language !== undefined) query.set("language", link.language);
+    query.set("quote", link.quote);
+  }
   return `/?${query.toString().replace(/\+/g, "%20")}${anchor}`;
 }
 
-/** What a link names: an identity, an address, or both. */
+/** What a link names: an identity, an address, or both; for a quote link, the language and the words quoted as well. */
 function linkOf(query: URLSearchParams): ProvisionLink {
   const identity = query.get("identity") || undefined;
   const address = query.get("address") || undefined;
-  return { ...(identity !== undefined ? { identity } : {}), ...(address !== undefined ? { address } : {}) };
+  const language = query.get("language") || undefined;
+  const quote = query.get("quote") ?? undefined;
+  return {
+    ...(identity !== undefined ? { identity } : {}),
+    ...(address !== undefined ? { address } : {}),
+    ...(language !== undefined ? { language } : {}),
+    ...(quote !== undefined ? { quote } : {}),
+  };
 }
 
 // The size a page is rendered at: readable beside a card, under half a second to render.

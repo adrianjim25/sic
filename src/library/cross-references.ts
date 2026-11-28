@@ -107,6 +107,17 @@ export type Resolved =
       inciso: string;
     }
   | {
+      /**
+       * The rule group itself: the words name an inciso of the group, and which
+       * of its members holds that inciso is not determined (issue #19). The
+       * build lists it for the lawyer to read.
+       */
+      address: Address;
+      status: "member not determined";
+      /** The inciso's label as written. */
+      inciso: string;
+    }
+  | {
       /** The address as written. No provision or rule group has it, and the build reports it. */
       address: Address;
       status: "missing";
@@ -122,6 +133,8 @@ export interface CrossReferenceReport {
   missingTargets: { from: string; words: string; address: string }[];
   /** Each inciso named that its provision does not have. */
   incisosNotFound: { from: string; words: string; provision: string; inciso: string }[];
+  /** Each inciso named of a rule group, whose member is not determined. */
+  membersNotDetermined: { from: string; words: string; ruleGroup: string; inciso: string }[];
   /** Each place words point back to an earlier reference. */
   pointsBack: { from: string; words: string }[];
   /** Each reference to a body of law the Library does not hold. */
@@ -199,6 +212,7 @@ export function linkCrossReferences(
     const report: FoundReport = {
       missingTargets: [],
       incisosNotFound: [],
+      membersNotDetermined: [],
       pointsBack: [],
       outside: [],
     };
@@ -234,6 +248,9 @@ export function linkCrossReferences(
               if (t.status === "missing") report.missingTargets.push({ from, words: match.words, address: formatAddress(t.address) });
               if (t.status === "inciso not found") {
                 report.incisosNotFound.push({ from, words: match.words, provision: formatAddress(t.address), inciso: t.inciso });
+              }
+              if (t.status === "member not determined") {
+                report.membersNotDetermined.push({ from, words: match.words, ruleGroup: formatAddress(t.address), inciso: t.inciso });
               }
             }
           }
@@ -454,6 +471,8 @@ function resolveItem(body: HeldBody, item: Item): Resolved {
   if (!numbered) return { address: chain === "" ? address : { ...address, inciso: chain }, status: "missing" };
   if (chain === "") return { address, status: "found" };
   if (numbered.text.some((p) => p.inciso === chain)) return { address: { ...address, inciso: chain }, status: "found" };
+  // An inciso of a rule group is one of its members', and the words do not say which.
+  if (body.isRuleGroup(numbered)) return { address, status: "member not determined", inciso: chain };
   return { address, status: "inciso not found", inciso: chain };
 }
 

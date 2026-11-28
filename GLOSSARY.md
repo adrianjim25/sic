@@ -106,6 +106,10 @@ _Avoid_: patched text, manual edit
 The visual place where the lawyer reads and checks the Library with their own eyes.
 _Avoid_: platform, workplace, viewer
 
+**Quote link**:
+A link the tool makes to quoted words, once it has checked they are in a provision: it carries the provision identity, the address at the time, the language and the words, and opens the Reader with the words highlighted. Only differences in whitespace and in the style of quotation marks are ignored when checking.
+_Avoid_: citation, pin cite
+
 ### Links between provisions
 
 **Cross-reference**:

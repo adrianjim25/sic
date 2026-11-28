@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 
 import { formatAddress, formatIdentity, type Address } from "./address.ts";
-import type { BuiltBodyOfLaw, LibraryBuild, NumberedText } from "./build.ts";
+import type { BuiltBodyOfLaw, LibraryBuild, NumberedText, Target } from "./build.ts";
 import { renumberingsInEffect, type Renumbering } from "./history.ts";
 import { latestLawOf, type RegisterContents } from "./register.ts";
 import { textStatusOf, type TextStatus } from "./status.ts";
@@ -73,7 +73,7 @@ export interface Referring {
  * counted as referring to itself, and a missing target is referred to by
  * nothing.
  */
-export function referredToByOf(bodies: BuiltBodyOfLaw[]): Map<string, Referring[]> {
+export function referredToByOf(bodies: BuiltBodyOfLaw[], counts: (target: Target) => boolean = () => true): Map<string, Referring[]> {
   const referredToBy = new Map<string, Referring[]>();
   for (const body of bodies) {
     for (const from of [...body.ruleGroups, ...body.provisions]) {
@@ -81,7 +81,7 @@ export function referredToByOf(bodies: BuiltBodyOfLaw[]): Map<string, Referring[
         if (reference.kind !== "refers") continue;
         for (const target of reference.targets) {
           const key = formatAddress(wholeOf(target.address));
-          if (target.status === "missing" || key === formatAddress(from.address)) continue;
+          if (target.status === "missing" || key === formatAddress(from.address) || !counts(target)) continue;
           const entries = referredToBy.get(key) ?? [];
           let entry = entries.find((e) => e.from === from);
           if (!entry) entries.push((entry = { from, body, words: [] }));
@@ -92,6 +92,27 @@ export function referredToByOf(bodies: BuiltBodyOfLaw[]): Map<string, Referring[
     }
   }
   return referredToBy;
+}
+
+/**
+ * For each address, every provision or rule group that names it as a whole:
+ * no inciso of it, and no inciso it lacks (issue #19). A rule group's members
+ * show these references as made to the whole rule.
+ */
+export function referredToAsWholeOf(bodies: BuiltBodyOfLaw[]): Map<string, Referring[]> {
+  return referredToByOf(bodies, (target) => target.status === "found" && target.address.inciso === undefined);
+}
+
+/**
+ * What the lawyer and agents are told about a target the words name only in
+ * part: an inciso its provision lacks, or an inciso of a rule group whose
+ * member is not determined (issue #19). Nothing for a target found whole.
+ */
+export function flagOf(target: Target): string | undefined {
+  const whole = formatAddress(wholeOf(target.address));
+  if (target.status === "inciso not found") return `${whole} has no inciso ${target.inciso}.`;
+  if (target.status === "member not determined") return `${whole} is a rule group: which of its members has the inciso ${target.inciso} is not determined.`;
+  return undefined;
 }
 
 /** The address of the provision or rule group itself, without any inciso. */
@@ -187,10 +208,16 @@ export function heldAt(build: LibraryBuild, address: string): Held | undefined {
   return undefined;
 }
 
-/** What a link to a provision names: the identity and the address at the time for a link the tool made, or an address alone. */
+/**
+ * What a link to a provision names: the identity and the address at the time
+ * for a link the tool made, or an address alone. A quote link (issue #20) also
+ * names the language of the words and the words quoted.
+ */
 export interface ProvisionLink {
   identity?: string;
   address?: string;
+  language?: string;
+  quote?: string;
 }
 
 /**

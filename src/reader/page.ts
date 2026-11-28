@@ -37,8 +37,9 @@ import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
 import type { AppliedOperation } from "../library/amendments.ts";
 import type { RegisterContents } from "../library/register.ts";
-import { addedNotApprovedOf, numberingFingerprintOf, openedBy, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
+import { addedNotApprovedOf, flagOf, numberingFingerprintOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
+import { checkQuote, type QuotedPlace } from "../library/quote.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
 import {
@@ -75,10 +76,31 @@ export function supersededNoticesOf({ library, checkReport }: LibraryBuild): Sup
   return notices;
 }
 
-export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions): string {
+/**
+ * What a quote link (issue #20) shows on the card it opens: the places of the
+ * quoted words, highlighted, or why they are not there.
+ */
+export type QuoteOnPage = { identity: string; places: QuotedPlace[] } | { identity: string; problem: string };
+
+/** What the Reader shows for a quote link, from the Library alone; undefined when the link names no provision. */
+export function quoteOnPage(build: LibraryBuild, link: ProvisionLink): QuoteOnPage | undefined {
+  const opened = openedBy(build, link);
+  const held = opened?.held;
+  if (!held || link.quote === undefined) return undefined;
+  const identity = formatIdentity(held.numbered.identity);
+  const served = held.body.baseText.language;
+  if (link.language !== undefined && link.language !== served) {
+    return { identity, problem: `The quoted words cannot be checked here: this provision is served only in ${served}, and the link quotes it in ${link.language}.` };
+  }
+  const { words, places } = checkQuote(held.numbered, link.quote);
+  if (words === "") return { identity, problem: "The link quotes no words." };
+  return places.length > 0 ? { identity, places } : { identity, problem: `The quoted words are not in this provision: “${words}”.` };
+}
+
+export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions, quote?: QuoteOnPage): string {
   const { library, checkReport } = build;
   const notices = supersededNoticesOf(build);
-  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, numberingFingerprintOf(build));
+  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, numberingFingerprintOf(build), quote);
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
@@ -346,15 +368,26 @@ function renderAside(className: string, paragraphs: string[], label?: string): s
   return `<aside class="${className}">\n${heading}${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}\n</aside>`;
 }
 
-/** A rule group's heading, what refers to it, and its own words. Its card, listing its members, comes with issue #19. */
+/** A rule group's heading card: what refers to it, its own words, and its members, each a link to its card (issue #19). */
 function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, moved: Renumbering[], register: RegisterContents): string {
   const text = group.text.length > 0 ? `\n<div class="text">\n${renderParagraphs(group, links)}\n</div>` : "";
+  const members = group.members.map((number) => {
+    const member = body.provisions.find((p) => p.address.number === number);
+    const title = member ? ` <span class="title">${escapeHtml(member.title)}</span>` : "";
+    // A title shown here is the member's words, so its superseded notice goes with it, as on its card.
+    const notice = member ? links.noticeOf(member) : "";
+    return `<li><a href="#${escapeHtml(idOf({ bodyOfLaw: body.shortName, number }))}">${escapeHtml(body.provisionWord)} ${escapeHtml(number)}</a>${title}${notice}</li>`;
+  });
   const renumbered = moved.length > 0 ? `\n${renderRenumbered(body, moved, register)}` : "";
   const flags = links.renderLeftBehind(group);
   return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
 ${renderHeading(body, group)}${renumbered}
 ${links.renderReferredToBy(group)}
-${links.renderAlsoRead(group)}${flags === "" ? "" : `\n${flags}`}${text}
+${links.renderAlsoRead(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
+<p class="label">Members</p>
+<ul class="members">
+${members.join("\n")}
+</ul>
 </div>`;
 }
 
@@ -378,7 +411,7 @@ function renderParagraphs(numbered: NumberedText, links?: Links): string {
         if (links && !ids.has(id)) attributes += ` id="${escapeHtml(id)}"`;
         ids.add(id);
       }
-      const words = links ? links.renderWords(numbered, index, p) : escapeHtml(p.words);
+      const words = links ? links.markQuoted(numbered, index, links.renderWords(numbered, index, p)) : escapeHtml(p.words);
       return `<p class="depth-${Math.min(p.depth, MAX_DEPTH)}"${attributes}>${words}</p>`;
     })
     .join("\n");
@@ -460,7 +493,7 @@ ${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, pro
 ${links.renderReferredToBy(provision)}
 ${links.renderAlsoRead(provision)}
 ${links.noticeOf(provision)}
-${links.renderLeftBehind(provision)}
+${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 <div class="text">
 ${paragraphs}
 </div>
@@ -606,6 +639,10 @@ class Links {
   private readonly additions: Additions;
   /** The fingerprint of the numbering this page shows, which every form that adds a link carries. */
   private readonly numbering: string;
+  /** For each address, every provision or rule group that names it as a whole. */
+  private readonly referredToAsWhole: Map<string, Referring[]>;
+  /** For each rule group's member, by its address, its rule group. */
+  private readonly groupOf = new Map<string, { body: BuiltBodyOfLaw; group: RuleGroup }>();
   /** The addresses whose words some peek shows, in the order first needed. */
   private readonly peeked = new Set<string>();
 
@@ -616,10 +653,14 @@ class Links {
    */
   readonly noticeOf: (numbered: NumberedText) => string;
 
-  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions, numbering: string) {
+  /** The quoted words a quote link opened the page for, shown on their provision's card only. */
+  private readonly quote: QuoteOnPage | undefined;
+
+  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions, numbering: string, quote?: QuoteOnPage) {
     this.noticeOf = noticeOf;
     this.additions = additions;
     this.numbering = numbering;
+    this.quote = quote;
     for (const body of bodies) {
       for (const numbered of [...body.ruleGroups, ...body.provisions]) {
         this.numbered.set(formatAddress(numbered.address), { body, numbered });
@@ -627,18 +668,34 @@ class Links {
       }
     }
     this.referredToBy = referredToByOf(bodies);
+    this.referredToAsWhole = referredToAsWholeOf(bodies);
+    for (const body of bodies) {
+      for (const group of body.ruleGroups) {
+        for (const number of group.members) this.groupOf.set(formatAddress({ bodyOfLaw: body.shortName, number }), { body, group });
+      }
+    }
   }
 
-  /** The "Referred to by" section at the top of a card, each entry linking back, with the words that make the reference. */
+  /**
+   * The "Referred to by" section at the top of a card, each entry linking back,
+   * with the words that make the reference. A rule group's member also lists
+   * the references made to its whole rule, marked as such (issue #19).
+   */
   renderReferredToBy(numbered: NumberedText): string {
     const entries = this.referredToBy.get(formatAddress(numbered.address)) ?? [];
-    if (entries.length === 0) {
+    const inGroup = this.groupOf.get(formatAddress(numbered.address));
+    const toWholeRule = inGroup ? (this.referredToAsWhole.get(formatAddress(inGroup.group.address)) ?? []).filter((e) => e.from !== numbered) : [];
+    if (entries.length === 0 && toWholeRule.length === 0) {
       return `<div class="referred-to-by" data-empty><span class="label">Referred to by:</span> none</div>`;
     }
-    const items = entries.map(
-      ({ from, body, words }) =>
-        `<li><a href="#${escapeHtml(idOf(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a> ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}</li>`,
-    );
+    const item = ({ from, body, words }: Referring) =>
+      `<a href="#${escapeHtml(idOf(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a> ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}`;
+    // The whole rule is named in its own body of law's words, whichever law refers to it.
+    const wholeRule = inGroup ? ` <span class="whole-rule-mark">(to the whole ${escapeHtml(this.nameOf(inGroup.body, inGroup.group.address))})</span>` : "";
+    const items = [
+      ...entries.map((entry) => `<li>${item(entry)}</li>`),
+      ...toWholeRule.map((entry) => `<li class="whole-rule">${item(entry)}${wholeRule}</li>`),
+    ];
     return `<div class="referred-to-by">
 <span class="label">Referred to by</span>
 <ul>
@@ -696,6 +753,55 @@ ${items.join("\n")}
       at = reference.at.end;
     }
     return out + escapeHtml(paragraph.words.slice(at));
+  }
+
+  /**
+   * A paragraph's rendered words with the quoted words in it highlighted. The
+   * rendered words hold exactly the paragraph's words as text (a peek button
+   * holds none), so a place in the words is a place in that text; a highlight
+   * stops at each tag and starts again after it, so it can run into a link.
+   */
+  markQuoted(numbered: NumberedText, index: number, html: string): string {
+    const quote = this.quoteOn(numbered);
+    if (!quote || !("places" in quote)) return html;
+    const places = quote.places.filter((p) => p.paragraph === index);
+    if (places.length === 0) return html;
+    const quoted = (at: number) => places.some((p) => at >= p.start && at < p.end);
+    let out = "";
+    let at = 0;
+    let open = false;
+    for (let i = 0; i < html.length; ) {
+      if (html[i] === "<") {
+        const end = html.indexOf(">", i) + 1;
+        if (open) out += "</mark>";
+        open = false;
+        out += html.slice(i, end);
+        i = end;
+        continue;
+      }
+      // An escaped character, "&amp;", is one character of the words.
+      const character = html[i] === "&" ? html.slice(i, html.indexOf(";", i) + 1) : html[i];
+      if (quoted(at) !== open) {
+        open = !open;
+        out += open ? `<mark class="quote">` : "</mark>";
+      }
+      out += character;
+      i += character.length;
+      at++;
+    }
+    return open ? `${out}</mark>` : out;
+  }
+
+  /** The message on the card a quote link opened when the quoted words are not in it. */
+  renderQuoteNotFound(numbered: NumberedText): string {
+    const quote = this.quoteOn(numbered);
+    if (!quote || !("problem" in quote)) return "";
+    return `\n<p class="quote-not-found" role="alert">${escapeHtml(quote.problem)} Nothing is highlighted.</p>`;
+  }
+
+  /** The quote link's words, when they are this provision's. */
+  private quoteOn(numbered: NumberedText): QuoteOnPage | undefined {
+    return this.quote?.identity === formatIdentity(numbered.identity) ? this.quote : undefined;
   }
 
   /**
@@ -803,14 +909,20 @@ ${renderParagraphs(numbered)}
       const missing = targets.map((t) => formatAddress(t.address)).join(", ");
       return `<span class="xref missing" title="${escapeHtml(`No provision has the address ${missing}.`)}">${escapeHtml(words)}</span>`;
     }
-    const flags = held.flatMap((t) => (t.status === "inciso not found" ? [`${formatAddress(t.address)} has no inciso ${t.inciso}.`] : []));
+    const flags = held.flatMap((t) => flagOf(t) ?? []);
     const left = targets.flatMap((t) => t.leftBehind ?? []);
     const renumbered = [
       ...left.map((l) => `${l.law} renumbered the provisions after these words were written; the provision that held the number is ${formatAddress(l.formerly)} today.`),
       ...leftOut.map((l) => `${l.law} renumbered ${l.from}, which these words covered, as ${formatAddress(l.now)}.`),
     ];
-    const classes = ["xref", ...(flags.length > 0 ? ["inciso-not-found"] : []), ...(renumbered.length > 0 ? ["left-behind"] : [])];
-    const title = flags.length + renumbered.length > 0 ? [...flags, ...renumbered].join(" ") : formatAddress(first.address);
+    const classes = [
+      "xref",
+      ...(held.some((t) => t.status === "inciso not found") ? ["inciso-not-found"] : []),
+      ...(held.some((t) => t.status === "member not determined") ? ["member-not-determined"] : []),
+      ...(renumbered.length > 0 ? ["left-behind"] : []),
+    ];
+    const notes = [...flags, ...renumbered];
+    const title = notes.length > 0 ? notes.join(" ") : formatAddress(first.address);
     const link = `<a class="${classes.join(" ")}" href="#${escapeHtml(idOf(first.address))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
     // Both candidates can be peeked at: the provision that holds the number today, and the one that held it.
     const named = [
