@@ -27,7 +27,7 @@ export interface BuiltBodyOfLaw {
 }
 
 export interface StructureUnit {
-  /** The level's name: "Capítulo". */
+  /** The level's name, as its definition gives it. */
   level: string;
   /** The unit's number as printed: "IV". */
   number: string;
