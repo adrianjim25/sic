@@ -44,6 +44,7 @@ body {
   letter-spacing: 0.02em;
 }
 .masthead .place { color: var(--muted); font-weight: 400; }
+.masthead .review-link { color: var(--accent); font-weight: 400; }
 
 main {
   max-width: 46rem;
@@ -354,3 +355,29 @@ details.status[data-status="superseded"] > summary::before { background: var(--a
 .added-not-approved h3 { margin: 0 0 0.25rem; font-size: 1rem; }
 .added-not-approved h3 .number { color: var(--accent); }
 .added-not-approved .no-wording { margin: 0; color: var(--muted); }
+
+/* The review page (issue #13): the draft beside the law's scan. */
+main:has(> .review) { max-width: 90rem; }
+.review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+@media (max-width: 60rem) { .review { grid-template-columns: 1fr; } }
+.review .scan { position: sticky; top: 4rem; max-height: calc(100vh - 5rem); overflow-y: auto; }
+.review .scan img { display: block; width: 100%; height: auto; margin-bottom: 0.75rem; border: 1px solid var(--rule); background: #fff; }
+.review dl.record { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.75rem; font: 0.85rem/1.4 system-ui, sans-serif; }
+.review dl.record dt { color: var(--muted); }
+.review dl.record dd { margin: 0; overflow-wrap: anywhere; }
+.review .not-library { font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.review .operation { margin: 1rem 0; padding: 1rem; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.review .operation h3 { margin-top: 0; font: 600 0.95rem/1.4 system-ui, sans-serif; }
+.review .state { font: 0.85rem/1.4 system-ui, sans-serif; }
+.review .state.not-approved { color: var(--attention); }
+.review .state.approved { color: var(--accent); }
+.review .wordings { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
+.review .wording .label { font: 0.8rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.review .wording .depth-1 { margin-left: 1.5rem; }
+.review .wording .depth-2 { margin-left: 3rem; }
+.review .wording .depth-3 { margin-left: 4.5rem; }
+.review .wording .depth-4 { margin-left: 6rem; }
+.review mark.differs { background: color-mix(in srgb, var(--attention) 30%, transparent); }
+.review form.approve { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--rule); border-radius: 6px; font: 0.9rem/1.5 system-ui, sans-serif; }
+.review form.approve input[type="password"] { margin: 0 0.5rem; padding: 0.3rem 0.5rem; }
+.review .problem { color: var(--attention); }

@@ -1,8 +1,14 @@
 // The tool's one local process: it serves the Reader, and agent access at
 // /mcp, over HTTP, bound to the local machine only (ADR 0001).
+//
+// The Reader writes one thing: an approval, from the review page (issue #13).
+// Every request that writes is refused unless it comes from the Reader's own
+// pages, so another website open in the lawyer's browser cannot approve
+// anything; the passphrase is what keeps out programs on this computer.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
+import { relative } from "node:path";
 
 import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
@@ -10,6 +16,9 @@ import type { LibraryBuild } from "./library/build.ts";
 import { findByNumber, searchWords } from "./library/query.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
+import { approveRecord } from "./library/amendments.ts";
+import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
+import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
 import type { Watch } from "./library/watch.ts";
 import { registersOf } from "./library/served.ts";
 import { anchorOf, supersededNoticesOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
@@ -29,7 +38,7 @@ export interface ServingTool {
 }
 
 /** Serves the given build's Library, which must be the result of the build run at this start. */
-export async function serve(build: LibraryBuild, watch: Watch, port: number): Promise<ServingTool> {
+export async function serve(libraryDir: string, build: LibraryBuild, watch: Watch, port: number): Promise<ServingTool> {
   const page = renderReaderPage(build, watch);
   const registers = registersOf(build);
   const notices = supersededNoticesOf(build);
@@ -46,17 +55,32 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
       void toAgent(request, response);
       return;
     }
+    const target = targetOf(request.url);
+    const approving = target === undefined ? undefined : /^\/review\/([^/]+)\/([^/]+)\/approve$/.exec(target.pathname);
+    if (approving) {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void approve(request, response, { shortName: approving[1], name: approving[2] });
+      return;
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { allow: "GET, HEAD" }).end();
       return;
     }
-    const target = targetOf(request.url);
     if (target === undefined) {
       send(response, 400, "text/plain; charset=utf-8", "Bad request\n");
       return;
     }
     const path = target.pathname;
-    if (path === "/provision") {
+    const reviewing = /^\/review\/([^/]+)\/([^/]+)(?:\/scan\/([1-9]\d{0,4})\.png)?$/.exec(path);
+    if (path === "/review") {
+      void answerOrReportFailure(response, "the list of amendment records", async () => send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), registers)));
+    } else if (reviewing) {
+      const named = { shortName: reviewing[1], name: reviewing[2] };
+      void answerOrReportFailure(response, "a review page", () => (reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3]))));
+    } else if (path === "/provision") {
       openProvision(build, target.searchParams, response);
     } else if (path.startsWith("/page/")) {
       void renderOfficialPage(build, path, response);
@@ -96,6 +120,79 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
     } catch (error) {
       console.error(`An agent's request failed: ${error instanceof Error ? error.message : error}`);
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The tool could not answer this request.\n");
+      else response.destroy();
+    }
+  };
+
+  const showReview = async (response: ServerResponse, named: RecordName) => {
+    const review = await readForReview(libraryDir, named);
+    if (review.kind === "not found") return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
+    if (review.kind === "problem") return send(response, 409, "text/plain; charset=utf-8", `The amendment record could not be read: ${review.problem}\n`);
+    const pages = review.scan.kind === "matches" ? await pagesOf(review.scan.bytes) : 0;
+    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers));
+  };
+
+  // A scan's page is rendered only from bytes that have the fingerprint the record names. Nothing rendered is stored.
+  const showScanPage = async (response: ServerResponse, named: RecordName, page: number) => {
+    const review = await readForReview(libraryDir, named);
+    if (review.kind !== "review" || review.scan.kind !== "matches" || page > (await pagesOf(review.scan.bytes))) {
+      return send(response, 404, "text/plain; charset=utf-8", "No such page of the scan.\n");
+    }
+    send(response, 200, "image/png", await renderPdfPage(review.scan.bytes, page));
+  };
+
+  /**
+   * Approves every operation in a record, as the review page showed it, with
+   * the passphrase typed there. The passphrase is held in memory for this one
+   * request and is never written down, logged or put into an answer.
+   */
+  const approve = async (request: IncomingMessage, response: ServerResponse, named: RecordName) => {
+    const refuse = (status: number, message: string, law?: string) =>
+      send(response, status, "text/html; charset=utf-8", renderApprovalAnswer({ ...named, law }, { approved: false, message }, registers));
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was approved.\n");
+      }
+      if (!isPathPart(named.shortName) || !isPathPart(named.name)) {
+        request.resume();
+        return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, "The approval did not come from the review page's form. Nothing was approved.");
+      }
+      const body = await formOf(request);
+      if (body === undefined) return refuse(413, "The approval sent more than the review page's form holds. Nothing was approved.");
+      const review = await readForReview(libraryDir, named);
+      if (review.kind === "not found") return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
+      if (review.kind === "problem") return refuse(409, `The amendment record could not be read: ${review.problem} Nothing was approved.`);
+      const law = review.record.law;
+      if (review.scan.kind !== "matches") return refuse(409, `The scan beside the record is not the one it names, so its wording cannot be approved against it. Nothing was approved.`, law);
+      // What the lawyer read is what is signed: a record changed since the page was shown is not approved.
+      const shown = body.getAll("fingerprint");
+      const current = review.operations.map((o) => o.fingerprint);
+      if (current.length === 0 || shown.length !== current.length || shown.some((f, i) => f !== current[i])) {
+        return refuse(409, `The record has changed since the review page showed it. Read it again before approving. Nothing was approved.`, law);
+      }
+      const passphrase = body.get("passphrase") ?? "";
+      if (passphrase === "") return refuse(400, "No passphrase was typed. Nothing was approved.", law);
+      const outcome = await approveRecord(libraryDir, review.path, review.record, passphrase);
+      if (outcome.kind === "refused") return refuse(403, `${outcome.reason} Nothing was approved.`, law);
+      send(
+        response,
+        200,
+        "text/html; charset=utf-8",
+        renderApprovalAnswer(
+          { ...named, law },
+          { approved: true, message: `Approved ${law}. The approval is in ${relative(libraryDir, outcome.path)}; commit it. It applies when the tool is next started.` },
+          registers,
+        ),
+      );
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Approving ${named.shortName}/${named.name} failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The approval could not be made. Nothing was approved.\n");
       else response.destroy();
     }
   };
@@ -189,13 +286,57 @@ async function renderOfficialPage(build: LibraryBuild, path: string, response: S
       );
       return;
     }
-    const image = await runPoppler("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], bytes);
-    send(response, 200, "image/png", image);
+    send(response, 200, "image/png", await renderPdfPage(bytes, page));
   } catch (error) {
     console.error(`Rendering ${path} failed: ${error instanceof Error ? error.message : error}`);
     if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The page could not be rendered.\n");
     else response.destroy();
   }
+}
+
+/** One page of a PDF as a PNG image, from exactly the bytes given. */
+function renderPdfPage(pdf: Uint8Array, page: number): Promise<Buffer> {
+  return runPoppler("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], pdf);
+}
+
+/** Answers a request that reads files, so that one that fails says so and stops nothing else. */
+async function answerOrReportFailure(response: ServerResponse, what: string, answer: () => Promise<void>) {
+  try {
+    await answer();
+  } catch (error) {
+    console.error(`Answering ${what} failed: ${error instanceof Error ? error.message : error}`);
+    if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The tool could not answer this request.\n");
+    else response.destroy();
+  }
+}
+
+/**
+ * Whether a request that writes comes from the Reader's own pages. A browser
+ * sends the page's origin with every form it submits, and says whether the
+ * page that sent it is on the same site; a request from another website
+ * carries that website's origin. A request with no origin at all did not come
+ * from a page. fromThisMachine, run before this, allows only this machine's two
+ * names for the tool, so the Host header can be trusted here.
+ */
+function fromTheReader(request: IncomingMessage): boolean {
+  const site = request.headers["sec-fetch-site"];
+  return request.headers.origin === `http://${request.headers.host}` && (site === undefined || site === "same-origin");
+}
+
+// The review page's form holds a passphrase and one fingerprint for each operation.
+const LONGEST_FORM = 64 * 1024;
+
+/** A form sent by POST, or undefined when it is longer than the review page's form can be. Held only in memory. */
+async function formOf(request: IncomingMessage): Promise<URLSearchParams | undefined> {
+  const chunks: Buffer[] = [];
+  let length = 0;
+  // Read to the end, so the answer can still be sent, keeping nothing past the limit.
+  for await (const chunk of request) {
+    const bytes = chunk as Buffer;
+    length += bytes.length;
+    if (length <= LONGEST_FORM) chunks.push(bytes);
+  }
+  return length > LONGEST_FORM ? undefined : new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
 }
 
 /** What a request asks for, or undefined when its target is not a path at all. */
@@ -232,7 +373,8 @@ function send(
 ) {
   response.writeHead(status, {
     "content-type": contentType,
-    "content-security-policy": "default-src 'self'",
+    // No other website may show a page of the tool inside its own, where the page's forms would pass for the Reader's.
+    "content-security-policy": "default-src 'self'; frame-ancestors 'none'",
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
   });

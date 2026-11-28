@@ -147,5 +147,5 @@ test("the Reader page loads its small script for the keyboard from the tool itse
   assert.equal(script.status, 200);
   assert.match(script.headers.get("content-type") ?? "", /^text\/javascript/);
   // The page's own rules allow only scripts from the tool, never one written into the page.
-  assert.equal(script.headers.get("content-security-policy"), "default-src 'self'");
+  assert.equal(script.headers.get("content-security-policy"), "default-src 'self'; frame-ancestors 'none'");
 });

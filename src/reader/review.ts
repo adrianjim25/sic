@@ -1,0 +1,175 @@
+// The review page (issue #13): where the lawyer reads an amendment record's
+// draft beside the law's scan, and approves it by typing the passphrase. A
+// second, independent draft of the same wording, where there is one, is shown
+// beside the first with the words where they differ marked, to direct the
+// lawyer's attention. Neither draft is Library text: approving signs the
+// record's own wording, and the build applies it at the next start.
+
+import type { Paragraph } from "../library/build.ts";
+import type { RegisterLine } from "../library/served.ts";
+import type { OperationUnderReview, RecordName, RecordUnderReview } from "../library/review.ts";
+import { escapeHtml, renderPage } from "./page.ts";
+
+export function reviewPathOf({ shortName, name }: RecordName): string {
+  return `/review/${shortName}/${name}`;
+}
+
+/** The list of amendment records, each linking to its review page. */
+export function renderRecordList(records: (RecordName & { law?: string })[], registers: RegisterLine[]): string {
+  const content =
+    records.length === 0
+      ? `<p class="nothing-found">No amendment record is in the library's amendments folder.</p>`
+      : `<p>Each record holds one law's transcribed wording. Open one to read it against the law's scan and approve it.</p>
+<ul class="records">
+${records
+  .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(r.shortName)}${r.law === undefined ? " (could not be read)" : ""}</li>`)
+  .join("\n")}
+</ul>`;
+  return renderPage("Review amendments", content, registers);
+}
+
+/** One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it. */
+export function renderReviewPage(review: RecordUnderReview, scanPages: number, registers: RegisterLine[]): string {
+  const { record } = review;
+  const path = reviewPathOf(review);
+  const notes: string[] = [];
+  if (review.scan.kind === "missing") notes.push(`The scan the record names, ${record.scan.file}, is not beside the record, so the wording cannot be read against it or approved.`);
+  if (review.scan.kind === "differs") {
+    notes.push(
+      `The scan beside the record, ${record.scan.file}, is not the one the record names: its SHA-256 fingerprint is ${review.scan.sha256}, and the record names ${record.scan.sha256}. The wording cannot be approved against it.`,
+    );
+  }
+  notes.push(...review.approvalProblems);
+  for (const skip of review.skipped) notes.push(`Not approved here: ${skip}`);
+  if (review.secondDraftProblem !== undefined) notes.push(`The second draft beside the record could not be shown: ${review.secondDraftProblem}`);
+
+  const canApprove = review.scan.kind === "matches" && review.operations.length > 0;
+  const form = canApprove
+    ? `<form class="approve" method="post" action="${escapeHtml(path)}/approve">
+${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="${escapeHtml(o.fingerprint)}">`).join("\n")}
+<p>Approving signs the record's wording above, exactly as shown, for each provision, against this scan. Any later edit to the record withdraws the approval. It applies when the tool is next started.</p>
+<label>Passphrase <input type="password" name="passphrase" autocomplete="off" required></label>
+<button type="submit">Approve the wording</button>
+</form>`
+    : "";
+
+  const draft = `<section class="draft">
+<h2>${escapeHtml(record.law)} for ${escapeHtml(record.bodyOfLaw)}</h2>
+<dl class="record">
+<dt>Law approved on</dt><dd><time datetime="${escapeHtml(record.lawApprovedOn)}">${escapeHtml(record.lawApprovedOn)}</time></dd>
+<dt>Effective date</dt><dd>${escapeHtml(record.effectiveDate)}</dd>
+<dt>PDF on SUTRA</dt><dd><a href="${escapeHtml(record.pdf)}" rel="noreferrer">${escapeHtml(record.pdf)}</a></dd>
+<dt>Scan</dt><dd>${escapeHtml(record.scan.file)}, SHA-256 fingerprint <code>${escapeHtml(record.scan.sha256)}</code></dd>
+</dl>
+${notes.map((n) => `<p class="problem">${escapeHtml(n)}</p>`).join("\n")}
+<p class="not-library">Neither draft on this page is Library text. Approving signs the record's own wording; the second draft is shown only to mark where the two differ.</p>
+${review.operations.map(renderOperation).join("\n")}
+${form}
+</section>`;
+
+  const pages = Array.from({ length: scanPages }, (_, i) => i + 1);
+  const scan = `<section class="scan">
+<h2>The law's scan</h2>
+${
+  review.scan.kind !== "matches"
+    ? `<p class="problem">No page of the scan is shown.</p>`
+    : pages.map((page) => `<img src="${escapeHtml(path)}/scan/${page}.png" alt="Page ${page} of ${escapeHtml(record.scan.file)}">`).join("\n")
+}
+</section>`;
+
+  return renderPage(`Review ${record.law}`, `<div class="review">\n${draft}\n${scan}\n</div>`, registers);
+}
+
+/** The answer to an approval: what was done, or why nothing was. */
+export function renderApprovalAnswer(review: RecordName & { law?: string }, outcome: { approved: boolean; message: string }, registers: RegisterLine[]): string {
+  return renderPage(
+    outcome.approved ? "Approved" : "Not approved",
+    `<p class="${outcome.approved ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>\n<p><a href="${escapeHtml(reviewPathOf(review))}">Back to the review page</a></p>`,
+    registers,
+  );
+}
+
+function renderOperation({ operation, fingerprint, approvedOn, second }: OperationUnderReview): string {
+  const marks = second === undefined ? undefined : differences(operation.wording, second.wording);
+  const state =
+    approvedOn === undefined
+      ? `<p class="state not-approved">Not approved: this wording is a draft.</p>`
+      : `<p class="state approved">Approved against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</p>`;
+  const compared =
+    second === undefined
+      ? ""
+      : `
+<div class="wording second">
+<p class="label">Second draft, ${escapeHtml(second.transcribedBy)}: shown only for comparison</p>
+${renderWording(second.wording, marks?.second)}
+</div>`;
+  const tooLong = second !== undefined && marks === undefined ? `\n<p class="problem">The drafts are too long to mark where they differ; read both in full.</p>` : "";
+  return `<article class="operation" data-identity="${escapeHtml(operation.identity)}" data-fingerprint="${escapeHtml(fingerprint)}">
+<h3>Replaces the wording of ${escapeHtml(operation.identity)} (${escapeHtml(operation.language)})</h3>
+${state}${tooLong}
+<div class="wordings">
+<div class="wording first">
+<p class="label">The record's draft, ${escapeHtml(operation.transcribedBy)}: what approving signs</p>
+${renderWording(operation.wording, marks?.first)}
+</div>${compared}
+</div>
+</article>`;
+}
+
+/** Paragraphs as the Reader indents them, with the words at the given places in the draft marked. */
+function renderWording(wording: Paragraph[], marked: Set<number> | undefined): string {
+  let at = 0;
+  return wording
+    .map((p) => {
+      const tokens = tokensOf(p).map((token) => {
+        const html = escapeHtml(token);
+        return marked?.has(at++) ? `<mark class="differs">${html}</mark>` : html;
+      });
+      return `<p class="depth-${Math.min(p.depth, 4)}">${tokens.join(" ")}</p>`;
+    })
+    .join("\n");
+}
+
+function tokensOf(p: Paragraph): string[] {
+  const words = p.words.split(/\s+/).filter((w) => w !== "");
+  return p.inciso === undefined ? words : [p.inciso, ...words];
+}
+
+// Comparing two drafts takes time and memory in proportion to the product of their lengths.
+const LONGEST_COMPARISON = 4_000_000;
+
+/**
+ * The places, counted word by word through each draft, of the words that are
+ * not part of the longest run of words the two drafts share in order. An
+ * inciso's label counts as a word. Undefined when the drafts are too long to
+ * compare.
+ */
+function differences(first: Paragraph[], second: Paragraph[]): { first: Set<number>; second: Set<number> } | undefined {
+  const a = first.flatMap(tokensOf);
+  const b = second.flatMap(tokensOf);
+  if (a.length * b.length > LONGEST_COMPARISON) return undefined;
+  const width = b.length + 1;
+  // shared[i * width + j]: how many words a[i..] and b[j..] share in order.
+  const shared = new Uint32Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      shared[i * width + j] = a[i] === b[j] ? shared[(i + 1) * width + j + 1] + 1 : Math.max(shared[(i + 1) * width + j], shared[i * width + j + 1]);
+    }
+  }
+  const marks = { first: new Set<number>(), second: new Set<number>() };
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else if (shared[(i + 1) * width + j] >= shared[i * width + j + 1]) {
+      marks.first.add(i++);
+    } else {
+      marks.second.add(j++);
+    }
+  }
+  while (i < a.length) marks.first.add(i++);
+  while (j < b.length) marks.second.add(j++);
+  return marks;
+}

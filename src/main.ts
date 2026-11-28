@@ -40,7 +40,7 @@ async function main(args: string[]) {
     for (const problem of body.problems) console.error(`${shortName}: ${problem}`);
   }
 
-  const { server, url } = await serve(build, watch, port);
+  const { server, url } = await serve(libraryDir, build, watch, port);
   console.log(`Reader: ${url}`);
 
   const stop = () => server.close(() => process.exit(0));
