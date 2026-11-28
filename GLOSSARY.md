@@ -1,0 +1,127 @@
+# Lex Workbench
+
+A legal research tool for one Puerto Rico litigator's own practice. It holds the text of the bodies of law they litigate under, so that the lawyer and the lawyer's agents read the same text.
+
+## Language
+
+### What is held
+
+**Library**:
+The stored text of every body of law the lawyer holds, with each provision's text status and links. It is the one thing the lawyer and the lawyer's agents both read.
+_Avoid_: platform, corpus, database, store
+
+**Body of law**:
+One instrument held in full, such as the Reglas de Procedimiento Civil de Puerto Rico.
+_Avoid_: corpus, code, statute (as a general name)
+
+**Provision**:
+A numbered unit of a body of law that has text of its own and is cited by its number, such as Regla 47, Regla 52.2 or Sección 3.15 of the LPAU.
+_Avoid_: section, rule entry, article (as a general name)
+
+**Rule group**:
+A rule heading with numbered provisions beneath it, cited as a whole, such as Regla 36 over 36.1 to 36.7.
+_Avoid_: grouping, parent rule, section
+
+**Inciso**:
+A lettered or numbered sub-part of a provision where the text marks one, such as 52.2(e). An unlettered paragraph is not an inciso and has no address of its own.
+_Avoid_: subsection, subdivision, paragraph (for this meaning)
+
+**Primary source**:
+The official text of a law, bill or opinion, as published by the body that issued it.
+_Avoid_: source material, official text (used loosely)
+
+**Compilation**:
+A body of law's text with its amendments worked in, put together by a named publisher. It is official only when the body that issued the law publishes it.
+_Avoid_: consolidated text, codification, official text (used loosely)
+
+**Compiler's note**:
+Words a compilation's publisher added inside the text, such as OGP's bracketed notes. They are shown apart and are never part of a provision's text.
+_Avoid_: annotation, editor's note, comment
+
+**Front matter**:
+Text of a body of law that comes before its first provision, such as an Exposición de Motivos. It can be read, and it has no address.
+_Avoid_: preamble (as a general name), introduction
+
+**Governing text**:
+The language version of a body of law that prevails when versions differ. For the bodies of law held here it is the Spanish.
+_Avoid_: original, official version, authoritative text
+
+**Translation**:
+An English text of a body of law published by a government body. It is a second text of each provision and never the governing text.
+_Avoid_: English version (used loosely), official English, machine translation
+
+**Text status**:
+What is vouched for about one text of a provision, in one language: who published it and whether that publisher calls it official, the date it is checked through, and each known later amendment with whether it has been applied. It also flags any bill awaiting signature that would amend the provision.
+_Avoid_: currency, "in force", verified (on its own)
+
+**Amendment watch**:
+The check of the legislature's record for measures that touch a body of law held in the Library. It raises flags on provisions and never changes their words.
+_Avoid_: scraper, cron job, monitor
+
+**Address**:
+What a lawyer cites to name a provision or an inciso: the body of law, the provision's number as currently printed, and the inciso's label where there is one. A law that renumbers a provision changes its address.
+_Avoid_: ID, key, permalink
+
+**L.P.R.A. cite**:
+The section of Leyes de Puerto Rico Anotadas under which a provision of a statute is codified, such as 3 L.P.R.A. § 9655. It is a second way to name the provision and is not its address.
+_Avoid_: alias, code section, alternate ID
+
+**Provision identity**:
+What stays the same about a provision when a law renumbers it: the body of law, the number it had when it first entered the Library, and the source that brought it in.
+_Avoid_: ID, key, internal identifier
+
+**Defined term**:
+A word or phrase that a body of law itself gives a meaning to, such as "sentencia" in Regla 42.1.
+_Avoid_: keyword, concept
+
+**Amendment register**:
+The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it. It also keeps the history of provision identities.
+_Avoid_: manifest, inventory, changelog
+
+### Where it is read
+
+**Reader**:
+The visual place where the lawyer reads and checks the Library with their own eyes.
+_Avoid_: platform, workplace, viewer
+
+### Links between provisions
+
+**Cross-reference**:
+A place where the text of one provision names another, in the same body of law or in another one the Library holds. It comes from the text itself and reads in both directions: refers to, and referred to by.
+_Avoid_: citation, backlink, dependency, inbound link
+
+**Outside reference**:
+A place where a provision names a body of law the Library does not hold. It is marked as such and leads nowhere inside the Library.
+_Avoid_: external link, dangling reference, missing target
+
+**Also-read link**:
+A link the lawyer adds between two provisions whose texts do not name each other, with a one-line reason. It is the lawyer's judgment, never the text's.
+_Avoid_: thematic link, related rule, trap link
+
+### What the lawyer adds, and what agents suggest
+
+**Addition**:
+An also-read link, a pinned case or a note. It is the lawyer's own and is kept apart from the text.
+_Avoid_: annotation, user data, metadata
+
+**Suggestion**:
+A case or an also-read link that an agent leaves on a provision for the lawyer to consider. It is marked as the agent's and becomes an addition only when the lawyer accepts it.
+_Avoid_: recommendation, proposal, draft addition
+
+### Opinions
+
+**Pinned case**:
+An opinion the lawyer attaches to a provision, with a one-line note on what it holds and a kept copy of the opinion as the lawyer saw it. It is the lawyer's choice; nothing is vouched for about the opinion's text or whether it is still good law.
+_Avoid_: annotation, resource, related case
+
+### Notes
+
+**Note**:
+Free text the lawyer attaches to a provision. It is the lawyer's own and never part of the text.
+_Avoid_: comment, annotation
+
+### Authorities in a draft
+
+**Citation**:
+What a draft or an opinion does when it relies on an authority by name. Never used for a link between provisions.
+_Avoid_: reference (for this meaning)
