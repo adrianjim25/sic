@@ -8,6 +8,12 @@
   "scripts": {
     "start": "node src/main.ts",
     "start:fixture": "node src/main.ts test/fixtures/library",
-    "test": "node --test \"test/**/*.test.ts\""
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p .",
+    "check": "tsc -p . && node scripts/check-code.ts && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^6.0.3"
   }
 }

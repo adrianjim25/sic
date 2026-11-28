@@ -1,15 +1,15 @@
 // A body of law's definition: everything the Library build needs to know about
 // one body of law, declared in one place (issue #1, "A body of law's
 // definition"). Adding a body of law adds a definition and no logic elsewhere,
-// so nothing outside a definition may know a heading word such as "Regla" or
-// "Artículo", a number form, or a level of structure.
+// so nothing outside a definition may know a heading word, a number form, or a
+// level of structure. test/build/definition-only.test.ts holds the code to this.
 //
 // A definition lives at <library>/bodies/<shortName>/definition.ts and
 // default-exports a BodyOfLawDefinition.
 
 /** How a heading line is printed: a word, a number, a separator, then a name. */
 export interface HeadingForm {
-  /** The word that opens the heading, as printed: "Regla", "Artículo", "CAPÍTULO". */
+  /** The word that opens the heading, exactly as printed. */
   word: string;
   /** The form of the number that follows the word: 52.2, 3.2-A, IV. No anchors or groups. */
   number: RegExp;
@@ -19,7 +19,7 @@ export interface HeadingForm {
 
 /** A level of structure above a provision, such as a chapter. */
 export interface StructureLevel extends HeadingForm {
-  /** The level's name as the Reader shows it: "Capítulo", "Título". */
+  /** The level's name as the Reader shows it. */
   name: string;
 }
 

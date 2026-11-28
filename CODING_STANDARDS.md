@@ -1,0 +1,28 @@
+# Coding standards
+
+Read during review. Each rule here is a judgement call. The mechanical rules are checks instead, run by `npm run check`: types, no `any` or `!` (`scripts/check-code.ts`), the tests, and the test that only a body of law's definition knows its shape.
+
+## The decisions in `docs/adr/` bind the code
+
+Check a change against every ADR it touches, and name things with the terms in `GLOSSARY.md`. A change that contradicts an ADR says so in its PR and gives the reason to reopen it.
+
+## Treat what the tool reads as untrusted
+
+Every file the tool reads and every request it receives may have been written by someone else: ADR 0004 assumes an agent on the same computer can write any file in the repository. Check a value's shape before using it. A cast such as `JSON.parse(text) as Library` is a claim the type checker believes, never a check.
+
+```ts
+const stored: unknown = JSON.parse(text);
+if (!isLibraryRecord(stored)) return { kind: "unreadable" };
+```
+
+The tool's own code and the definitions under `library/bodies/` are outside this rule. ADR 0004 leaves them to git history.
+
+## One bad input fails alone
+
+A malformed request gets an error answer, and a malformed file is reported and set aside. The process keeps serving everything else, as ADR 0004 keeps serving the other base PDFs when one fails its check. Decide what the input means before you overwrite anything that is evidence of it.
+
+Both bugs found in review of #6 broke this rule: a request for `//[` stopped the server, and a record with `"provisions": {}` stopped the start after the record had been overwritten.
+
+## Tests sit at the two agreed places
+
+Test through the Library build (`test/build/`) or through the running tool over HTTP (`test/http/`), as #1's Testing Decisions agree. A test reaches inside a module only when the PR says why neither place can observe the behaviour. Expected values come from the fixture's text or the spec, written by hand; they are never computed by the code under test.

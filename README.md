@@ -8,7 +8,7 @@ Working name. A private legal research tool for one Puerto Rico litigator's own 
 
 ## Running it
 
-You need Node 23.6 or later. There is nothing to install.
+You need Node 23.6 or later. Running the tool needs nothing installed.
 
 ```bash
 npm start
@@ -20,11 +20,13 @@ This builds the Library from [`library/`](library/) and serves the Reader at <ht
 npm run start:fixture
 ```
 
-To run the tests:
+To run every check (types, the ban on `any` and `!`, and the tests), install the development tools once with `npm install`, then:
 
 ```bash
-npm test
+npm run check
 ```
+
+GitHub runs the same command on every pull request. [`CODING_STANDARDS.md`](CODING_STANDARDS.md) holds the rules a review checks by judgement.
 
 ## Where things are
 
