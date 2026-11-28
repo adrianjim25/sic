@@ -358,11 +358,9 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     if (fetched.kind === "fetched") pinned.keptCopy = { from: link, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) };
     else pinned.noCopyBecause = fetched.reason;
     const change = await additions.addPinnedCase(on.body.shortName, pinned);
-    if (change.kind === "refused") {
-      // A copy kept for a pin that was refused is removed, unless another pinned case keeps the same file.
-      if (pinned.keptCopy && !additions.keptFingerprints().includes(pinned.keptCopy.sha256)) await additions.keptCopies.discard(pinned.keptCopy.sha256);
-      return refuse(change.status, change.reason, on);
-    }
+    // A copy kept for a pin that is then refused stays where it is. Copies are named by their fingerprint, so another
+    // pinned case, perhaps written by another copy of the tool, may keep the same file; it is served only while one does.
+    if (change.kind === "refused") return refuse(change.status, change.reason, on);
     const shown = pinned.keptCopy ? `?shown=${pinned.keptCopy.sha256}` : "";
     response.writeHead(303, { location: `/${shown}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
   };

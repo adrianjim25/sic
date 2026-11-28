@@ -304,3 +304,42 @@ test("an agent receives a provision's pinned cases labelled as the lawyer's judg
   const otherContent = Array.isArray(other.content) ? other.content : [];
   assert.deepEqual((JSON.parse(String(otherContent[0]?.text)) as { lawyersAdditions: { pinnedCases: unknown[] } }).lawyersAdditions.pinnedCases, []);
 });
+
+test("a fetch that fails with a very long reason still leaves an additions file the tool can read", async (t) => {
+  // The Judiciary's site sends the tool to another host, with a very long address.
+  const far = `https://evil.example/${"a".repeat(700)}.pdf`;
+  const site = await standIn(t, { "/ts/2026/2026tspr41.pdf": { redirect: far } });
+  const { tool, library } = await toolWith(t, site);
+  assert.equal((await pin(tool, "huertos 6", THE_CASE)).status, 303);
+  await tool.stop();
+
+  const again = await startTool(library, { env: { LEX_WORKBENCH_OPINION_STAND_IN: site.origin } });
+  t.after(() => again.stop());
+  const page = await readerPage(again);
+  assert.doesNotMatch(visibleText(page), /could not be read/);
+  const pinned = pinnedOf(cardOf(page, "huertos 6"));
+  assert.ok(pinned.includes("No copy of the opinion is kept") && pinned.includes("evil.example"), pinned);
+  assert.equal((await pin(again, "huertos 6", { ...THE_CASE, citation: "2026 TSPR 42" })).status, 303, "the next addition can still be written");
+});
+
+test("the same opinion pinned to two provisions at once is kept for both", async (t) => {
+  const site = await standIn(t, { "/ts/2026/2026tspr41.pdf": OPINION });
+  const { tool } = await toolWith(t, site);
+  const responses = await Promise.all(["huertos 5", "huertos 6"].map((address) => pin(tool, address, THE_CASE)));
+  assert.deepEqual(responses.map((r) => r.status), [303, 303]);
+  const page = await readerPage(tool);
+  for (const address of ["huertos 5", "huertos 6"]) assert.ok(pinnedOf(cardOf(page, address)).includes("Open the kept copy"), address);
+});
+
+test("when two copies of the tool pin the same case at once, the one refused leaves the other's kept copy in place", async (t) => {
+  const site = await standIn(t, { "/ts/2026/2026tspr41.pdf": OPINION });
+  const library = await copyOfFixture();
+  const env = { LEX_WORKBENCH_OPINION_STAND_IN: site.origin };
+  const [first, second] = await Promise.all([startTool(library, { env }), startTool(library, { env })]);
+  t.after(() => Promise.all([first.stop(), second.stop()]).then(() => undefined));
+
+  const statuses = (await Promise.all([pin(first, "huertos 6", THE_CASE), pin(second, "huertos 6", THE_CASE)])).map((r) => r.status).sort();
+  assert.deepEqual(statuses, [303, 409]);
+  assert.deepEqual(await readFile(join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`)), OPINION, "the pinned case's copy is still kept");
+  for (const tool of [first, second]) assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 200);
+});

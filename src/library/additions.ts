@@ -221,8 +221,14 @@ export class Additions {
     });
   }
 
-  /** Pins a case to a provision. A provision has each citation pinned at most once. */
+  /**
+   * Pins a case to a provision. A provision has each citation pinned at most
+   * once. The case is checked as the file will be read back, so nothing is
+   * written that would make the file unreadable.
+   */
   addPinnedCase(shortName: string, pinned: PinnedCase): Promise<Change> {
+    const problem = pinnedCaseOf(pinned);
+    if (typeof problem === "string") return Promise.resolve(refused(500, `The pinned case could not be kept: it ${problem} Nothing was changed.`));
     return this.change(shortName, (file) => {
       if (file.pinnedCases.some(samePinnedCase(pinned.identity, pinned.citation))) {
         return refused(409, `${pinned.citation} is already pinned to ${pinned.addressAtTheTime}. Nothing was changed.`);
@@ -274,7 +280,14 @@ export class Additions {
       return refused(409, `The additions file for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
     }
     const refusal = apply(read);
-    if (refusal) return refusal;
+    if (refusal) {
+      // A refused change writes nothing, but what was just read is the file as it is now, perhaps with another copy's
+      // changes in it, so it is held from here on. A refused change never alters what it was given.
+      this.files.set(shortName, read);
+      this.problemsOf.set(shortName, { shortName, problems: this.unheld(read) });
+      this.version++;
+      return refusal;
+    }
     const path = this.pathOf(shortName);
     // Written whole and then moved into place, so the file is never left half written.
     const temporary = `${path}.${process.pid}.writing`;

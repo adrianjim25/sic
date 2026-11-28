@@ -15,7 +15,8 @@
 // One copy that cannot be read is reported and set aside; it never stops the
 // tool, the Reader or agent access.
 
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isObject } from "./record.ts";
@@ -59,19 +60,14 @@ export class KeptCopies {
     const sha256 = sha256Of(bytes);
     await mkdir(this.folder, { recursive: true });
     const path = this.pathOf(sha256);
-    // Written whole and then moved into place, so a copy is never left half written.
-    const temporary = `${path}.${process.pid}.writing`;
+    // Written whole and then moved into place, so a copy is never left half written. Each write has its own
+    // temporary file: two pins of the same opinion at once write the same bytes, and neither may move the other's away.
+    const temporary = `${path}.${randomUUID()}.writing`;
     await writeFile(temporary, bytes);
     await rename(temporary, path);
     this.checked.delete(sha256);
     await this.check([sha256]);
     return sha256;
-  }
-
-  /** Removes a copy that was kept for a pin that was then refused, so nothing is left that no pinned case names. */
-  async discard(sha256: string): Promise<void> {
-    await rm(this.pathOf(sha256), { force: true });
-    this.checked.delete(sha256);
   }
 
   /** The copy's bytes, only if they still have the fingerprint they were kept under. */

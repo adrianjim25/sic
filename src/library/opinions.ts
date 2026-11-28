@@ -5,10 +5,15 @@
 // the request carries only the opinion's address: no cookie, no referrer, and
 // nothing about the provision or the matter.
 //
+// Every reason a fetch fails is one short line, made from the tool's own
+// words and the address, so it can be kept in the additions file.
+//
 // Tests cannot reach the real sites, so a stand-in on this machine may answer
 // in their place: LEX_WORKBENCH_OPINION_STAND_IN names it. Every address is
 // still checked against the two sites first, and only then sent to the
 // stand-in, with the same path.
+
+import { STATUS_CODES } from "node:http";
 
 /** The environment variable that names a stand-in for both opinion sites. */
 export const STAND_IN_VARIABLE = "LEX_WORKBENCH_OPINION_STAND_IN";
@@ -70,7 +75,7 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
   try {
     for (let hop = 0; hop <= MOST_REDIRECTS; hop++) {
       if (siteOf(current) === undefined) {
-        return { kind: "not fetched", reason: `the site sent the tool on to ${current}, which is not on the Judiciary's site or CourtListener, so it was not fetched.` };
+        return { kind: "not fetched", reason: `the site sent the tool on to ${shortened(current)}, which is not on the Judiciary's site or CourtListener, so it was not fetched.` };
       }
       const real = new URL(current);
       // The path is set on the stand-in's own address, never resolved against it: a path such as //elsewhere/ would otherwise name another host.
@@ -90,7 +95,8 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
       }
       if (response.status !== 200) {
         await response.body?.cancel();
-        return { kind: "not fetched", reason: `the site answered ${response.status} ${response.statusText}`.trimEnd() + "." };
+        // The status is named by Node's own list, never by the words the site sent, which could be anything.
+        return { kind: "not fetched", reason: `the site answered ${response.status} ${STATUS_CODES[response.status] ?? ""}`.trimEnd() + "." };
       }
       const bytes = await bodyOf(response);
       if (bytes === undefined) return { kind: "not fetched", reason: `the file is larger than ${LARGEST_OPINION / 1024 / 1024} MB.` };
@@ -102,6 +108,14 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
     const timedOut = error instanceof Error && error.name === "TimeoutError";
     return { kind: "not fetched", reason: timedOut ? `the site did not answer within ${LONGEST_FETCH_MS / 1000} seconds.` : "the site could not be reached." };
   }
+}
+
+/** The longest an address is written in a reason, so the reason stays one short line. */
+const LONGEST_ADDRESS_IN_A_REASON = 200;
+
+/** An address as a reason names it: whole if it is short, otherwise its start, marked as cut. */
+function shortened(address: string): string {
+  return address.length <= LONGEST_ADDRESS_IN_A_REASON ? address : `${address.slice(0, LONGEST_ADDRESS_IN_A_REASON)}… (cut short)`;
 }
 
 /** A response's whole body, or undefined once it passes the largest size kept. */
