@@ -391,3 +391,13 @@ main:has(> .review) { max-width: 90rem; }
 .review form.approve { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--rule); border-radius: 6px; font: 0.9rem/1.5 system-ui, sans-serif; }
 .review form.approve input[type="password"] { margin: 0 0.5rem; padding: 0.3rem 0.5rem; }
 .review .problem { color: var(--attention); }
+/* Quoted words a quote link opened the page for, and the message when they are not in the provision (issue #20). */
+mark.quote { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.provision p.quote-not-found, .rule-group p.quote-not-found {
+  margin: 0.5rem 0;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--attention);
+  background: var(--paper);
+  color: var(--attention);
+  font-weight: 600;
+}

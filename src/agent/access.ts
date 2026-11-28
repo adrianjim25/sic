@@ -17,10 +17,11 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { formatAddress, provisionLink, type Address } from "../library/address.ts";
+import { formatAddress, provisionLink, quoteLink, type Address } from "../library/address.ts";
 import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGroup, StructureUnit, Target } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
+import { checkQuote } from "../library/quote.ts";
 import { inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
@@ -29,7 +30,8 @@ import type { Watch } from "../library/watch.ts";
 export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
 
 Rules for every answer that uses it:
-- Quote a provision's words exactly as this tool returns them, character for character, and give its Reader link with every quotation, so the lawyer can check the quote in one click.
+- Quote a provision's words exactly as this tool returns them, character for character.
+- Check every quotation with check_quote before you give it, and give the quote link it returns with the quotation, so the lawyer can check the quote in one click. When check_quote says the words are not in the provision, do not give them as a quotation.
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
@@ -98,6 +100,20 @@ class AgentLibrary {
         annotations: READ_ONLY,
       },
       ({ words }) => answers.search(words),
+    );
+    server.registerTool(
+      "check_quote",
+      {
+        title: "Check a quotation",
+        description:
+          "Check quoted words against a provision or rule group, by its address as get_provision takes it. Differences in whitespace and in the style of quotation marks are ignored; any other difference, a capital, an accent, a comma, means the words are not there. Words that are there return a quote link that opens the Reader with them highlighted. Words that are not there return a plain statement and no link.",
+        inputSchema: {
+          address: z.string().describe('The address: "rpc 52.2".'),
+          words: z.string().describe("The quoted words, without the quotation marks around them."),
+        },
+        annotations: READ_ONLY,
+      },
+      ({ address, words }) => answers.quote(address, words),
     );
     server.registerTool(
       "list_bodies_of_law",
@@ -229,6 +245,37 @@ class Answers {
         };
       }),
       registers: this.library.registersFor().map(describeRegister),
+    });
+  }
+
+  quote(typed: string, quoted: string): CallToolResult {
+    const found = findByAddress(this.library.held, typed);
+    const address = typed.trim();
+    if (!found) {
+      const added = this.addedAt(address);
+      if (added) return this.nothing(`${address} has no wording, so no words can be checked against it. ${withheldFromAdded(added.added).reason}`);
+      return this.nothing(`No provision or rule group has the address “${address}” in the Library. No words were checked.`);
+    }
+    const { body, numbered, inciso } = found;
+    const at = formatAddress(numbered.address);
+    // A quote link highlights words in a whole provision; words found elsewhere in it are not the inciso's.
+    if (inciso !== undefined) return this.nothing(`check_quote checks a whole provision. Give the address ${at}, without the inciso ${inciso}. No words were checked.`);
+    // Words that are not current are never confirmed as a quotation.
+    const withheld = this.withheld(body, numbered);
+    if (withheld) return this.nothing(`The words of ${at} are not given, so no quotation from them is confirmed. ${withheld.reason} ${withheld.link}`);
+    const { words, places } = checkQuote(numbered, quoted);
+    if (words === "") return this.nothing("No words were given to check.");
+    if (places.length === 0) {
+      return this.nothing(
+        `The words “${words}” are not in ${at}. No quote link is given. Only differences in whitespace and in the style of quotation marks are ignored; check every other character against the provision's words.`,
+      );
+    }
+    return json({
+      address: at,
+      quotedWords: words,
+      quoteLink: `${this.origin}${quoteLink(numbered.identity, numbered.address, body.baseText.language, words)}`,
+      textStatus: this.textStatus(body, numbered),
+      register: this.registerLine(body),
     });
   }
 
