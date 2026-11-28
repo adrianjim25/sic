@@ -6,8 +6,8 @@
 // draft: the build never puts a draft's wording into the Library.
 //
 // Records live at <library>/amendments/<short name>/<name>.json, with the
-// scan beside them. The lawyer approves a record with
-// `npm run passphrase -- approve <record>`, which writes <record>.approval.json:
+// scan beside them. The lawyer approves a record on the Reader's review page
+// or with `npm run passphrase -- approve <record>`, which writes <record>.approval.json:
 // one approval for each operation, holding the day and a fingerprint of
 // exactly what was approved, signed with the passphrase.
 //
@@ -24,8 +24,13 @@
 // whole map, so its approval covers the whole map, and it is applied as a
 // whole or not at all; its map must be the one the register enters. Once a
 // law's operations are applied, no two provisions may share an address, or
-// the body of law is not served. The review page where the lawyer approves
-// comes with issue #13.
+// the body of law is not served.
+//
+// Beside a record there may be a second, independent draft of
+// the same wording, <record>.second-draft.json, such as an OCR draft beside a
+// model's: the review page marks where the two differ, to direct the lawyer's
+// attention. The build never reads it, and what is approved is always the
+// record's own wording.
 
 import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
@@ -35,7 +40,7 @@ import { formatAddress, formatIdentity } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText, Paragraph, RuleGroup } from "./build.ts";
 import { calendarDate, isCalendarDate } from "./calendar.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
-import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
+import { readVerificationKey, signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
 import { parseIdentity } from "./history.ts";
 import type { RegisterContents } from "./register.ts";
 import { isObject } from "./record.ts";
@@ -144,6 +149,82 @@ export function approvalFileOf(recordPath: string): string {
   return `${recordPath}.approval.json`;
 }
 
+export function secondDraftFileOf(recordPath: string): string {
+  return `${recordPath}.second-draft.json`;
+}
+
+/** The amendment records in a body of law's amendments folder, by file name, in a fixed order. The approvals and second drafts beside them are not records. */
+export async function recordFilesIn(folder: string): Promise<string[]> {
+  return (await readdir(folder, { withFileTypes: true }))
+    .filter((e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".approval.json") && !e.name.endsWith(".second-draft.json"))
+    .map((e) => e.name)
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** One operation of a second draft: the same provision and language as one in the record, transcribed apart from it. */
+export interface SecondDraftOperation {
+  identity: string;
+  language: WordingLanguage;
+  transcribedBy: Transcription;
+  wording: Paragraph[];
+}
+
+/** The second draft beside a record, if there is one. Anything on this computer may have written it. */
+export async function readSecondDraft(
+  recordPath: string,
+): Promise<{ kind: "none" } | { kind: "draft"; operations: SecondDraftOperation[] } | { kind: "problem"; problem: string }> {
+  let value: unknown;
+  try {
+    value = JSON.parse(await readFile(secondDraftFileOf(recordPath), "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" };
+    return { kind: "problem", problem: error instanceof SyntaxError ? "it is not JSON." : `${error instanceof Error ? error.message : error}` };
+  }
+  // Shown on the same page as the record, so it may not hold what the record may not.
+  const found = unshowableIn(value);
+  if (found !== undefined) return { kind: "problem", problem: `it has ${UNSHOWABLE_SAYS} (${found}).` };
+  if (!isObject(value) || !Array.isArray(value.operations)) return { kind: "problem", problem: `it has no list of "operations".` };
+  const operations: SecondDraftOperation[] = [];
+  for (const [i, operation] of value.operations.entries()) {
+    const where = `operation ${i + 1} in "operations"`;
+    if (!isObject(operation)) return { kind: "problem", problem: `${where} is not an object.` };
+    const { identity, language, transcribedBy, wording } = operation;
+    if (!isShortLine(identity, 120)) return { kind: "problem", problem: `${where} has no provision "identity".` };
+    if (!WORDING_LANGUAGES.includes(language as WordingLanguage)) return { kind: "problem", problem: `${where} has no "language" of ${WORDING_LANGUAGES.join(" or ")}.` };
+    if (!TRANSCRIPTIONS.includes(transcribedBy as Transcription)) return { kind: "problem", problem: `${where} does not say in "transcribedBy" whether it was ${TRANSCRIPTIONS.join(", ")}.` };
+    const paragraphs = parseWording(wording);
+    if (paragraphs === undefined) return { kind: "problem", problem: `${where} has no "wording": a list of paragraphs, each with "words" and a "depth".` };
+    operations.push({ identity, language: language as WordingLanguage, transcribedBy: transcribedBy as Transcription, wording: paragraphs });
+  }
+  return { kind: "draft", operations };
+}
+
+/**
+ * The day each operation of a record was approved, by its fingerprint as the
+ * record now stands, for every approval beside it that verifies against the
+ * committed verification key; and why any approval beside it could not be used.
+ */
+export async function approvalsOf(
+  libraryDir: string,
+  recordPath: string,
+  record: AmendmentRecord,
+): Promise<{ approvedOn: Map<string, string>; problems: string[] }> {
+  const approvals = await readApprovals(approvalFileOf(recordPath), await readVerificationKey(libraryDir), record.bodyOfLaw);
+  const approved = new Map<string, string>();
+  if (approvals.kind === "problem") return { approvedOn: approved, problems: [`The approvals beside the record could not be used: ${approvals.problem}`] };
+  const problems = approvals.setAside.map((set) =>
+    set.why === "unreadable"
+      ? `Approval ${set.number} beside the record could not be read as an approval.`
+      : `Approval ${set.number} beside the record was not made with the lawyer's passphrase: its signature does not verify against the verification key.`,
+  );
+  for (const operation of record.operations) {
+    const fingerprint = fingerprintOf(record, operation);
+    const approval = approvals.verified.find((a) => a.fingerprint === fingerprint);
+    if (approval) approved.set(fingerprint, approval.approvedOn);
+  }
+  return { approvedOn: approved, problems };
+}
+
 /** The command that approves a record. */
 export function approveCommandFor(libraryDir: string, recordPath: string): string {
   return `npm run passphrase -- approve ${relative(join(libraryDir, ".."), recordPath)}`;
@@ -244,8 +325,14 @@ export async function approveRecord(
 
 /** The scan's fingerprint, if the file beside the record can be read. */
 export async function scanFingerprintOf(recordPath: string, record: AmendmentRecord): Promise<string | undefined> {
+  const scan = await scanOf(recordPath, record);
+  return scan === undefined ? undefined : sha256Of(scan);
+}
+
+/** The bytes of the scan beside a record, if the file can be read. */
+export async function scanOf(recordPath: string, record: AmendmentRecord): Promise<Buffer | undefined> {
   try {
-    return sha256Of(await readFile(join(recordPath, "..", record.scan.file)));
+    return await readFile(join(recordPath, "..", record.scan.file));
   } catch {
     return undefined;
   }
@@ -270,10 +357,7 @@ export async function applyAmendments(
   const folder = join(libraryDir, AMENDMENTS_FOLDER, body.shortName);
   let files: string[];
   try {
-    files = (await readdir(folder, { withFileTypes: true }))
-      .filter((e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".approval.json"))
-      .map((e) => e.name)
-      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    files = await recordFilesIn(folder);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { body, amendments };
     amendments.problems.push(`The amendments folder (${AMENDMENTS_FOLDER}/${body.shortName}) could not be read: ${error instanceof Error ? error.message : error}`);

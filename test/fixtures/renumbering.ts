@@ -8,6 +8,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { rm } from "node:fs/promises";
 
@@ -78,7 +79,8 @@ export function law7Record(scanSha256: string, map = LAW_7_MAP) {
 /** Writes Ley 7-2026's record and a stand-in for its scan; returns the record's path. */
 export async function addLaw7Record(library: string, map = LAW_7_MAP): Promise<string> {
   await mkdir(riegoAmendments(library), { recursive: true });
-  const scan = Buffer.from("%PDF-1.4 stand-in for the scan of Ley 7-2026\n");
+  // A stand-in for the law's scan: the fixture amendment's one-page PDF, which the review page can render.
+  const scan = await readFile(fileURLToPath(new URL("./amendments/ley-3-2026.pdf", import.meta.url)));
   await writeFile(join(riegoAmendments(library), "ley-7-2026.pdf"), scan);
   const record = law7RecordOf(library);
   await writeFile(record, JSON.stringify(law7Record(createHash("sha256").update(scan).digest("hex"), map), null, 2));

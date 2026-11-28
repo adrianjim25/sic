@@ -147,7 +147,7 @@ test("a scan changed after the record was approved is reported", async () => {
   // The approval covers the fingerprint the record names, so the wording still applies; the lawyer is told the scan on file is another.
   assert.deepEqual(wordsOf(build, "6"), [LAW_3_WORDING]);
   assert.deepEqual(problems(build), [
-    "The scan beside amendments/huertos/ley-3-2026.json, ley-3-2026.pdf, is not the scan the record names (SHA-256 08470164868d6b09ef1f48ae2d0f018b5b2b4b52ae59943d01ee8fedcae7ca66), so the wording cannot be read against it here.",
+    "The scan beside amendments/huertos/ley-3-2026.json, ley-3-2026.pdf, is not the scan the record names (SHA-256 0ed9dd34b0b6193698b215886d8619e0310419dcd1b50910456cd3176453ac28), so the wording cannot be read against it here.",
   ]);
 });
 

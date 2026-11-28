@@ -16,7 +16,8 @@ import { copyOfFixture } from "../fixtures/copy.ts";
 import { readFile, writeFile } from "node:fs/promises";
 
 import { approve } from "../fixtures/amendments.ts";
-import { addLaw7Record, approveLaw7, enterRiegoLaw, replaceRiegoWithRevisionContainingLaw7, replaceRiegoWithRevisionMoving25 } from "../fixtures/renumbering.ts";
+import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
+import { LAW_7, addLaw7Record, approveLaw7, enterRiegoLaw, law7Touches, replaceRiegoWithRevisionContainingLaw7, replaceRiegoWithRevisionMoving25 } from "../fixtures/renumbering.ts";
 import { cardOf, statusOf, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -202,4 +203,43 @@ test("a range a renumbering moved a provision out of carries a flag naming it, i
       },
     },
   ]);
+});
+
+test("the review page shows a law's addition and its whole renumbering, and approving there applies them at the next start", async (t) => {
+  const library = await copyOfFixture();
+  await enterRiegoLaw(library, LAW_7, law7Touches());
+  await addLaw7Record(library);
+  const first = await startTool(library);
+  t.after(() => first.stop());
+
+  const review = new URL("/review/riego/ley-7-2026", first.url);
+  const html = await (await fetch(review)).text();
+  const draft = visibleText(/<section\b[^>]*class="draft"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? "");
+  assert.ok(draft.includes("Adds riego 3 from ley-7-2026 after riego 2.12 from reglamento-2025 (es), headed “Riego nocturno.”"), draft);
+  assert.ok(draft.includes("Ninguna parcela podrá regarse entre la medianoche y las cinco."), draft);
+  assert.ok(draft.includes("Renumbers, all at once (es)"), draft);
+  for (const line of ["riego 3 [riego 3 from reglamento-2025] becomes riego 4", "riego 4 [riego 4 from reglamento-2025] becomes riego 5", "riego 5 [riego 5 from reglamento-2025] becomes riego 6"]) {
+    assert.ok(draft.includes(line), `${line} in: ${draft}`);
+  }
+
+  const form = /<form\b[^>]*class="approve"[^>]*action="([^"]*)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
+  assert.ok(form, "the review page has a form that approves");
+  const body = new URLSearchParams();
+  for (const [, fingerprint] of form[2].matchAll(/<input type="hidden" name="fingerprint" value="([0-9a-f]{64})">/g)) body.append("fingerprint", fingerprint);
+  assert.equal(body.getAll("fingerprint").length, 2, "one approval for the addition, one for the whole renumbering");
+  body.append("passphrase", TEST_PASSPHRASE);
+  const answer = await fetch(new URL(form[1], first.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", origin: new URL(first.url).origin, "sec-fetch-site": "same-origin" },
+    body,
+    redirect: "manual",
+  });
+  assert.ok(answer.status < 400, `approving answered ${answer.status}`);
+  await first.stop();
+
+  const second = await startTool(library);
+  t.after(() => second.stop());
+  const page = await (await fetch(second.url)).text();
+  assert.match(page, /data-address="riego 4" data-identity="riego 3 from reglamento-2025"/);
+  assert.match(page, /data-address="riego 3" data-identity="riego 3 from ley-7-2026"/);
 });
