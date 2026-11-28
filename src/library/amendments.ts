@@ -19,24 +19,29 @@
 // other wording, and any edit to a draft withdraws it. A field the form does
 // not hold is never read by the build.
 //
+// An operation replaces a provision's wording, adds a provision, or renumbers
+// provisions (issue #15). A law's renumbering is one operation holding the
+// whole map, so its approval covers the whole map, and it is applied as a
+// whole or not at all; its map must be the one the register enters. Once a
+// law's operations are applied, no two provisions may share an address, or
+// the body of law is not served.
+//
 // Beside a record there may be a second, independent draft of
 // the same wording, <record>.second-draft.json, such as an OCR draft beside a
 // model's: the review page marks where the two differ, to direct the lawyer's
 // attention. The build never reads it, and what is approved is always the
 // record's own wording.
-//
-// Only replaced wording is applied so far; adding and renumbering come with
-// issue #15.
 
 import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
-import { formatIdentity } from "./address.ts";
-import type { BuiltBodyOfLaw, NumberedText, Paragraph } from "./build.ts";
+import { formatAddress, formatIdentity } from "./address.ts";
+import type { BuiltBodyOfLaw, NumberedText, Paragraph, RuleGroup } from "./build.ts";
 import { calendarDate, isCalendarDate } from "./calendar.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey, signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
+import { parseIdentity } from "./history.ts";
 import type { RegisterContents } from "./register.ts";
 import { isObject } from "./record.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
@@ -61,6 +66,37 @@ export interface ReplaceOperation {
   wording: Paragraph[];
 }
 
+/** A provision a law adds: its identity, which names the law, the provision it follows, and its heading's title and wording. */
+export interface AddOperation {
+  operation: "add";
+  identity: string;
+  /** The identity of the provision it follows. */
+  after: string;
+  language: WordingLanguage;
+  transcribedBy: Transcription;
+  title: string;
+  wording: Paragraph[];
+}
+
+/** One provision a renumbering moves: its identity, its address before the law, and the address the law gives it. */
+export interface RenumberEntry {
+  identity: string;
+  addressAtTheTime: string;
+  becomes: string;
+  /** Where the law places it, when it moves it elsewhere in the text: the identity of the provision it then follows. Absent, it keeps its place. */
+  after?: string;
+}
+
+/** A law's whole renumbering, as one operation. */
+export interface RenumberOperation {
+  operation: "renumber";
+  language: WordingLanguage;
+  transcribedBy: Transcription;
+  map: RenumberEntry[];
+}
+
+export type Operation = ReplaceOperation | AddOperation | RenumberOperation;
+
 export interface AmendmentRecord {
   bodyOfLaw: string;
   /** The law as it is cited: "Ley 22-2026". */
@@ -73,7 +109,7 @@ export interface AmendmentRecord {
   pdf: string;
   /** The scan the wording was read from, beside the record. */
   scan: { file: string; sha256: string };
-  operations: ReplaceOperation[];
+  operations: Operation[];
 }
 
 /** One approval, as <record>.approval.json holds it. The law, identity and language name it in reports; the fingerprint is what counts. */
@@ -89,6 +125,8 @@ interface Approval {
 /** An operation the build applied: what a hand-applied provision's text status shows. */
 export interface AppliedOperation {
   law: string;
+  /** What the law did to the provision. A renumbering is listed once for each provision it moves. */
+  operation: Operation["operation"];
   identity: string;
   language: WordingLanguage;
   /** The link to the law's PDF on SUTRA. */
@@ -193,18 +231,32 @@ export function approveCommandFor(libraryDir: string, recordPath: string): strin
 }
 
 /** The fingerprint of exactly what the lawyer approves for one operation. */
-export function fingerprintOf(record: AmendmentRecord, operation: ReplaceOperation): string {
-  const form = {
-    bodyOfLaw: record.bodyOfLaw,
-    law: record.law,
-    pdf: record.pdf,
-    scanSha256: record.scan.sha256,
-    identities: [operation.identity],
-    operation: { operation: "replace", identity: operation.identity },
-    language: operation.language,
-    transcribedBy: operation.transcribedBy,
-    wording: operation.wording.map((p) => (p.inciso === undefined ? { depth: p.depth, words: p.words } : { inciso: p.inciso, depth: p.depth, words: p.words })),
-  };
+export function fingerprintOf(record: AmendmentRecord, operation: Operation): string {
+  const wording = (paragraphs: Paragraph[]) =>
+    paragraphs.map((p) => (p.inciso === undefined ? { depth: p.depth, words: p.words } : { inciso: p.inciso, depth: p.depth, words: p.words }));
+  const law = { bodyOfLaw: record.bodyOfLaw, law: record.law, pdf: record.pdf, scanSha256: record.scan.sha256 };
+  const how = { language: operation.language, transcribedBy: operation.transcribedBy };
+  let form: object;
+  switch (operation.operation) {
+    case "replace":
+      form = { ...law, identities: [operation.identity], operation: { operation: "replace", identity: operation.identity }, ...how, wording: wording(operation.wording) };
+      break;
+    case "add":
+      form = {
+        ...law,
+        identities: [operation.identity],
+        operation: { operation: "add", identity: operation.identity, after: operation.after, title: operation.title },
+        ...how,
+        wording: wording(operation.wording),
+      };
+      break;
+    case "renumber": {
+      // The whole map: an approval cannot be moved to a different renumbering.
+      const map = operation.map.map((e) => ({ identity: e.identity, addressAtTheTime: e.addressAtTheTime, becomes: e.becomes, ...(e.after === undefined ? {} : { after: e.after }) }));
+      form = { ...law, identities: map.map((e) => e.identity), operation: { operation: "renumber", map }, ...how, wording: [] };
+      break;
+    }
+  }
   return createHash("sha256").update(`lex-workbench: an amendment operation\n${JSON.stringify(form)}\n`, "utf8").digest("hex");
 }
 
@@ -225,6 +277,13 @@ function statement(bodyOfLaw: string, approval: Omit<Approval, "signature">): st
 function named(law: string, identity: string, language: string): string {
   return `${law} for ${identity} (${language})`;
 }
+
+/** What an approval names an operation by: the provision it touches, or "the renumbering". */
+export function approvalNameOf(operation: Operation): string {
+  return operation.operation === "renumber" ? RENUMBERING : operation.identity;
+}
+
+const RENUMBERING = "the renumbering";
 
 /** Reads an amendment record, or says what is wrong with it. Anything on this computer may have written it (ADR 0004). */
 export async function readAmendmentRecord(path: string): Promise<{ kind: "record"; record: AmendmentRecord; skipped: string[] } | { kind: "problem"; problem: string }> {
@@ -256,7 +315,7 @@ export async function approveRecord(
   if (unlocked.kind === "refused") return unlocked;
   const approvedOn = calendarDate(now);
   const approvals: Approval[] = record.operations.map((operation) => {
-    const approval = { law: record.law, identity: operation.identity, language: operation.language, fingerprint: fingerprintOf(record, operation), approvedOn };
+    const approval = { law: record.law, identity: approvalNameOf(operation), language: operation.language, fingerprint: fingerprintOf(record, operation), approvedOn };
     return { ...approval, signature: signStatement(unlocked.signingKey, statement(record.bodyOfLaw, approval)) };
   });
   const path = approvalFileOf(recordPath);
@@ -292,7 +351,8 @@ export async function applyAmendments(
   key: VerificationKeyOutcome,
   body: BuiltBodyOfLaw,
   register: RegisterContents,
-): Promise<{ body: BuiltBodyOfLaw; amendments: AmendmentsReport }> {
+  member?: RegExp,
+): Promise<{ body: BuiltBodyOfLaw; amendments: AmendmentsReport; problem?: string }> {
   const amendments: AmendmentsReport = { applied: [], drafts: [], problems: [] };
   const folder = join(libraryDir, AMENDMENTS_FOLDER, body.shortName);
   let files: string[];
@@ -326,7 +386,9 @@ export async function applyAmendments(
     records.push({ path, shown, record: read.record });
   }
 
-  // The operation applied to each provision identity, in each language, in the register's order of laws.
+  // The body of law as the laws are applied to it, one after another, in the register's order.
+  const held = new BodyBeingAmended(body);
+  // The wording applied to each provision identity, in each language. A later law's wording replaces an earlier one's.
   const replaced = new Map<string, Paragraph[]>();
   const lawOrder = new Map(register.laws.map((law, i) => [law.law, i]));
   records.sort((a, b) => (lawOrder.get(a.record.law) ?? 0) - (lawOrder.get(b.record.law) ?? 0));
@@ -354,9 +416,14 @@ export async function applyAmendments(
       );
     }
     const used = new Set<Approval>();
+    // What this law does once every operation in it is checked: a renumbering first, then the provisions it adds, which may take the numbers it frees.
+    let renumbering: { operation: RenumberOperation; approval: Approval } | undefined;
+    const additions: { operation: AddOperation; approval: Approval }[] = [];
 
-    for (const operation of record.operations) {
-      const name = named(record.law, operation.identity, operation.language);
+    // The renumbering is checked first: a provision the law adds may join a rule group under the number the renumbering gives it.
+    const inOrder = [...record.operations.filter((o) => o.operation === "renumber"), ...record.operations.filter((o) => o.operation !== "renumber")];
+    for (const operation of inOrder) {
+      const name = named(record.law, approvalNameOf(operation), operation.language);
       const fingerprint = fingerprintOf(record, operation);
       const approval = verified.find((a) => a.fingerprint === fingerprint);
       if (approval) used.add(approval);
@@ -368,35 +435,89 @@ export async function applyAmendments(
         amendments.problems.push(`The register enters ${record.law} as already in the ${body.baseText.language} base text, so ${name} (${shown}) is not applied.`);
         continue;
       }
-      if (!entered.touches.some((touch) => touch.operation === "replace" && touch.identity === operation.identity)) {
-        amendments.problems.push(`${name} (${shown}) replaces wording the amendment register does not enter ${record.law} as replacing, so it is not applied.`);
-        continue;
-      }
-      const target = findNumbered(body, operation.identity);
-      if (target === undefined) {
-        amendments.problems.push(`${name} (${shown}) names a provision the Library does not hold, so it is not applied.`);
-        continue;
+      const notApplied = (why: string) => amendments.problems.push(`${name} (${shown}) ${why}, so it is not applied.`);
+      if (operation.operation === "replace") {
+        if (!entered.touches.some((touch) => touch.operation === "replace" && touch.identity === operation.identity)) {
+          notApplied(`replaces wording the amendment register does not enter ${record.law} as replacing`);
+          continue;
+        }
+        if (held.find(operation.identity) === undefined) {
+          notApplied("names a provision the Library does not hold");
+          continue;
+        }
+      } else if (operation.operation === "add") {
+        if (!entered.touches.some((touch) => touch.operation === "add" && touch.identity === operation.identity && touch.after === operation.after)) {
+          notApplied(`adds a provision the amendment register does not enter ${record.law} as adding after ${operation.after}`);
+          continue;
+        }
+        const why = held.whyNotAdded(operation, member, new Set(additions.map((a) => a.operation.identity)), renumbering?.operation.map ?? []);
+        if (why !== undefined) {
+          notApplied(why);
+          continue;
+        }
+      } else {
+        const inRegister = entered.touches.flatMap((t) => (t.operation === "renumber" ? [t] : []));
+        if (!sameMap(operation.map, inRegister)) {
+          notApplied(`renumbers by a map that is not the one the amendment register enters for ${record.law}`);
+          continue;
+        }
+        const moved = operation.map.find((e) => held.addressOf(e.identity) !== e.addressAtTheTime);
+        if (moved !== undefined) {
+          notApplied(`moves ${moved.identity} from ${moved.addressAtTheTime}, and the Library holds it at ${held.addressOf(moved.identity) ?? "no address"}`);
+          continue;
+        }
+        const why = held.whyNotRenumbered(operation.map, member);
+        if (why !== undefined) {
+          notApplied(why);
+          continue;
+        }
       }
       if (approval === undefined) {
         amendments.drafts.push(name);
         continue;
       }
-      // A later law's wording replaces an earlier one's: records are taken in the register's order.
-      replaced.set(`${operation.identity} ${operation.language}`, operation.wording.map(asServed));
-      amendments.applied.push({
-        law: record.law,
-        identity: operation.identity,
-        language: operation.language,
-        pdf: record.pdf,
-        transcribedBy: operation.transcribedBy,
-        approvedOn: approval.approvedOn,
-      });
+      const applied = { law: record.law, language: operation.language, pdf: record.pdf, transcribedBy: operation.transcribedBy, approvedOn: approval.approvedOn };
+      switch (operation.operation) {
+        case "replace":
+          replaced.set(`${operation.identity} ${operation.language}`, operation.wording.map(asServed));
+          amendments.applied.push({ ...applied, operation: "replace", identity: operation.identity });
+          break;
+        case "add":
+          additions.push({ operation, approval });
+          amendments.applied.push({ ...applied, operation: "add", identity: operation.identity });
+          break;
+        case "renumber":
+          renumbering = { operation, approval };
+          for (const entry of operation.map) amendments.applied.push({ ...applied, operation: "renumber", identity: entry.identity });
+          break;
+      }
     }
     for (const approval of verified) {
       if (used.has(approval)) continue;
       amendments.problems.push(
         `The approval of ${named(approval.law, approval.identity, approval.language)}, made on ${approval.approvedOn} (${shownApprovals}), matches no operation in ${shown} as it now stands: what it approved has changed since, so it no longer counts. The lawyer reads the record against the scan again and approves it with: ${approveCommandFor(libraryDir, path)}`,
       );
+    }
+
+    // The law is applied as a whole: its renumbering at once, then what it adds.
+    held.startLaw();
+    if (renumbering) held.renumber(renumbering.operation.map, member);
+    for (const { operation } of additions) held.add(operation, member);
+    const empty = held.ruleGroups.find((g) => g.members.length === 0);
+    if (empty !== undefined) {
+      return {
+        body,
+        amendments,
+        problem: `Applying the approved operations of ${record.law} would leave the rule group ${formatAddress(empty.address)} with no members, so no text of ${body.shortName} is served. A law that renumbers a rule group renumbers its members with it.`,
+      };
+    }
+    const shared = held.sharedAddress();
+    if (shared !== undefined) {
+      return {
+        body,
+        amendments,
+        problem: `Applying the approved operations of ${record.law} would leave two provisions with the address ${shared}, so no text of ${body.shortName} is served. A law's renumbering is applied as a whole or not at all: the lawyer approves the whole law, or enters its full renumbering in the register.`,
+      };
     }
   }
 
@@ -405,7 +526,174 @@ export async function applyAmendments(
     const change = replaced.get(`${formatIdentity(numbered.identity)} ${language}`);
     return change ? { ...numbered, text: change } : numbered;
   };
-  return { body: { ...body, ruleGroups: body.ruleGroups.map(apply), provisions: body.provisions.map(apply) }, amendments };
+  return { body: { ...body, ruleGroups: held.ruleGroups.map(apply), provisions: held.provisions.map(apply) }, amendments };
+}
+
+/** Whether two renumbering maps move the same provisions from the same addresses to the same addresses. */
+function sameMap(a: RenumberEntry[], b: RenumberEntry[]): boolean {
+  const key = (map: RenumberEntry[]) =>
+    map
+      .map((e) => JSON.stringify([e.identity, e.addressAtTheTime, e.becomes, e.after ?? null]))
+      .sort()
+      .join("\n");
+  return a.length === b.length && key(a) === key(b);
+}
+
+/** A body of law's rule groups and provisions while the laws are applied to it. */
+class BodyBeingAmended {
+  provisions: NumberedText[];
+  ruleGroups: RuleGroup[];
+  private readonly shortName: string;
+  /** For each provision the law being applied adds after another, the last one it added after it, so the next follows that one. */
+  private readonly lastAddedAfter = new Map<string, string>();
+
+  /**
+   * Begins a law. A provision a later law adds after the same one comes
+   * straight after it, before those an earlier law added there, as the
+   * register's history orders them (history.ts, identitiesInOrder).
+   */
+  startLaw(): void {
+    this.lastAddedAfter.clear();
+  }
+
+  constructor(body: BuiltBodyOfLaw) {
+    this.shortName = body.shortName;
+    this.provisions = [...body.provisions];
+    this.ruleGroups = body.ruleGroups.map((group) => ({ ...group, members: [...group.members] }));
+  }
+
+  find(identity: string): NumberedText | undefined {
+    return [...this.ruleGroups, ...this.provisions].find((n) => formatIdentity(n.identity) === identity);
+  }
+
+  addressOf(identity: string): string | undefined {
+    const numbered = this.find(identity);
+    return numbered && formatAddress(numbered.address);
+  }
+
+  /** Why a provision cannot be added as the operation says, or undefined when it can. */
+  whyNotAdded(operation: AddOperation, member: RegExp | undefined, addedBefore: Set<string>, renumbering: RenumberEntry[]): string | undefined {
+    const identity = parseIdentity(operation.identity);
+    if (identity === undefined || identity.bodyOfLaw !== this.shortName) return `adds ${operation.identity}, which is not an identity in ${this.shortName}`;
+    if (this.find(operation.identity) !== undefined || addedBefore.has(operation.identity)) return `adds ${operation.identity}, which the Library already holds`;
+    // It may follow a provision the same law adds before it.
+    if (this.find(operation.after) === undefined && !addedBefore.has(operation.after)) return `adds a provision after ${operation.after}, which the Library does not hold`;
+    const group = groupNumberOf(identity.numberOnEntry, member);
+    // The rule groups as the same law's renumbering leaves them.
+    const numberAfter = (g: RuleGroup) => renumbering.find((e) => e.identity === formatIdentity(g.identity))?.becomes.slice(this.shortName.length + 1) ?? g.address.number;
+    if (group !== undefined && !this.ruleGroups.some((g) => numberAfter(g) === group)) return `adds ${identity.numberOnEntry}, a member of the rule group ${group}, which the Library does not hold`;
+    return undefined;
+  }
+
+  /**
+   * Why a renumbering cannot be applied as its map says, or undefined when it
+   * can. A provision it moves into another rule group, or out of its own,
+   * changes place in the text, so the map must say where it goes; and only a
+   * provision, not a rule group, is placed.
+   */
+  whyNotRenumbered(map: RenumberEntry[], member: RegExp | undefined): string | undefined {
+    const numberAfter = (n: NumberedText) => map.find((e) => e.identity === formatIdentity(n.identity))?.becomes.slice(this.shortName.length + 1) ?? n.address.number;
+    const groupOf = (number: string | undefined, renumbered: boolean) => {
+      const group = number === undefined ? undefined : groupNumberOf(number, member);
+      return group === undefined ? undefined : this.ruleGroups.find((g) => (renumbered ? numberAfter(g) : g.address.number) === group);
+    };
+    for (const entry of map) {
+      const numbered = this.find(entry.identity);
+      if (numbered === undefined) continue;
+      const isGroup = this.ruleGroups.some((g) => g === numbered);
+      if (entry.after !== undefined) {
+        if (isGroup) return `places the rule group ${entry.identity} elsewhere in the text, and only a provision can be placed`;
+        if (entry.after === entry.identity || this.find(entry.after) === undefined) return `places ${entry.identity} after ${entry.after}, which the Library does not hold`;
+        continue;
+      }
+      if (isGroup) continue;
+      const before = groupOf(numbered.address.number, false);
+      const after = groupOf(entry.becomes.slice(this.shortName.length + 1), true);
+      if (before !== after) {
+        const which = before ? `out of the rule group ${before.address.number}` : `into the rule group ${after?.address.number ?? ""}`;
+        return `moves ${entry.identity} ${which} without saying, in "after", which provision it follows`;
+      }
+    }
+    return undefined;
+  }
+
+  /** Moves every provision in the map at once. A provision's rule group follows from its new number, as the base text's split reads it. */
+  renumber(map: RenumberEntry[], member: RegExp | undefined): void {
+    const numbers = new Map<string, string>();
+    const moved = (n: NumberedText): NumberedText => {
+      const entry = map.find((e) => e.identity === formatIdentity(n.identity));
+      if (!entry) return n;
+      const number = entry.becomes.slice(this.shortName.length + 1);
+      numbers.set(n.address.number, number);
+      return { ...n, address: { ...n.address, number } };
+    };
+    this.provisions = this.provisions.map(moved);
+    // A provision the law places elsewhere goes just after the one the map names.
+    for (const entry of map) {
+      if (entry.after === undefined) continue;
+      const from = this.provisions.findIndex((p) => formatIdentity(p.identity) === entry.identity);
+      if (from === -1) continue;
+      const [placed] = this.provisions.splice(from, 1);
+      const at = this.provisions.findIndex((p) => formatIdentity(p.identity) === entry.after) + 1;
+      if (placed) this.provisions.splice(at === 0 ? from : at, 0, placed);
+    }
+    this.ruleGroups = this.ruleGroups.map((g) => ({ ...(moved(g) as RuleGroup), members: g.members }));
+    this.ruleGroups = this.ruleGroups.map((g) => ({ ...g, members: g.members.map((m) => numbers.get(m) ?? m) }));
+    if (member === undefined) return;
+    this.ruleGroups = this.ruleGroups.map((g) => ({
+      ...g,
+      members: this.provisions.map((p) => p.address.number).filter((number) => groupNumberOf(number, member) === g.address.number),
+    }));
+  }
+
+  /** Adds a provision just after the one it follows, or after the last one already added after it, under the same structure. */
+  add(operation: AddOperation, member: RegExp | undefined): void {
+    const identity = parseIdentity(operation.identity);
+    const after = this.find(operation.after);
+    if (identity === undefined || after === undefined) return;
+    const anchor = this.lastAddedAfter.get(operation.after) ?? operation.after;
+    let at = this.provisions.findIndex((p) => formatIdentity(p.identity) === anchor) + 1;
+    if (at === 0) {
+      // A provision added after a rule group's heading comes before its first member.
+      const group = this.ruleGroups.find((g) => formatIdentity(g.identity) === anchor);
+      at = Math.max(0, this.provisions.findIndex((p) => p.address.number === group?.members[0]));
+    }
+    const added: NumberedText = {
+      address: { bodyOfLaw: this.shortName, number: identity.numberOnEntry },
+      identity,
+      title: operation.title,
+      structure: after.structure.map((unit) => ({ ...unit })),
+      // No page of the base text holds it.
+      pages: [],
+      text: operation.wording.map(asServed),
+      crossReferences: [],
+    };
+    this.provisions.splice(at, 0, added);
+    this.lastAddedAfter.set(operation.after, operation.identity);
+    const group = groupNumberOf(identity.numberOnEntry, member);
+    if (group === undefined) return;
+    const order = new Map(this.provisions.map((p, i) => [p.address.number, i]));
+    this.ruleGroups = this.ruleGroups.map((g) =>
+      g.address.number === group ? { ...g, members: [...g.members, identity.numberOnEntry].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0)) } : g,
+    );
+  }
+
+  /** An address two of its provisions or rule groups share, if there is one. */
+  sharedAddress(): string | undefined {
+    const seen = new Set<string>();
+    for (const numbered of [...this.ruleGroups, ...this.provisions]) {
+      const address = formatAddress(numbered.address);
+      if (seen.has(address)) return address;
+      seen.add(address);
+    }
+    return undefined;
+  }
+}
+
+/** The rule group a number belongs to by the definition's member form, if any: "57" for "57.5". */
+function groupNumberOf(number: string, member: RegExp | undefined): string | undefined {
+  if (member === undefined) return undefined;
+  return new RegExp(`^(?:${member.source})$`, "u").exec(number)?.groups?.group;
 }
 
 /** An approval entry the build cannot use, by its place in the file, counted from 1. */
@@ -418,10 +706,6 @@ interface SetAside {
 function asServed(p: Paragraph): Paragraph {
   const words = p.words.replace(/\s+/g, " ").trim();
   return p.inciso === undefined ? { depth: p.depth, words } : { inciso: p.inciso, depth: p.depth, words };
-}
-
-function findNumbered(body: BuiltBodyOfLaw, identity: string): NumberedText | undefined {
-  return [...body.ruleGroups, ...body.provisions].find((n) => formatIdentity(n.identity) === identity);
 }
 
 /** The approvals in a record's approval file, split into those whose signature verifies and those whose does not. No file is no approval. */
@@ -482,28 +766,61 @@ function parseRecord(value: unknown): { record: AmendmentRecord; skipped: string
     return `"scan" does not name the scan beside the record by its file and SHA-256 fingerprint.`;
   }
   if (!Array.isArray(operations) || operations.length === 0) return `"operations" is not a list of operations.`;
-  const parsed: ReplaceOperation[] = [];
+  const parsed: Operation[] = [];
   const skipped: string[] = [];
   const seen = new Set<string>();
   for (const [i, operation] of operations.entries()) {
     const where = `operation ${i + 1} in "operations"`;
     if (!isObject(operation)) return `${where} is not an object.`;
-    if (operation.operation !== "replace") {
-      skipped.push(`${where} is not "replace"; only replaced wording is applied so far, so it is not applied.`);
+    if (operation.operation !== "replace" && operation.operation !== "add" && operation.operation !== "renumber") {
+      skipped.push(`${where} is not "replace", "add" or "renumber", so it is not applied.`);
       continue;
     }
-    const { identity, language, transcribedBy, wording } = operation;
-    if (!isShortLine(identity, 120) || !/^\S+ \S+ from \S+$/.test(identity)) return `${where} has no provision "identity".`;
+    const { language, transcribedBy } = operation;
     if (!WORDING_LANGUAGES.includes(language as WordingLanguage)) return `${where} has no "language" of ${WORDING_LANGUAGES.join(" or ")}.`;
     if (!TRANSCRIPTIONS.includes(transcribedBy as Transcription)) return `${where} does not say in "transcribedBy" whether it was ${TRANSCRIPTIONS.join(", ")}.`;
+    const how = { language: language as WordingLanguage, transcribedBy: transcribedBy as Transcription };
+    if (operation.operation === "renumber") {
+      const map = parseMap(operation.map);
+      if (map === undefined) return `${where} has no renumbering "map": a list of provisions, each with its "identity", its "addressAtTheTime" and the address it "becomes", each provision once.`;
+      const once = `renumber ${language}`;
+      if (seen.has(once)) return `${where} is a second renumbering in ${language}; a law's renumbering is one operation.`;
+      seen.add(once);
+      parsed.push({ operation: "renumber", ...how, map });
+      continue;
+    }
+    const { identity, wording } = operation;
+    if (!isIdentity(identity)) return `${where} has no provision "identity".`;
     const paragraphs = parseWording(wording);
     if (paragraphs === undefined) return `${where} has no "wording": a list of paragraphs, each with "words" and a "depth".`;
     const once = `${identity} ${language}`;
     if (seen.has(once)) return `${where} gives ${identity} a second wording in ${language}.`;
     seen.add(once);
-    parsed.push({ operation: "replace", identity, language: language as WordingLanguage, transcribedBy: transcribedBy as Transcription, wording: paragraphs });
+    if (operation.operation === "replace") {
+      parsed.push({ operation: "replace", identity, ...how, wording: paragraphs });
+    } else {
+      if (!isIdentity(operation.after)) return `${where} does not name, in "after", the identity of the provision the new one follows.`;
+      if (!isShortLine(operation.title, 500)) return `${where} has no "title" of one line for the new provision's heading.`;
+      parsed.push({ operation: "add", identity, after: operation.after, ...how, title: operation.title, wording: paragraphs });
+    }
   }
   return { record: { bodyOfLaw, law, lawApprovedOn, effectiveDate, pdf, scan: { file: scan.file, sha256: scan.sha256 }, operations: parsed }, skipped };
+}
+
+function parseMap(value: unknown): RenumberEntry[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 1000) return undefined;
+  const map: RenumberEntry[] = [];
+  for (const entry of value) {
+    if (!isObject(entry) || !isIdentity(entry.identity) || !isShortLine(entry.addressAtTheTime, 60) || !isShortLine(entry.becomes, 60)) return undefined;
+    if (map.some((e) => e.identity === entry.identity)) return undefined;
+    if (entry.after !== undefined && !isIdentity(entry.after)) return undefined;
+    map.push({ identity: entry.identity, addressAtTheTime: entry.addressAtTheTime, becomes: entry.becomes, ...(entry.after === undefined ? {} : { after: entry.after }) });
+  }
+  return map;
+}
+
+function isIdentity(value: unknown): value is string {
+  return isShortLine(value, 120) && /^\S+ \S+ from \S+$/.test(value);
 }
 
 function parseWording(value: unknown): Paragraph[] | undefined {

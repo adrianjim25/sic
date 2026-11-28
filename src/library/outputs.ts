@@ -215,8 +215,11 @@ function formatAmendments({ applied, drafts, problems }: AmendmentsReport): stri
     out.push(heading, "", ...lines);
   };
   list(
-    "Wording applied by hand, each approved by the lawyer against the law's scan. The mechanical check does not cover it:",
-    applied.map((a) => `- ${a.law} for ${a.identity} (${a.language}), ${a.transcribedBy}, approved on ${a.approvedOn}; PDF: ${a.pdf}`),
+    "Operations applied by hand, each approved by the lawyer against the law's scan. The mechanical check does not cover them:",
+    applied.map((a) => {
+      const what = a.operation === "replace" ? "replaces the wording of" : a.operation === "add" ? "adds" : "renumbers";
+      return `- ${a.law} ${what} ${a.identity} (${a.language}), ${a.transcribedBy}, approved on ${a.approvedOn}; PDF: ${a.pdf}`;
+    }),
   );
   list("Drafts awaiting the lawyer's approval, whose wording is not in the Library:", drafts.map((d) => `- ${d}`));
   list("**Not applied.** Amendment records and approvals the build could not use:", problems.map((p) => `- ${p}`));

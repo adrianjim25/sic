@@ -8,7 +8,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { AmendmentRecord, ReplaceOperation, SecondDraftOperation } from "./amendments.ts";
+import type { AmendmentRecord, Operation, SecondDraftOperation } from "./amendments.ts";
 import { AMENDMENTS_FOLDER, approvalsOf, fingerprintOf, readAmendmentRecord, readSecondDraft, recordFilesIn, scanOf } from "./amendments.ts";
 import { runPoppler } from "./pdf.ts";
 import { sha256Of } from "./signed-base-text.ts";
@@ -42,12 +42,12 @@ export async function listRecords(libraryDir: string): Promise<(RecordName & { l
 
 /** One operation as the review page shows it. */
 export interface OperationUnderReview {
-  operation: ReplaceOperation;
+  operation: Operation;
   /** The fingerprint of exactly what approving it signs. */
   fingerprint: string;
   /** The day a valid approval of it as it now stands was made, if there is one. */
   approvedOn?: string;
-  /** The second draft's wording of the same provision in the same language, if there is one. */
+  /** The second draft's wording of the same provision in the same language, if there is one. A renumbering has no wording to compare. */
   second?: SecondDraftOperation;
 }
 
@@ -92,7 +92,10 @@ export async function readForReview(libraryDir: string, named: RecordName): Prom
   const operations = record.operations.map((operation): OperationUnderReview => {
     const fingerprint = fingerprintOf(record, operation);
     const approvedOn = approvals.approvedOn.get(fingerprint);
-    const match = second.kind === "draft" ? second.operations.find((s) => s.identity === operation.identity && s.language === operation.language) : undefined;
+    const match =
+      second.kind === "draft" && operation.operation !== "renumber"
+        ? second.operations.find((s) => s.identity === operation.identity && s.language === operation.language)
+        : undefined;
     return { operation, fingerprint, ...(approvedOn ? { approvedOn } : {}), ...(match ? { second: match } : {}) };
   });
   return {

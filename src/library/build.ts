@@ -56,7 +56,8 @@ import { checkSignedBaseText } from "./signed-base-text.ts";
 import type { RegisterContents } from "./register.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
-import { checkAgainstIdentities, checkBaseTextNamed, checkRegister } from "./register.ts";
+import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./register.ts";
+import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
@@ -122,7 +123,7 @@ export interface NumberedText {
   crossReferences: CrossReference[];
 }
 
-export type { CrossReference, CrossReferenceReport, Place, Resolved, Target } from "./cross-references.ts";
+export type { CrossReference, CrossReferenceReport, LeftOut, Place, Resolved, Target } from "./cross-references.ts";
 
 export type Provision = NumberedText;
 
@@ -255,14 +256,22 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
       const outcome = checkWords(definition, body, baseText.secondReading);
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
       const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
-      const problem = outcome.passed ? checkAgainstIdentities(register, identitiesOf(body)) : `The mechanical check failed. ${outcome.difference}`;
-      if (problem === undefined) {
+      // The base text is read through the register's identity history, so each provision takes the identity it has kept since it entered (ADR 0003).
+      const read = outcome.passed ? readThroughHistory(register, definition.baseText.language, addressesOf(body), definition.baseText.source) : undefined;
+      let problem = !outcome.passed ? `The mechanical check failed. ${outcome.difference}` : read?.kind === "problem" ? read.problem : undefined;
+      let amendments: AmendmentsReport | undefined;
+      if (read?.kind === "read") {
         // Approved amendments are applied once the base text has passed every check; a draft's wording never enters the Library (ADR 0002).
-        const { body: amended, amendments } = await applyAmendments(libraryDir, key, body, register);
-        bodiesOfLaw.push(amended);
-        reports.push({ ...report, ...howRead, register, amendments, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
-      } else {
-        reports.push({ ...report, ...howRead, problem, crossReferences: patterns });
+        const applied = await applyAmendments(libraryDir, key, withIdentities(body, read.identities), register, definition.ruleGroups ? definition.ruleGroups.member : undefined);
+        ({ amendments, problem } = applied);
+        if (problem === undefined) {
+          bodiesOfLaw.push(applied.body);
+          reports.push({ ...report, ...howRead, register, amendments, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
+        }
+      }
+      if (problem !== undefined) {
+        // What the build did with the amendment records is kept, so the lawyer can see why applying them failed.
+        reports.push({ ...report, ...howRead, problem, crossReferences: patterns, ...(amendments ? { amendments } : {}) });
       }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
@@ -284,6 +293,14 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   const found = linkCrossReferences(
     bodiesOfLaw.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
   );
+  // A reference a renumbering left behind is flagged, with both candidate provisions (issue #15).
+  flagReferencesLeftBehind(
+    bodiesOfLaw.flatMap((body) => {
+      const report = reports.find((r) => r.shortName === body.shortName);
+      const definition = definitions.get(body.shortName);
+      return report?.register && definition ? [{ body, definition, register: report.register, applied: report.amendments?.applied ?? [] }] : [];
+    }),
+  );
   for (const report of reports) {
     const listed = found.get(report.shortName);
     if (listed && report.crossReferences) report.crossReferences = { ...report.crossReferences, ...listed };
@@ -291,13 +308,23 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   return { library: { bodiesOfLaw }, checkReport: { bodiesOfLaw: reports } };
 }
 
-/** The identities of a body of law's rule groups and provisions, in the order of the text, each rule group just before its first member. */
-export function identitiesOf(body: BuiltBodyOfLaw): string[] {
+/** The addresses of a body of law's rule groups and provisions, in the order of the text, each rule group just before its first member. */
+export function addressesOf(body: BuiltBodyOfLaw): string[] {
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
   return body.provisions.flatMap((provision) => {
     const group = groupStartingAt.get(provision.address.number);
-    return (group ? [group, provision] : [provision]).map((numbered) => formatIdentity(numbered.identity));
+    return (group ? [group, provision] : [provision]).map((numbered) => formatAddress(numbered.address));
   });
+}
+
+/** A body of law whose rule groups and provisions carry the identities given, in the order of `addressesOf`. */
+function withIdentities(body: BuiltBodyOfLaw, identities: string[]): BuiltBodyOfLaw {
+  const byAddress = new Map(addressesOf(body).map((address, i) => [address, identities[i]]));
+  const given = <T extends NumberedText>(numbered: T): T => {
+    const identity = parseIdentity(byAddress.get(formatAddress(numbered.address)) ?? "");
+    return identity ? { ...numbered, identity } : numbered;
+  };
+  return { ...body, ruleGroups: body.ruleGroups.map(given), provisions: body.provisions.map(given) };
 }
 
 /**
@@ -307,7 +334,7 @@ export function identitiesOf(body: BuiltBodyOfLaw): string[] {
 export async function readBodyOfLawForRegister(
   libraryDir: string,
   shortName: string,
-): Promise<{ kind: "read"; title: string; language: "es"; file: string; sha256: string; identities: string[] } | { kind: "problem"; problem: string }> {
+): Promise<{ kind: "read"; title: string; language: "es"; file: string; sha256: string; source: string; addresses: string[] } | { kind: "problem"; problem: string }> {
   const dir = join(libraryDir, BODIES_FOLDER, shortName);
   let definition: BodyOfLawDefinition;
   try {
@@ -320,7 +347,7 @@ export async function readBodyOfLawForRegister(
     const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
     // The mechanical check is left to the build, which runs it at every start.
     const { body } = splitBodyOfLaw(definition, baseText.text);
-    return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.signed.sha256, identities: identitiesOf(body) };
+    return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.signed.sha256, source: definition.baseText.source, addresses: addressesOf(body) };
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
     return { kind: "problem", problem: error.message };
@@ -600,8 +627,8 @@ function splitBodyOfLaw(
     seen.add(key);
     return {
       address,
-      // Until the signed amendment register holds the list of identities
-      // (ADR 0003), every provision entered the Library with its base text.
+      // The identity a provision new in this base text would take. The build
+      // gives each one its identity from the register's history (ADR 0003).
       identity: { bodyOfLaw: definition.shortName, numberOnEntry: entry.number, source: definition.baseText.source },
       title: entry.title,
       structure: entry.structure.map((unit) => ({ ...unit })),

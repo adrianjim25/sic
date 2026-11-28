@@ -20,6 +20,7 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isCalendarDate } from "./calendar.ts";
+import { baseTextAddresses, checkHistory } from "./history.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
@@ -38,7 +39,14 @@ function perLanguage<T>(value: (language: Language) => T): Record<Language, T> {
 /** One provision a law touches, named by its provision identity and the address it had when the law was entered. */
 export type Touch =
   | { operation: "replace"; identity: string; addressAtTheTime: string }
-  | { operation: "renumber"; identity: string; addressAtTheTime: string; becomes: string }
+  | {
+      operation: "renumber";
+      identity: string;
+      addressAtTheTime: string;
+      becomes: string;
+      /** Where the law places it, when it moves it elsewhere in the text: the identity of the provision it then follows. Absent, it keeps its place. */
+      after?: string;
+    }
   | {
       operation: "add";
       /** The new provision's identity, which names the law as its source. */
@@ -107,7 +115,14 @@ function statement(register: RegisterContents): string {
           case "replace":
             return { operation: "replace", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime };
           case "renumber":
-            return { operation: "renumber", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime, becomes: touch.becomes };
+            // A placement is signed only where the law gives one, so a register signed before placements existed still verifies.
+            return {
+              operation: "renumber",
+              identity: touch.identity,
+              addressAtTheTime: touch.addressAtTheTime,
+              becomes: touch.becomes,
+              ...(touch.after === undefined ? {} : { after: touch.after }),
+            };
           case "add":
             return { operation: "add", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime, after: touch.after };
         }
@@ -161,42 +176,37 @@ export function checkBaseTextNamed(register: RegisterContents, language: Languag
 }
 
 /**
- * Whether the provisions found in the base text are the register's identity
- * history, and every provision a law touches is in it. A difference no law
- * explains fails the body of law (issue #1, "Addresses and provision identity").
+ * Whether the provisions found in a base text are the register's identity
+ * history, read through the laws the register enters as included in that
+ * language's base text, and the history itself can be followed (history.ts).
+ * A difference no law explains fails the body of law (issue #1, "Addresses
+ * and provision identity"). Returns each found address's identity, in the
+ * order found, or what is wrong.
  */
-export function checkAgainstIdentities(register: Pick<RegisterContents, "laws" | "identities">, found: string[]): string | undefined {
-  const history = new Set(register.identities);
+export function readThroughHistory(
+  register: Pick<RegisterContents, "bodyOfLaw" | "laws" | "identities">,
+  language: Language,
+  found: string[],
+  source: string,
+): { kind: "read"; identities: string[] } | { kind: "problem"; problem: string } {
+  const problem = checkHistory(register);
+  if (problem !== undefined) return { kind: "problem", problem };
+  const expected = baseTextAddresses(register, language);
+  if (typeof expected === "string") return { kind: "problem", problem: expected };
   const foundSet = new Set(found);
-  const notInHistory = found.filter((i) => !history.has(i));
-  const notFound = register.identities.filter((i) => !foundSet.has(i));
+  // A provision the history does not expect is named by the identity it would take as a new provision of this base text.
+  const notInHistory = found.filter((address) => !expected.has(address)).map((address) => `${address} from ${source}`);
+  const notFound = [...expected].filter(([address]) => !foundSet.has(address)).map(([, identity]) => identity);
   if (notInHistory.length > 0 || notFound.length > 0) {
     const parts = [];
     if (notInHistory.length > 0) parts.push(`found but not in the history: ${notInHistory.join(", ")}`);
     if (notFound.length > 0) parts.push(`in the history but not found: ${notFound.join(", ")}`);
-    return `The provisions found in the base text differ from the identity history in the amendment register, and no law in the register explains it (${parts.join("; ")}).`;
+    return {
+      kind: "problem",
+      problem: `The provisions found in the base text differ from the identity history in the amendment register, and no law in the register explains it (${parts.join("; ")}).`,
+    };
   }
-  const added = new Set<string>();
-  for (const law of register.laws) {
-    for (const touch of law.touches) {
-      // The address shown to the lawyer must be the identity's own: until a
-      // renumbering is approved (issue #15), a provision's address is the
-      // number it entered with, perhaps with an inciso. Otherwise the lawyer
-      // could read one provision and sign another.
-      const entered = touch.identity.replace(/ from \S+$/, "");
-      if (touch.addressAtTheTime !== entered && !touch.addressAtTheTime.startsWith(`${entered}(`)) {
-        return `${law.law} names ${touch.identity} as ${touch.addressAtTheTime}, which is not that provision's address.`;
-      }
-      if (touch.operation === "add") {
-        if (history.has(touch.identity) || added.has(touch.identity)) return `${law.law} adds ${touch.identity}, which is already a provision identity.`;
-        if (!history.has(touch.after) && !added.has(touch.after)) return `${law.law} names ${touch.after}, which is not in the identity history.`;
-        added.add(touch.identity);
-      } else if (!history.has(touch.identity) && !added.has(touch.identity)) {
-        return `${law.law} names ${touch.identity}, which is not in the identity history.`;
-      }
-    }
-  }
-  return undefined;
+  return { kind: "read", identities: found.map((address) => expected.get(address) ?? `${address} from ${source}`) };
 }
 
 /** What is on disk before signing: the laws, and what an earlier signing left, read only as far as the lawyer is shown it. */
@@ -251,7 +261,7 @@ export function describeTouch(touch: Touch): string {
     case "replace":
       return `replaces ${touch.addressAtTheTime} [${touch.identity}]`;
     case "renumber":
-      return `renumbers ${touch.addressAtTheTime} [${touch.identity}] as ${touch.becomes}`;
+      return `renumbers ${touch.addressAtTheTime} [${touch.identity}] as ${touch.becomes}${touch.after === undefined ? "" : `, placed after [${touch.after}]`}`;
     case "add":
       return `adds ${touch.addressAtTheTime} [${touch.identity}] after [${touch.after}]`;
   }
@@ -335,9 +345,11 @@ function parseLaws(value: unknown): RegisterLaw[] | string {
       }
       const { identity, addressAtTheTime } = touch;
       if (touch.operation === "replace") touches.push({ operation: "replace", identity, addressAtTheTime });
-      else if (touch.operation === "renumber" && isShortLine(touch.becomes, 60)) touches.push({ operation: "renumber", identity, addressAtTheTime, becomes: touch.becomes });
+      else if (touch.operation === "renumber" && isShortLine(touch.becomes, 60) && (touch.after === undefined || isIdentity(touch.after))) {
+        touches.push({ operation: "renumber", identity, addressAtTheTime, becomes: touch.becomes, ...(touch.after === undefined ? {} : { after: touch.after }) });
+      }
       else if (touch.operation === "add" && isIdentity(touch.after)) touches.push({ operation: "add", identity, addressAtTheTime, after: touch.after });
-      else return `${law.law} has an entry in "touches" whose operation is not "replace", "renumber" with "becomes", or "add" with "after".`;
+      else return `${law.law} has an entry in "touches" whose operation is not "replace", "renumber" with "becomes" (and perhaps "after"), or "add" with "after".`;
     }
     laws.push({ law: law.law, link: law.link, includedInBaseText: included, touches });
   }

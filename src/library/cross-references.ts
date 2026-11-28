@@ -36,6 +36,12 @@ export type CrossReference = {
       kind: "refers";
       /** Each one named, in the order of the text; each provision covered by a range is one. */
       targets: Target[];
+      /**
+       * Set on a range a renumbering left behind (issue #15): each provision
+       * the range covered when its words were written, which a law has since
+       * moved outside it. The range as read today does not name it.
+       */
+      leftOut?: LeftOut[];
     }
   | {
       /** The words name a body of law the Library does not hold. They lead nowhere inside the Library. */
@@ -59,7 +65,32 @@ export type Target = Resolved & {
   /** Its own words inside the naming words, such as "47" in "Reglas 43.1, 47 y 52.2". A range's provisions share the range's words. */
   words: string;
   at: Place;
+  /**
+   * Set when a renumbering left the reference behind (issue #15): a law moved
+   * another provision off the number named, after the words were written. Each
+   * names the law, and the provision that held the number, at its address
+   * today. The lawyer decides which provision the words mean.
+   */
+  leftBehind?: LeftBehind[];
 };
+
+/** A provision a range covered when its words were written, which a law then renumbered out of it. */
+export interface LeftOut {
+  law: string;
+  identity: string;
+  /** Its address inside the range, before the law. */
+  from: string;
+  /** Its address today. */
+  now: Address;
+}
+
+/** A provision that held a number before a law renumbered it away. */
+export interface LeftBehind {
+  law: string;
+  identity: string;
+  /** Its address today. */
+  formerly: Address;
+}
 
 /** What a name resolves to. */
 export type Resolved =

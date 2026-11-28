@@ -90,11 +90,30 @@ export function renderApprovalAnswer(review: RecordName & { law?: string }, outc
 }
 
 function renderOperation({ operation, fingerprint, approvedOn, second }: OperationUnderReview): string {
-  const marks = second === undefined ? undefined : differences(operation.wording, second.wording);
   const state =
     approvedOn === undefined
-      ? `<p class="state not-approved">Not approved: this wording is a draft.</p>`
+      ? `<p class="state not-approved">Not approved: this ${operation.operation === "renumber" ? "renumbering" : "wording"} is a draft.</p>`
       : `<p class="state approved">Approved against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</p>`;
+  if (operation.operation === "renumber") {
+    // The whole map, since approving it signs the whole map (issue #15).
+    const moves = operation.map.map(
+      (e) =>
+        `<li>${escapeHtml(e.addressAtTheTime)} [${escapeHtml(e.identity)}] becomes ${escapeHtml(e.becomes)}${e.after === undefined ? "" : `, placed after [${escapeHtml(e.after)}]`}</li>`,
+    );
+    return `<article class="operation" data-operation="renumber" data-fingerprint="${escapeHtml(fingerprint)}">
+<h3>Renumbers, all at once (${escapeHtml(operation.language)})</h3>
+${state}
+<p class="label">The record's renumbering map, ${escapeHtml(operation.transcribedBy)}: what approving signs, as a whole</p>
+<ul class="renumbering">
+${moves.join("\n")}
+</ul>
+</article>`;
+  }
+  const marks = second === undefined ? undefined : differences(operation.wording, second.wording);
+  const heading =
+    operation.operation === "add"
+      ? `Adds ${escapeHtml(operation.identity)} after ${escapeHtml(operation.after)} (${escapeHtml(operation.language)}), headed “${escapeHtml(operation.title)}”`
+      : `Replaces the wording of ${escapeHtml(operation.identity)} (${escapeHtml(operation.language)})`;
   const compared =
     second === undefined
       ? ""
@@ -105,7 +124,7 @@ ${renderWording(second.wording, marks?.second)}
 </div>`;
   const tooLong = second !== undefined && marks === undefined ? `\n<p class="problem">The drafts are too long to mark where they differ; read both in full.</p>` : "";
   return `<article class="operation" data-identity="${escapeHtml(operation.identity)}" data-fingerprint="${escapeHtml(fingerprint)}">
-<h3>Replaces the wording of ${escapeHtml(operation.identity)} (${escapeHtml(operation.language)})</h3>
+<h3>${heading}</h3>
 ${state}${tooLong}
 <div class="wordings">
 <div class="wording first">

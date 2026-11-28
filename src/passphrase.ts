@@ -23,7 +23,7 @@ import { setUpKeys, SHORTEST_PASSPHRASE, KEY_FILE } from "./library/keys.ts";
 import { fingerprintOf, signBaseText } from "./library/signed-base-text.ts";
 import { readBodyOfLawForRegister } from "./library/build.ts";
 import type { RegisterContents } from "./library/register.ts";
-import { checkAgainstIdentities, describeTouch, readRegisterDraft, signRegister } from "./library/register.ts";
+import { describeTouch, readThroughHistory, readRegisterDraft, signRegister } from "./library/register.ts";
 import { calendarDate } from "./library/calendar.ts";
 import { approveRecord, readAmendmentRecord, scanFingerprintOf } from "./library/amendments.ts";
 import { visible } from "./library/showable.ts";
@@ -104,7 +104,7 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
 
   // The identity history is kept for good once written (issue #1, "Addresses and provision identity").
-  const identities = draft.identities ?? body.identities;
+  const identities = draft.identities ?? body.addresses.map((address) => `${address} from ${body.source}`);
   const register: RegisterContents = {
     bodyOfLaw: shortName,
     number: (draft.number ?? 0) + 1,
@@ -113,8 +113,8 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
     laws: draft.laws,
     identities,
   };
-  const problem = checkAgainstIdentities(register, body.identities);
-  if (problem !== undefined) return refuse(`${problem} Nothing was signed.`);
+  const history = readThroughHistory(register, body.language, body.addresses, body.source);
+  if (history.kind === "problem") return refuse(`${history.problem} Nothing was signed.`);
 
   const laws = register.laws.map((law) => {
     const included = law.includedInBaseText[body.language] ? `in the ${body.language} base text` : `not in the ${body.language} base text`;
@@ -153,7 +153,7 @@ async function approveRecordAt(input: PassphraseInput, recordPath: string, libra
   if (read.kind === "problem") return refuse(`${relative(process.cwd(), recordPath)} could not be read as an amendment record: ${read.problem} Nothing was approved.`);
   const { record } = read;
   for (const skip of read.skipped) console.error(visible(`Not approved: ${skip}`));
-  if (record.operations.length === 0) return refuse("The record has no replaced wording to approve. Nothing was approved.");
+  if (record.operations.length === 0) return refuse("The record has no operation to approve. Nothing was approved.");
   // The lawyer approves against the scan that is there, and its fingerprint is part of what is approved.
   const scan = await scanFingerprintOf(recordPath, record);
   if (scan !== record.scan.sha256) {
@@ -170,10 +170,19 @@ async function approveRecordAt(input: PassphraseInput, recordPath: string, libra
       `  Approved on ${record.lawApprovedOn}. Effective date: ${record.effectiveDate}`,
       `  PDF on SUTRA: ${record.pdf}`,
       `  Scan: ${record.scan.file}, SHA-256 fingerprint ${record.scan.sha256}`,
-      ...record.operations.flatMap((operation) => [
-        `  Replaces the wording of ${operation.identity}, in ${operation.language}, ${operation.transcribedBy}:`,
-        ...operation.wording.map((p) => `    ${"  ".repeat(p.depth)}${p.inciso === undefined ? "" : `${p.inciso} `}${p.words}`),
-      ]),
+      ...record.operations.flatMap((operation) => {
+        if (operation.operation === "renumber") {
+          // The whole map is shown, since the approval covers the whole map.
+          return [
+            `  Renumbers, in ${operation.language}, ${operation.transcribedBy}, all at once:`,
+            ...operation.map.map((e) => `    ${e.addressAtTheTime} [${e.identity}] becomes ${e.becomes}${e.after === undefined ? "" : `, placed after [${e.after}]`}`),
+          ];
+        }
+        const paragraphs = operation.wording.map((p) => `    ${"  ".repeat(p.depth)}${p.inciso === undefined ? "" : `${p.inciso} `}${p.words}`);
+        return operation.operation === "replace"
+          ? [`  Replaces the wording of ${operation.identity}, in ${operation.language}, ${operation.transcribedBy}:`, ...paragraphs]
+          : [`  Adds ${operation.identity} after ${operation.after}, in ${operation.language}, ${operation.transcribedBy}, headed “${operation.title}”:`, ...paragraphs];
+      }),
     ]
       .map(visible)
       .join("\n"),
