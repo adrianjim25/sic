@@ -31,17 +31,22 @@ export async function reconcileRecord(libraryDir: string, library: Library): Pro
   }
   if (stored === rebuilt) return { kind: "matched" };
 
+  // Say what differed before the record is overwritten. git keeps the stored version.
+  const report: RecordReport = stored === undefined ? { kind: "written" } : compare(stored, library);
   await writeFile(path, rebuilt);
-  if (stored === undefined) return { kind: "written" };
+  return report;
+}
 
-  let storedLibrary: Library;
+/** What differed between a stored record and the rebuild. A record of any other shape is unreadable. */
+function compare(stored: string, library: Library): RecordReport {
   try {
-    storedLibrary = JSON.parse(stored) as Library;
-    if (!Array.isArray(storedLibrary.bodiesOfLaw)) return { kind: "unreadable" };
+    const storedLibrary = JSON.parse(stored) as Library;
+    if (!Array.isArray(storedLibrary?.bodiesOfLaw)) return { kind: "unreadable" };
+    return { kind: "differed", provisions: differingProvisions(storedLibrary, library) };
   } catch {
+    // The record is whatever is on disk, and anything may have written it.
     return { kind: "unreadable" };
   }
-  return { kind: "differed", provisions: differingProvisions(storedLibrary, library) };
 }
 
 /** A line for the lawyer saying what the comparison found. */

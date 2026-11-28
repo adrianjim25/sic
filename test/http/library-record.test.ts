@@ -54,3 +54,23 @@ test("an edited record changes nothing that is served, is reported, and is rewri
   assert.doesNotMatch(tool.output(), /differed[^\n]*huertos 4\b(?!-)/, "only the edited provision is reported");
   assert.equal(await readFile(recordPath, "utf8"), built, "the record is rewritten from the build");
 });
+
+test("a stored record that is not a Library record does not stop the tool, and is reported and rewritten", async (t) => {
+  const library = await copyOfFixture();
+  const recordPath = join(library, "library.json");
+
+  const first = await startTool(library);
+  await first.stop();
+  const built = await readFile(recordPath, "utf8");
+
+  // Right at the top, wrong inside: provisions is not a list.
+  await writeFile(recordPath, '{"bodiesOfLaw":[{"provisions":{}}]}\n');
+
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const page = await (await fetch(tool.url)).text();
+  assert.ok(page.includes(QUORUM), "the Reader serves the rebuild");
+  assert.match(tool.output(), /record could not be read as a Library/i);
+  assert.equal(await readFile(recordPath, "utf8"), built, "the record is rewritten from the build");
+});
