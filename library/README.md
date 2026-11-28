@@ -6,12 +6,23 @@ This folder holds what the tool builds the Library from, plus the record of the 
 library/
 ├── bodies/
 │   └── <short name>/        one folder per body of law, named by its short name (rpc, lpau)
-│       ├── definition.ts    everything the build needs to know about this body of law
-│       └── <base text>      the text the definition names
-└── library.json             the record of the last build, for git
+│       └── definition.ts    everything the build needs to know about this body of law,
+│                            including the base text it names by a path relative to itself
+├── sources/                 the base PDFs, kept so the build can be repeated
+├── library.json             the record of the last build, for git
+├── check-report.md          what the last build did to each base text
+└── provisions/
+    └── <short name>.txt     every heading the last build found, with its pages
 ```
 
-It holds no body of law yet. The Reglas de Procedimiento Civil come first (item 1 of the order of work in issue #1).
+It holds the Reglas de Procedimiento Civil (`rpc`), split from `sources/rpc/reglas-de-procedimiento-civil-marzo-2023.es.pdf`.
+
+## The check report and the list of provisions
+
+Every start writes both again from the build. Neither is ever read back.
+
+- `check-report.md` says how each base text was read (for a PDF, the poppler version and options, because extraction can differ between versions), each declared rule that set lines aside (the table of contents, running headers, page numbers, front matter) with how many lines it took, and each inciso label that skips ahead in its sequence.
+- `provisions/<short name>.txt` lists every structure heading, rule group and provision in order, with the PDF pages each came from. The lawyer reviews it once against the PDF's headings (issue #1, "Only the lawyer can do these").
 
 ## The record is a record, not a source
 

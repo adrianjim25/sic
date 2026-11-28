@@ -74,13 +74,13 @@ interface ComparedProvision {
   form: string;
 }
 
-/** Provisions matched by identity; each one whose stored form differs, or that only one side has. */
+/** Provisions and rule groups matched by identity; each one whose stored form differs, or that only one side has. */
 function differingProvisions(stored: ComparedProvision[], rebuilt: Library): string[] {
   const storedByIdentity = new Map(stored.map((p) => [p.identity, p.form]));
 
   const differing: string[] = [];
   for (const body of rebuilt.bodiesOfLaw) {
-    for (const provision of body.provisions) {
+    for (const provision of [...body.ruleGroups, ...body.provisions]) {
       const identity = formatIdentity(provision.identity);
       if (storedByIdentity.get(identity) !== JSON.stringify(provision)) {
         differing.push(formatAddress(provision.address));
@@ -100,7 +100,10 @@ function provisionsInRecord(value: unknown): ComparedProvision[] | undefined {
   const provisions: ComparedProvision[] = [];
   for (const body of value.bodiesOfLaw) {
     if (!isObject(body) || !Array.isArray(body.provisions)) return undefined;
-    for (const provision of body.provisions) {
+    // A record written before rule groups existed has none.
+    const ruleGroups: unknown = body.ruleGroups ?? [];
+    if (!Array.isArray(ruleGroups)) return undefined;
+    for (const provision of [...ruleGroups, ...body.provisions]) {
       if (!isObject(provision)) return undefined;
       const identity = identityIn(provision.identity);
       if (!identity) return undefined;

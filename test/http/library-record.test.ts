@@ -27,7 +27,7 @@ test("starting the tool writes the built Library as a record file", async (t) =>
     numberOnEntry: "4-A",
     source: "compilacion-2025",
   });
-  assert.ok(provision.text[0].startsWith(QUORUM));
+  assert.ok(provision.text[0].words.startsWith(QUORUM));
 });
 
 test("an edited record changes nothing that is served, is reported, and is rewritten from the build", async (t) => {

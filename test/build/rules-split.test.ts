@@ -1,0 +1,170 @@
+// Test place one: the Library build, over the Reglas de Procedimiento Civil
+// as the Judiciary's March 2023 PDF prints them (issue #7). The expected
+// values come from #1's Testing Decisions and from reading the PDF by eye.
+// If the build disagrees with a count, find out which is wrong before
+// changing the test.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+
+import { buildLibrary } from "../../src/library/build.ts";
+import type { BuiltBodyOfLaw, Provision } from "../../src/library/build.ts";
+
+const LIBRARY = fileURLToPath(new URL("../../library", import.meta.url));
+
+// Extracting the PDF takes a few seconds, so every test here reads one build.
+const build = await buildLibrary(LIBRARY);
+const rules = bodyOfLaw("rpc");
+
+test("the build finds ten chapters, 74 rule headings, 260 numbered rules beneath them and 19 that stand alone", () => {
+  const chapters = new Set(rules.provisions.flatMap((p) => p.structure.map((unit) => `${unit.level} ${unit.number}`)));
+  assert.deepEqual([...chapters], [
+    "Capítulo I",
+    "Capítulo II",
+    "Capítulo III",
+    "Capítulo IV",
+    "Capítulo V",
+    "Capítulo VI",
+    "Capítulo VII",
+    "Capítulo VIII",
+    "Capítulo IX",
+    "Capítulo X",
+  ]);
+
+  const members = rules.ruleGroups.flatMap((group) => group.members);
+  const standAlone = rules.provisions.filter((p) => !members.includes(p.address.number));
+  assert.equal(rules.ruleGroups.length, 55, "rule groups");
+  assert.equal(members.length, 260, "numbered rules beneath a rule heading");
+  assert.equal(standAlone.length, 19, "rules that stand alone");
+  assert.equal(rules.ruleGroups.length + standAlone.length, 74, "rule headings");
+  assert.equal(rules.provisions.length, 279, "provisions: the numbered rules and the rules that stand alone");
+});
+
+test("no provision is made from a reference that happens to begin a line, such as the inline \"Regla 45.\"", () => {
+  // Each of these starts a line of the PDF in a heading's form, inside the words of the provision named.
+  const inline = [
+    { in: "6.2", words: "sujeto a lo establecido en la Regla 9." },
+    { in: "22.3", words: "La solicitud será notificada conforme se dispone en la Regla 22.1." },
+    { in: "60", words: "dictará sentencia conforme a lo establecido en la Regla 45. Si se demuestra al Tribunal" },
+    { in: "69.1", words: "según lo dispuesto en la Regla 56.7." },
+  ];
+  for (const reference of inline) {
+    const words = provision(reference.in).text.map((p) => p.words).join(" ");
+    assert.ok(words.includes(reference.words), `${reference.in} holds: ${reference.words}`);
+  }
+  const numbers = [...rules.ruleGroups, ...rules.provisions].map((p) => p.address.number);
+  assert.equal(numbers.filter((n) => n === "45").length, 1, "one heading numbered 45: the rule group");
+  assert.deepEqual(provisionByNumber("45"), undefined, "45 is a rule group, not a provision");
+});
+
+test("Regla 20.6 is present although the table of contents omits it, with the name that runs on to a second line", () => {
+  const rule = provision("20.6");
+  assert.equal(rule.title, "Sobrante de fondos no distribuidos luego de compensar a la clase y pagar los gastos y honorarios de abogados");
+  assert.deepEqual(rule.pages, [40]);
+  assert.ok(rule.text[0].words.startsWith("(a) Para propósitos de esta Regla, la frase “fondos sobrantes\" significa"));
+});
+
+test("\"(i)\" is read as a letter or a roman numeral by its place in the sequence", () => {
+  // In 37.2 it comes after (h): the letter i.
+  assert.deepEqual(
+    provision("37.2").text.map((p) => p.inciso).filter((inciso) => inciso !== undefined).slice(7, 10),
+    ["(h)", "(i)", "(j)"],
+  );
+  // In 58.3 it begins a list under (c), after (1) to (5): the roman numeral one.
+  assert.deepEqual(
+    provision("58.3").text.map((p) => p.inciso).filter((inciso) => inciso?.startsWith("(c)")),
+    ["(c)", "(c)(1)", "(c)(2)", "(c)(3)", "(c)(4)", "(c)(5)", "(c)(i)", "(c)(ii)", "(c)(iii)", "(c)(iv)"],
+  );
+});
+
+test("Regla 47 has no incisos", () => {
+  const rule = provision("47");
+  assert.equal(rule.title, "Reconsideración");
+  assert.equal(rule.text.length, 6, "six paragraphs");
+  assert.deepEqual(rule.text.filter((p) => p.inciso !== undefined), []);
+  assert.ok(rule.text[0].words.startsWith("La parte adversamente afectada por una orden o resolución del Tribunal de Primera Instancia"));
+});
+
+test("each paragraph is indented as the PDF indents it, and each inciso carries its full label", () => {
+  assert.deepEqual(
+    provision("3.1").text.map(({ inciso, depth }) => ({ inciso, depth })),
+    [
+      { inciso: "(a)", depth: 0 },
+      { inciso: "(a)(1)", depth: 1 },
+      { inciso: "(a)(2)", depth: 1 },
+      { inciso: "(b)", depth: 0 },
+    ],
+  );
+  // The PDF prints the incisos of 4.4 a step in, except (c), and the paragraph
+  // that follows (b) back at the paragraph's own indent.
+  assert.deepEqual(
+    provision("4.4").text.slice(0, 6).map(({ inciso, depth }) => ({ inciso, depth })),
+    [
+      { inciso: undefined, depth: 0 },
+      { inciso: "(a)", depth: 1 },
+      { inciso: "(b)", depth: 1 },
+      { inciso: undefined, depth: 0 },
+      { inciso: "(c)", depth: 0 },
+      { inciso: "(d)", depth: 1 },
+    ],
+  );
+});
+
+test("each provision records the PDF page or pages it came from", () => {
+  assert.deepEqual(provision("1").pages, [15]);
+  assert.deepEqual(provision("4.4").pages, [17, 18, 19]);
+  assert.deepEqual(provision("74").pages, [126]);
+  for (const p of rules.provisions) assert.ok(p.pages.length > 0, `${p.address.number} has a page`);
+});
+
+test("a rule group holds its own words before its first member, and lists its members in order", () => {
+  const group = rules.ruleGroups.find((g) => g.address.number === "36");
+  assert.ok(group);
+  assert.equal(group.title, "Sentencia dictada sumariamente");
+  assert.deepEqual(group.members, ["36.1", "36.2", "36.3", "36.4", "36.5", "36.6", "36.7"]);
+  assert.deepEqual(group.text, []);
+  const fifty = rules.ruleGroups.find((g) => g.address.number === "50");
+  assert.ok(fifty?.text[0].words.startsWith("Ningún error en la admisión o exclusión de prueba"));
+});
+
+test("the title page and the Secretariado's note are front matter, not a provision", () => {
+  assert.equal(rules.frontMatter.length, 2);
+  assert.ok(rules.frontMatter[1].endsWith("contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023."));
+});
+
+test("the check report lists each excluding rule, the lines it took, and the poppler version", () => {
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "rpc");
+  assert.ok(report);
+  assert.equal(report.file, "reglas-de-procedimiento-civil-marzo-2023.es.pdf");
+  assert.match(report.extraction, /^poppler pdftotext \d+\.\d+\.\d+, -layout/);
+  assert.deepEqual(
+    report.setAside.map(({ kind, rule, lines }) => ({ kind, rule, lines })),
+    [
+      // Pages 2 to 14.
+      { kind: "exclusion", rule: "Table of contents", lines: 389 },
+      // One on each page of the Rules, pages 15 to 126.
+      { kind: "exclusion", rule: "Running header", lines: 112 },
+      { kind: "exclusion", rule: "Page number", lines: 112 },
+      { kind: "front matter", rule: "Title page and the Secretariado's note", lines: 9 },
+    ],
+  );
+  // The PDF prints 4.5's "(c)" in the middle of a line, so no paragraph begins with it.
+  assert.deepEqual(report.skippedLabels, ["4.5 (d) follows (b)"]);
+});
+
+function provision(number: string): Provision {
+  const found = provisionByNumber(number);
+  assert.ok(found, `the Rules have a provision ${number}`);
+  return found;
+}
+
+function provisionByNumber(number: string): Provision | undefined {
+  return rules.provisions.find((p) => p.address.number === number);
+}
+
+function bodyOfLaw(shortName: string): BuiltBodyOfLaw {
+  const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
+  assert.ok(body, `the Library holds ${shortName}`);
+  return body;
+}
