@@ -15,7 +15,19 @@ export interface RunningTool {
   stop(): Promise<void>;
 }
 
-export async function startTool(libraryDir: string): Promise<RunningTool> {
+export interface StartOptions {
+  /** How long the tool may take to print its Reader address. A Library whose
+   * Rules build from a PDF can take tens of seconds on a busy machine. */
+  startLimitMs?: number;
+}
+
+/** Long enough for the slowest Library build on a busy machine. */
+const START_LIMIT_MS = 60_000;
+/** How long a stopped tool may take to exit before it is killed outright. */
+const STOP_GRACE_MS = 5_000;
+
+export async function startTool(libraryDir: string, options: StartOptions = {}): Promise<RunningTool> {
+  const startLimitMs = options.startLimitMs ?? START_LIMIT_MS;
   const child = spawn(process.execPath, [MAIN, libraryDir, "--port", "0"], {
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -25,8 +37,33 @@ export async function startTool(libraryDir: string): Promise<RunningTool> {
 
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
+  // Asks the tool to stop, and kills it if it has not exited after the grace
+  // period. A tool left running keeps its pipes open, and they keep the test
+  // file's process, and so `npm test`, from ever finishing.
+  const stop = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    child.kill("SIGTERM");
+    let grace: NodeJS.Timeout | undefined;
+    const outlived = new Promise<boolean>((resolve) => {
+      grace = setTimeout(() => resolve(true), STOP_GRACE_MS);
+    });
+    if (await Promise.race([exited.then(() => false), outlived])) {
+      child.kill("SIGKILL");
+      await exited;
+    }
+    clearTimeout(grace);
+  };
+
   const url = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`the tool did not start:\n${output}`)), 10_000);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      const printed = output;
+      stop().then(
+        () => reject(new Error(`the tool did not start within ${startLimitMs} ms:\n${printed}`)),
+        reject,
+      );
+    }, startLimitMs);
     const look = () => {
       const match = /Reader: (http:\/\/127\.0\.0\.1:\d+\/)/.exec(output);
       if (match) {
@@ -36,6 +73,7 @@ export async function startTool(libraryDir: string): Promise<RunningTool> {
     };
     child.stdout.on("data", look);
     child.once("exit", (code) => {
+      if (timedOut) return; // the timeout stopped it, and reports why
       clearTimeout(timer);
       reject(new Error(`the tool exited with code ${code}:\n${output}`));
     });
@@ -45,9 +83,6 @@ export async function startTool(libraryDir: string): Promise<RunningTool> {
     url,
     port: Number(new URL(url).port),
     output: () => output,
-    async stop() {
-      child.kill("SIGTERM");
-      await exited;
-    },
+    stop,
   };
 }
