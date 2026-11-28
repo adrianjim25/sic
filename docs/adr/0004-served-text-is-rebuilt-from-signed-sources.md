@@ -1,16 +1,17 @@
 ---
 status: accepted
 date: 2026-11-27
+updated: 2026-11-27
 ---
 
 # Served text is rebuilt from signed sources, never read from a stored file
 
-An agent working on the lawyer's computer can write any file in this repository, including a built Library. So the tool does not trust one. Each time it starts or reloads, it rebuilds the Library from the official compilation PDF, whose fingerprint the lawyer signed, from the lawyer's signed amendment register, and from amendment operations carrying the lawyer's valid approval. It serves only that result. The stored Library is kept as a record for git and is reported when it differs. Loading the stored file would be simpler and faster, and it is deliberately not done.
+An agent working on the lawyer's computer can write any file in this repository, including a built Library. So the tool does not trust one. Each time it starts or reloads, it rebuilds the Library from each body of law's base PDF in each language held, whose fingerprint the lawyer signed, from the lawyer's signed amendment registers, and from amendment operations carrying the lawyer's valid approval. It serves only that result. The stored Library is kept as a record for git and is reported when it differs. Loading the stored file would be simpler and faster, and it is deliberately not done.
 
 ## Consequences
 
-- If the PDF does not match its signed fingerprint, or the mechanical check fails, the tool serves no text.
-- A signed amendment register names every known amending law and the provisions it touches. A deleted amendment therefore leaves its provisions marked as amended and not approved, instead of restoring older wording.
+- If a base PDF does not match its signed fingerprint, or its mechanical check fails, the tool serves no text from that PDF. Text from the other base PDFs is still served.
+- A signed amendment register for each body of law names every known amending law and the provisions it touches. A deleted amendment therefore leaves its provisions marked as amended and not approved, instead of restoring older wording.
 - Rollback to an older, validly signed state is not prevented, because nothing on the same computer is out of an agent's reach. It is made visible: the register's number and signing date appear on every page and agent answer, and the Reader warns when it is shown an older register than before.
 - Page images are rendered from the verified PDF on request, not stored.
 - Two things remain outside this protection: the tool's own code and the committed verification key. Changes to either show in git history.
