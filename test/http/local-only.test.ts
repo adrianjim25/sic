@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { request } from "node:http";
 import { connect } from "node:net";
-import { networkInterfaces } from "node:os";
+import { networkInterfaces, type NetworkInterfaceInfo } from "node:os";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { startTool } from "./tool.ts";
@@ -18,8 +18,8 @@ test("the tool answers on the local machine and refuses connections through any 
 
   const others = Object.values(networkInterfaces())
     .flat()
-    .filter((i) => i !== undefined && !i.internal)
-    .map((i) => i!.address);
+    .filter((i): i is NetworkInterfaceInfo => i !== undefined && !i.internal)
+    .map((i) => i.address);
   if (others.length === 0) {
     t.skip("this machine has no network address other than its own loopback");
     return;

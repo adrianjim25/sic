@@ -110,16 +110,23 @@ export function buildBodyOfLaw(definition: BodyOfLawDefinition, rawText: string)
   const provisions: Provision[] = [];
   const seen = new Set<string>();
   const path: (StructureUnit | undefined)[] = [];
-  let current: { provision: Provision; paragraphs: string[][] } | undefined;
+  // The provision being read: its finished paragraphs, and the lines of the one still open.
+  let current: { provision: Provision; paragraphs: string[]; open: string[] } | undefined;
 
   const where = (lineIndex: number) =>
     `${definition.shortName}, ${definition.baseText.file} line ${lineIndex + 1}`;
 
+  const closeParagraph = () => {
+    if (!current || current.open.length === 0) return;
+    // Line breaks and runs of spaces left by justified text are not significant.
+    current.paragraphs.push(current.open.join(" ").replace(/\s+/g, " ").trim());
+    current.open = [];
+  };
+
   const finish = () => {
     if (!current) return;
-    current.provision.text = current.paragraphs
-      .map((lines) => lines.join(" ").replace(/\s+/g, " ").trim())
-      .filter((paragraph) => paragraph !== "");
+    closeParagraph();
+    current.provision.text = current.paragraphs;
     provisions.push(current.provision);
     current = undefined;
   };
@@ -127,10 +134,10 @@ export function buildBodyOfLaw(definition: BodyOfLawDefinition, rawText: string)
   for (const [i, rawLine] of lines.entries()) {
     const line = rawLine.trim();
 
-    const levelIndex = levelHeadings.findIndex((pattern) => pattern.test(line));
-    if (levelIndex !== -1) {
+    const levelIndex = levelHeadings.findIndex((pattern) => readHeading(pattern, line) !== undefined);
+    const levelHeading = levelIndex === -1 ? undefined : readHeading(levelHeadings[levelIndex], line);
+    if (levelHeading) {
       finish();
-      const match = levelHeadings[levelIndex].exec(line)!;
       for (let outer = 0; outer < levelIndex; outer++) {
         if (!path[outer]) {
           throw new BuildError(
@@ -141,16 +148,16 @@ export function buildBodyOfLaw(definition: BodyOfLawDefinition, rawText: string)
       path.length = levelIndex;
       path[levelIndex] = {
         level: definition.structure[levelIndex].name,
-        number: match.groups!.number,
-        name: match.groups!.name ?? "",
+        number: levelHeading.number,
+        name: levelHeading.name,
       };
       continue;
     }
 
-    const heading = provisionHeading.exec(line);
+    const heading = readHeading(provisionHeading, line);
     if (heading) {
       finish();
-      const number = heading.groups!.number;
+      const number = heading.number;
       const address: Address = { bodyOfLaw: definition.shortName, number };
       const key = formatAddress(address);
       if (seen.has(key)) throw new BuildError(`${where(i)}: a second provision has the address ${key}.`);
@@ -165,17 +172,18 @@ export function buildBodyOfLaw(definition: BodyOfLawDefinition, rawText: string)
             numberOnEntry: number,
             source: definition.baseText.source,
           },
-          title: heading.groups!.name ?? "",
+          title: heading.name,
           structure: path.filter((unit): unit is StructureUnit => unit !== undefined).map((u) => ({ ...u })),
           text: [],
         },
-        paragraphs: [[]],
+        paragraphs: [],
+        open: [],
       };
       continue;
     }
 
     if (line === "") {
-      if (current && current.paragraphs.at(-1)!.length > 0) current.paragraphs.push([]);
+      closeParagraph();
       continue;
     }
 
@@ -185,7 +193,7 @@ export function buildBodyOfLaw(definition: BodyOfLawDefinition, rawText: string)
       // build stops rather than drop them.
       throw new BuildError(`${where(i)}: words outside any provision: "${line}"`);
     }
-    current.paragraphs.at(-1)!.push(line);
+    current.open.push(line);
   }
   finish();
 
@@ -199,6 +207,13 @@ export function buildBodyOfLaw(definition: BodyOfLawDefinition, rawText: string)
     provisionWord: definition.provision.word,
     provisions,
   };
+}
+
+/** The number and name of a heading line, or undefined when the line is not one. */
+function readHeading(pattern: RegExp, line: string): { number: string; name: string } | undefined {
+  const groups = pattern.exec(line)?.groups;
+  if (groups?.number === undefined) return undefined;
+  return { number: groups.number, name: groups.name ?? "" };
 }
 
 /** A whole heading line: word, number, separator, then an optional name. */

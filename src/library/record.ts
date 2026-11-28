@@ -7,7 +7,8 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { formatAddress, formatIdentity } from "./address.ts";
-import type { Library, Provision } from "./build.ts";
+import type { ProvisionIdentity } from "./address.ts";
+import type { Library } from "./build.ts";
 import { serializeLibrary } from "./build.ts";
 
 export const RECORD_FILE = "library.json";
@@ -39,14 +40,16 @@ export async function reconcileRecord(libraryDir: string, library: Library): Pro
 
 /** What differed between a stored record and the rebuild. A record of any other shape is unreadable. */
 function compare(stored: string, library: Library): RecordReport {
+  let parsed: unknown;
   try {
-    const storedLibrary = JSON.parse(stored) as Library;
-    if (!Array.isArray(storedLibrary?.bodiesOfLaw)) return { kind: "unreadable" };
-    return { kind: "differed", provisions: differingProvisions(storedLibrary, library) };
+    parsed = JSON.parse(stored);
   } catch {
-    // The record is whatever is on disk, and anything may have written it.
     return { kind: "unreadable" };
   }
+  // The record is whatever is on disk, and anything may have written it.
+  const storedProvisions = provisionsInRecord(parsed);
+  if (!storedProvisions) return { kind: "unreadable" };
+  return { kind: "differed", provisions: differingProvisions(storedProvisions, library) };
 }
 
 /** A line for the lawyer saying what the comparison found. */
@@ -65,33 +68,57 @@ export function describeRecordReport(report: RecordReport): string {
   }
 }
 
+/** A provision as the comparison needs it: its identity, and its whole stored form. */
+interface ComparedProvision {
+  identity: string;
+  form: string;
+}
+
 /** Provisions matched by identity; each one whose stored form differs, or that only one side has. */
-function differingProvisions(stored: Library, rebuilt: Library): string[] {
-  const storedByIdentity = new Map<string, string>();
-  for (const provision of provisionsOf(stored)) {
-    storedByIdentity.set(identityKey(provision), JSON.stringify(provision));
-  }
+function differingProvisions(stored: ComparedProvision[], rebuilt: Library): string[] {
+  const storedByIdentity = new Map(stored.map((p) => [p.identity, p.form]));
 
   const differing: string[] = [];
-  for (const provision of provisionsOf(rebuilt)) {
-    const key = identityKey(provision);
-    if (storedByIdentity.get(key) !== JSON.stringify(provision)) {
-      differing.push(formatAddress(provision.address));
+  for (const body of rebuilt.bodiesOfLaw) {
+    for (const provision of body.provisions) {
+      const identity = formatIdentity(provision.identity);
+      if (storedByIdentity.get(identity) !== JSON.stringify(provision)) {
+        differing.push(formatAddress(provision.address));
+      }
+      storedByIdentity.delete(identity);
     }
-    storedByIdentity.delete(key);
   }
-  for (const key of storedByIdentity.keys()) {
-    differing.push(`${key} (only in the stored record)`);
+  for (const identity of storedByIdentity.keys()) {
+    differing.push(`${identity} (only in the stored record)`);
   }
   return differing;
 }
 
-function* provisionsOf(library: Library): Generator<Provision> {
-  for (const body of library.bodiesOfLaw ?? []) {
-    for (const provision of body?.provisions ?? []) yield provision;
+/** The provisions of a parsed record, or undefined when it does not have a Library record's shape. */
+function provisionsInRecord(value: unknown): ComparedProvision[] | undefined {
+  if (!isObject(value) || !Array.isArray(value.bodiesOfLaw)) return undefined;
+  const provisions: ComparedProvision[] = [];
+  for (const body of value.bodiesOfLaw) {
+    if (!isObject(body) || !Array.isArray(body.provisions)) return undefined;
+    for (const provision of body.provisions) {
+      if (!isObject(provision)) return undefined;
+      const identity = identityIn(provision.identity);
+      if (!identity) return undefined;
+      provisions.push({ identity: formatIdentity(identity), form: JSON.stringify(provision) });
+    }
   }
+  return provisions;
 }
 
-function identityKey(provision: Provision): string {
-  return provision?.identity ? formatIdentity(provision.identity) : JSON.stringify(provision);
+function identityIn(value: unknown): ProvisionIdentity | undefined {
+  if (!isObject(value)) return undefined;
+  const { bodyOfLaw, numberOnEntry, source } = value;
+  if (typeof bodyOfLaw !== "string" || typeof numberOnEntry !== "string" || typeof source !== "string") {
+    return undefined;
+  }
+  return { bodyOfLaw, numberOnEntry, source };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
