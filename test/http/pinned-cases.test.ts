@@ -227,6 +227,13 @@ test("a link to any other host is not fetched: the pin is refused, and a site th
   // A move within the Judiciary's own site is followed.
   const moved = await pin(tool, "huertos 6", { ...THE_CASE, citation: "2026 TSPR 42", judiciary: "https://dts.poderjudicial.pr/ts/2026/2026tspr42.pdf" });
   assert.equal(moved.headers.get("location"), `/?shown=${OPINION_SHA256}#huertos-6`);
+  // The kept copy names the address it actually came from; the link the lawyer gave stays the case's Judiciary link.
+  const corrected = "https://dts.poderjudicial.pr/ts/2026/2026tspr42-corregida.pdf";
+  const stored = JSON.parse(await readFile(join(library, "additions", "huertos.json"), "utf8")) as { pinnedCases: { citation: string; judiciary: string; keptCopy: { from: string } | null }[] };
+  const second = stored.pinnedCases.find((c) => c.citation === "2026 TSPR 42");
+  assert.equal(second?.judiciary, "https://dts.poderjudicial.pr/ts/2026/2026tspr42.pdf");
+  assert.equal(second?.keptCopy?.from, corrected);
+  assert.ok(pinnedOf(cardOf(await readerPage(tool), "huertos 6")).includes(`Kept copy fetched on ${todayHere()} from ${corrected} ,`));
 });
 
 test("a kept PDF changed on disk is reported as no longer matching its fingerprint, and is not shown", async (t) => {

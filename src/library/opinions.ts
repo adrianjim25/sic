@@ -28,8 +28,8 @@ const LONGEST_FETCH_MS = 30_000;
 /** How many times a site may send the tool on to another address. */
 const MOST_REDIRECTS = 5;
 
-/** What fetching an opinion came to: its bytes, or why there are none. */
-export type Fetched = { kind: "fetched"; bytes: Buffer } | { kind: "not fetched"; reason: string };
+/** What fetching an opinion came to: its bytes and the address they came from, after any move within the two sites; or why there are none. */
+export type Fetched = { kind: "fetched"; bytes: Buffer; from: string } | { kind: "not fetched"; reason: string };
 
 /**
  * The site an address is on, if it is one of the two: an https address on
@@ -101,7 +101,7 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
       const bytes = await bodyOf(response);
       if (bytes === undefined) return { kind: "not fetched", reason: `the file is larger than ${LARGEST_OPINION / 1024 / 1024} MB.` };
       if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return { kind: "not fetched", reason: "what the site sent is not a PDF." };
-      return { kind: "fetched", bytes };
+      return { kind: "fetched", bytes, from: current };
     }
     return { kind: "not fetched", reason: `the site sent the tool on more than ${MOST_REDIRECTS} times.` };
   } catch (error) {

@@ -355,7 +355,8 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     const link = details.judiciary ?? details.courtListener ?? "";
     const fetched = await fetchOpinion(link, options.opinionStandIn);
     const pinned: PinnedCase = { identity, addressAtTheTime: address, ...details, pinnedOn: today(), keptCopy: null };
-    if (fetched.kind === "fetched") pinned.keptCopy = { from: link, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) };
+    // The kept copy names the address its bytes came from, which a site may have moved from the link given; the link stays the case's own.
+    if (fetched.kind === "fetched") pinned.keptCopy = { from: fetched.from, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) };
     else pinned.noCopyBecause = fetched.reason;
     const change = await additions.addPinnedCase(on.body.shortName, pinned);
     // A copy kept for a pin that is then refused stays where it is. Copies are named by their fingerprint, so another
