@@ -31,7 +31,7 @@ test.after(() => tool.stop());
 test("an agent connects to the running tool and lists its tools", async (t) => {
   const agent = await connect(tool, t);
   const { tools } = await agent.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["get_provision", "list_bodies_of_law", "list_chapters", "list_provisions", "search"]);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "list_bodies_of_law", "list_chapters", "list_provisions", "search"]);
 });
 
 /** The text of a tool's answer. */
@@ -350,7 +350,9 @@ test("an agent lists the bodies of law, their chapters and their provisions, eac
 test("the instructions given to agents carry the rules for quoting, text status and dates", async (t) => {
   const agent = await connect(tool, t);
   const instructions = agent.getInstructions() ?? "";
-  assert.match(instructions, /Quote a provision's words exactly .* and give its Reader link with every quotation/);
+  assert.match(instructions, /Quote a provision's words exactly as this tool returns them, character for character\./);
+  // Issue #20: the quote link check_quote returns, not the Reader link, goes with every quotation.
+  assert.match(instructions, /give the quote link it returns with the quotation/);
   assert.match(instructions, /State the text status of every provision you quote/);
   assert.match(instructions, /Compute no date, deadline or term without the trigger facts\. Ask the lawyer for them\./);
   assert.match(instructions, /Verbatim, or nothing\./);
