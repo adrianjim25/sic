@@ -24,7 +24,7 @@ import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
 import type { Watch } from "./library/watch.ts";
-import { heldAt, heldWithIdentity, openedBy, registersOf, type Held, type ProvisionLink } from "./library/served.ts";
+import { heldAt, heldWithIdentity, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
   anchorOf,
   renderAdditionAnswer,
@@ -264,7 +264,15 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       } else if (what === "also-read/remove") {
         change = await additions.removeAlsoRead(fromBody, fromIdentity, form.get("to") ?? "");
       } else {
-        change = await additions.recordComparison(fromBody, { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address), on: today() });
+        // The record names the words compared, so it never passes for a comparison of words that replace them.
+        const status = statusOf(build, watch, additions, from.body, from.numbered);
+        if (!status) return refuse(409, "The provision's text is not served, so there is nothing to compare. Nothing was changed.", from);
+        change = await additions.recordComparison(fromBody, {
+          identity: fromIdentity,
+          addressAtTheTime: formatAddress(from.numbered.address),
+          on: today(),
+          wordingFingerprint: status.wordingFingerprint,
+        });
       }
       if (change.kind === "refused") return refuse(change.status, change.reason, from);
       response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(from.numbered.address))}`, "cache-control": "no-store" }).end();

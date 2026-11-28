@@ -4,6 +4,8 @@
 // (register.ts) and the amendment watch's file, and is never part of the
 // Library record: a flag that changes is not a change to a provision's words.
 
+import { createHash } from "node:crypto";
+
 import { formatIdentity } from "./address.ts";
 import type { AppliedOperation } from "./amendments.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
@@ -30,8 +32,16 @@ export interface TextStatus {
   amendmentsCheckedThrough: string | undefined;
   /** Each bill awaiting the Governor's signature that would amend it. Never the bill's wording. */
   pendingBills: PendingBillFlag[];
-  /** The date the lawyer last recorded comparing these words with their PDF page, when they have (issue #21). It is the lawyer's record, not the publisher's. */
-  comparedWithPage: string | undefined;
+  /**
+   * The date the lawyer last recorded comparing the provision with its PDF
+   * page, when they have (issue #21), and whether it was these words they
+   * compared: a law whose wording was approved since, or a new base text,
+   * leaves the comparison standing for earlier words only. It is the lawyer's
+   * record, not the publisher's.
+   */
+  comparedWithPage: { on: string; ofTheseWords: boolean } | undefined;
+  /** The fingerprint of what is served now: the title and words, where they come from, and their pages. A comparison made now records it. */
+  wordingFingerprint: string;
 }
 
 /** A law in the register that touches a provision, and whether the base text includes it. */
@@ -65,7 +75,7 @@ export function textStatusOf(
   watch: BodyOfLawWatch | undefined,
   register: RegisterContents,
   applied: readonly AppliedOperation[],
-  comparedWithPage?: string,
+  comparison?: { on: string; wordingFingerprint: string },
 ): TextStatus {
   const identity = formatIdentity(provision.identity);
   const language = body.baseText.language;
@@ -81,6 +91,9 @@ export function textStatusOf(
       return [{ law: law.law, link: law.link, touch, state }];
     }),
   );
+  // The build applies each provision's operations in the register's order, so the last one applied gave it its words.
+  const handApplied = appliedHere.filter((a) => a.operation !== "renumber").at(-1);
+  const wordingFingerprint = wordingFingerprintOf(provision, handApplied?.law ?? body.baseText.compilation);
   return {
     language: body.baseText.language,
     source: {
@@ -91,13 +104,29 @@ export function textStatusOf(
       pages: provision.pages,
     },
     amendmentsCheckedThrough: watch?.amendmentsCheckedThrough,
-    // The build applies each provision's operations in the register's order, so the last one applied gave it its words.
-    handApplied: appliedHere.filter((a) => a.operation !== "renumber").at(-1),
+    handApplied,
     register: { number: register.number, signedOn: register.signedOn },
     laterLaws,
     pendingBills: watch?.flags.get(identity) ?? [],
-    comparedWithPage,
+    comparedWithPage: comparison && { on: comparison.on, ofTheseWords: comparison.wordingFingerprint === wordingFingerprint },
+    wordingFingerprint,
   };
+}
+
+/**
+ * A fingerprint of what the lawyer compares with the page: the title and the
+ * words as served, where they come from, and the pages they are on. A
+ * renumbering changes none of these, so a comparison survives it; replaced
+ * wording or a new base text changes it.
+ */
+function wordingFingerprintOf(provision: NumberedText, source: string): string {
+  const compared = {
+    source,
+    pages: provision.pages,
+    title: provision.title,
+    text: provision.text.map((p) => ({ inciso: p.inciso ?? null, depth: p.depth, words: p.words })),
+  };
+  return createHash("sha256").update(JSON.stringify(compared)).digest("hex");
 }
 
 export function markOf(status: TextStatus): StatusMark {

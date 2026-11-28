@@ -15,6 +15,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { approveLaw7 } from "../fixtures/renumbering.ts";
+import { approveLaw3 } from "../fixtures/amendments.ts";
 import { cardOf, statusOf, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -189,7 +190,9 @@ test("recording a comparison with the page stores the date and shows it in the t
   assert.ok(statusOf(cardOf(page, "huertos 5"))?.detail.includes("No comparison is recorded."), "only that provision's record changes");
 
   const stored = JSON.parse(await readFile(join(library, "additions", "huertos.json"), "utf8")) as { comparedWithPage: unknown };
-  assert.deepEqual(stored.comparedWithPage, [{ identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6", on: todayHere() }]);
+  const [record] = stored.comparedWithPage as { identity: string; addressAtTheTime: string; on: string; wordingFingerprint: string }[];
+  assert.deepEqual({ ...record, wordingFingerprint: undefined }, { identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6", on: todayHere(), wordingFingerprint: undefined });
+  assert.match(record.wordingFingerprint, /^[0-9a-f]{64}$/, "the record names the words that were compared");
 });
 
 test("an agent receives a provision's also-read links labelled as the lawyer's judgment, and has no way to write one", async (t) => {
@@ -213,7 +216,7 @@ test("an agent receives a provision's also-read links labelled as the lawyer's j
   const fetched = JSON.parse(String(content[0]?.text)) as {
     words: { words: string }[];
     lawyersAdditions: { statement: string; alsoRead: { address: string; heading: string; readerLink: string; reason: string }[] };
-    textStatus: { comparedWithPageByTheLawyer: string | null };
+    textStatus: { comparedWithPageByTheLawyer: { on: string; ofTheseWords: boolean } | null };
   };
   assert.match(fetched.lawyersAdditions.statement, /the lawyer's own judgment, not the text of the law/);
   assert.deepEqual(fetched.lawyersAdditions.alsoRead, [
@@ -224,7 +227,7 @@ test("an agent receives a provision's also-read links labelled as the lawyer's j
       reason: "El quórum decide si la revocación es válida.",
     },
   ]);
-  assert.equal(fetched.textStatus.comparedWithPageByTheLawyer, todayHere());
+  assert.deepEqual(fetched.textStatus.comparedWithPageByTheLawyer, { on: todayHere(), ofTheseWords: true });
   assert.ok(!fetched.words.some((p) => p.words.includes("quórum decide")), "the reason is never among the provision's words");
 
   const other = await agent.callTool({ name: "get_provision", arguments: { address: "huertos 5" } });
@@ -330,9 +333,11 @@ test("after a law renumbers provisions, each addition stays on its provision and
           reason: "Las excepciones al alcance.",
         },
       ],
-      comparedWithPage: [{ identity: "riego 3 from reglamento-2025", addressAtTheTime: "riego 3", on: "2026-11-20" }],
     }),
   );
+  const before = await startTool(library);
+  await submit(before, formOn(cardOf(await readerPage(before), "riego 3"), "record-comparison"));
+  await before.stop();
   await approveLaw7(library);
   const tool = await startTool(library);
   t.after(() => tool.stop());
@@ -340,7 +345,7 @@ test("after a law renumbers provisions, each addition stays on its provision and
 
   const moved = cardOf(page, "riego 4");
   assert.ok(alsoReadOf(moved).includes("La prueba de una excepción."), alsoReadOf(moved));
-  assert.ok(statusOf(moved)?.detail.includes("Compared with its page by you: 2026-11-20"), statusOf(moved)?.detail);
+  assert.ok(statusOf(moved)?.detail.includes(`Compared with its page by you: ${todayHere()} I compared it`), "a renumbering leaves the words compared, so the comparison still holds");
 
   const newcomer = cardOf(page, "riego 3");
   assert.ok(!alsoReadOf(newcomer).includes("La prueba de una excepción."), alsoReadOf(newcomer));
@@ -349,4 +354,35 @@ test("after a law renumbers provisions, each addition stays on its provision and
   const scope = alsoReadOf(cardOf(page, "riego 1"));
   assert.ok(scope.includes("Norma 4 Las excepciones al alcance."), "a link to the renumbered provision names it by its number today");
   assert.match(cardOf(page, "riego 1"), /class="also-read[^"]*"[^>]*>[\s\S]*?href="#riego-4"/);
+});
+
+test("a comparison of words that a law has since replaced is shown as a comparison of earlier words, not of these", async (t) => {
+  const library = await copyOfFixture();
+  const before = await startTool(library);
+  for (const address of ["huertos 6", "huertos 5"]) await submit(before, formOn(cardOf(await readerPage(before), address), "record-comparison"));
+  await before.stop();
+  // Ley 3-2026 replaces Artículo 6's words; the lawyer approves them, and the tool is started again.
+  await approveLaw3(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const page = await readerPage(tool);
+
+  const replaced = statusOf(cardOf(page, "huertos 6"))?.detail ?? "";
+  assert.ok(
+    replaced.replace(/ ;/g, ";").includes(`Compared with its page by you: not these words. You compared earlier words on ${todayHere()}; the words have changed since.`),
+    replaced,
+  );
+  assert.ok(statusOf(cardOf(page, "huertos 5"))?.detail.includes(`Compared with its page by you: ${todayHere()} I compared it`), "words that did not change keep their comparison");
+
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));
+  t.after(() => agent.close());
+  const result = await agent.callTool({ name: "get_provision", arguments: { address: "huertos 6" } });
+  const content = Array.isArray(result.content) ? result.content : [];
+  const fetched = JSON.parse(String(content[0]?.text)) as { textStatus: { comparedWithPageByTheLawyer: unknown } };
+  assert.deepEqual(fetched.textStatus.comparedWithPageByTheLawyer, { on: todayHere(), ofTheseWords: false });
+
+  // Comparing the new words records them, and the comparison holds again.
+  await submit(tool, formOn(cardOf(page, "huertos 6"), "record-comparison"));
+  assert.ok(statusOf(cardOf(await readerPage(tool), "huertos 6"))?.detail.includes(`Compared with its page by you: ${todayHere()} I compared it`));
 });

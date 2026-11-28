@@ -44,9 +44,10 @@ export interface AlsoReadLink {
   reason: string;
 }
 
-/** The lawyer's record that they compared a provision's words with its PDF page, on the date given. */
+/** The lawyer's record that they compared a provision's words with its PDF page, on the date given, and which words they were (status.ts). */
 export interface PageComparison extends Attached {
   on: string;
+  wordingFingerprint: string;
 }
 
 /** What one body of law's file holds. */
@@ -112,12 +113,12 @@ export class Additions {
     return [...this.files.values()].flatMap((file) => file.alsoRead.filter((link) => link.from.identity === identity && this.held.has(identity)));
   }
 
-  /** The date the lawyer last recorded comparing a provision with its page, if they have. */
-  comparedOn(identity: string): string | undefined {
+  /** The lawyer's last record of comparing a provision with its page, if they have made one. */
+  comparisonOf(identity: string): PageComparison | undefined {
     if (!this.held.has(identity)) return undefined;
     for (const file of this.files.values()) {
       const found = file.comparedWithPage.find((c) => c.identity === identity);
-      if (found) return found.on;
+      if (found) return found;
     }
     return undefined;
   }
@@ -284,12 +285,12 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
   }
   for (const [i, comparison] of comparisons.entries()) {
     const attached = attachedOf(comparison);
-    if (!isObject(comparison) || !attached || !isCalendarDate(comparison.on)) {
-      return `entry ${i + 1} in "comparedWithPage" does not have an "identity", an "addressAtTheTime" and a date "on" written as 2026-11-28.`;
+    if (!isObject(comparison) || !attached || !isCalendarDate(comparison.on) || typeof comparison.wordingFingerprint !== "string" || !/^[0-9a-f]{64}$/.test(comparison.wordingFingerprint)) {
+      return `entry ${i + 1} in "comparedWithPage" does not have an "identity", an "addressAtTheTime", a date "on" written as 2026-11-28 and the "wordingFingerprint" of the words compared.`;
     }
-    const unknown = unknownFieldOf(comparison, ["identity", "addressAtTheTime", "on"]);
+    const unknown = unknownFieldOf(comparison, ["identity", "addressAtTheTime", "on", "wordingFingerprint"]);
     if (unknown !== undefined) return `entry ${i + 1} in "comparedWithPage" has a field the tool does not know: "${unknown}".`;
-    file.comparedWithPage.push({ ...attached, on: comparison.on });
+    file.comparedWithPage.push({ ...attached, on: comparison.on, wordingFingerprint: comparison.wordingFingerprint });
   }
   return file;
 }

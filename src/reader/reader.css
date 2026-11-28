@@ -419,4 +419,5 @@ main:has(> .review) { max-width: 90rem; }
 .also-read form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
 .also-read input[name="reason"] { flex: 1 1 16rem; }
 .status .compared { margin: 0 0 0.6rem; }
+.status .compared .earlier-words { color: var(--attention); }
 form.record-comparison { display: inline; margin: 0 0 0 0.4rem; }

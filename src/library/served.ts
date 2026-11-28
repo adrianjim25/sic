@@ -40,7 +40,7 @@ export function registerOf({ checkReport }: LibraryBuild, shortName: string): Re
 export function statusOf(build: LibraryBuild, watch: Watch, additions: Additions, body: BuiltBodyOfLaw, numbered: NumberedText): TextStatus | undefined {
   const register = registerOf(build, body.shortName);
   const applied = build.checkReport.bodiesOfLaw.find((r) => r.shortName === body.shortName)?.amendments?.applied ?? [];
-  return register && textStatusOf(body, numbered, watch.get(body.shortName), register, applied, additions.comparedOn(formatIdentity(numbered.identity)));
+  return register && textStatusOf(body, numbered, watch.get(body.shortName), register, applied, additions.comparisonOf(formatIdentity(numbered.identity)));
 }
 
 /** A provision or rule group that refers to another, with the words that make each reference. */

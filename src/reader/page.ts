@@ -52,7 +52,7 @@ import {
   textStatusOf,
 } from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
-import { LONGEST_REASON, type Additions, type AdditionsProblems } from "../library/additions.ts";
+import { LONGEST_REASON, type Additions, type AdditionsProblems, type PageComparison } from "../library/additions.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -320,8 +320,8 @@ function renderBodyOfLaw(
     const group = groupStartingAt.get(provision.address.number);
     if (group) parts.push(renderRuleGroup(body, group, links, renumberings.filter((r) => r.identity === formatIdentity(group.identity)), register));
     const moved = renumberings.filter((r) => r.identity === formatIdentity(provision.identity));
-    const comparedOn = links.comparedOn(provision);
-    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied, comparedOn), links, hasPages, moved, register));
+    const comparison = links.comparisonOf(provision);
+    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied, comparison), links, hasPages, moved, register));
     // An added provision follows the one the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {
@@ -569,9 +569,14 @@ function renderStatus(status: TextStatus, address: string, identity: string): st
   ];
   const list = rows.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${value}</dd>`).join("\n");
   // The lawyer's own record stands above what is vouched for, set apart as the lawyer's.
-  const compared = status.comparedWithPage === undefined
+  // A comparison of words since replaced never passes for one of these words.
+  const record = status.comparedWithPage;
+  const date = record && `<time datetime="${escapeHtml(record.on)}">${escapeHtml(record.on)}</time>`;
+  const compared = record === undefined
     ? "No comparison is recorded."
-    : `<time datetime="${escapeHtml(status.comparedWithPage)}">${escapeHtml(status.comparedWithPage)}</time>`;
+    : record.ofTheseWords
+      ? date
+      : `<span class="earlier-words">not these words. You compared earlier words on ${date}; the words have changed since.</span>`;
   return `<details class="status" data-status="${mark}">
 <summary class="status-mark">${escapeHtml(MARK_LABEL[mark])}</summary>
 <div class="status-panel">
@@ -671,9 +676,9 @@ ${items.join("\n")}
 </div>`;
   }
 
-  /** The date the lawyer last recorded comparing a provision with its page, if they have. */
-  comparedOn(numbered: NumberedText): string | undefined {
-    return this.additions.comparedOn(formatIdentity(numbered.identity));
+  /** The lawyer's last record of comparing a provision with its page, if they have made one. */
+  comparisonOf(numbered: NumberedText): PageComparison | undefined {
+    return this.additions.comparisonOf(formatIdentity(numbered.identity));
   }
 
   /** A paragraph's words, each cross-reference in them marked: a link with peeks, or words shown as not linked. */
