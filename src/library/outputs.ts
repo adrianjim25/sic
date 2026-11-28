@@ -2,7 +2,8 @@
 //
 // - provisions/<short name>.txt, the plain list of every heading the build
 //   found, in order, with its pages, to review once against the PDF's headings;
-// - check-report.md, what the build did to each base text: how it was read,
+// - check-report.md, what the build did to each base text: the fingerprint
+//   the lawyer signed that it matched, how it was read,
 //   which declared rules set lines aside and how many, and anything the
 //   lawyer should check against the PDF.
 //
@@ -121,6 +122,9 @@ function formatCheckReport(report: CheckReport): string {
 
 function formatBaseTextReport(report: BaseTextReport): string[] {
   const out = [`## ${report.shortName}: ${report.file}`, ""];
+  if (report.signed !== undefined) {
+    out.push(`Signed fingerprint: SHA-256 ${report.signed.sha256}, signed on ${report.signed.signedOn}; the file matches it.`, "");
+  }
   if (report.extraction !== undefined) out.push(`Read with: ${report.extraction}`, "");
   if (report.check !== undefined) {
     const { passed, on, reading } = report.check;
@@ -172,6 +176,43 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
       ...report.skippedLabels.map(({ number, label, follows }) => `- ${number} ${label} follows ${follows}`),
     );
   }
+  if (report.crossReferences) out.push("", ...formatCrossReferences(report.crossReferences));
+  return out;
+}
+
+/** The cross-reference patterns with their checked examples, and every reference the lawyer should check. */
+function formatCrossReferences(report: NonNullable<BaseTextReport["crossReferences"]>): string[] {
+  const out = [
+    "### Cross-references",
+    "",
+    "Found by the definition's fixed patterns. Every example phrase was run through its pattern and read as the definition says:",
+    "",
+    ...report.patterns.map(({ name, reads, examples }) => `- ${name} (${reads}): ${examples.map((e) => `"${e}"`).join(", ")}`),
+  ];
+  if (report.notCrossReferences.length > 0) {
+    out.push("", `No pattern finds anything in: ${report.notCrossReferences.map((p) => `"${p}"`).join(", ")}.`);
+  }
+  const list = (heading: string, lines: string[] | undefined) => {
+    if (lines === undefined) return;
+    out.push("", lines.length > 0 ? heading : `${heading} None.`);
+    if (lines.length > 0) out.push("", ...lines);
+  };
+  list(
+    "Missing targets: numbers named in a body of law the Library holds that no provision there has. Check each against the PDF:",
+    report.missingTargets?.map(({ from, words, address }) => `- ${from}: "${words}" names ${address}`),
+  );
+  list(
+    "Incisos not found: each reference resolves to its provision instead. Check each against the PDF:",
+    report.incisosNotFound?.map(({ from, words, provision, inciso }) => `- ${from}: "${words}"; ${provision} has no inciso ${inciso}`),
+  );
+  list(
+    "Words that point back to an earlier reference, listed and not linked:",
+    report.pointsBack?.map(({ from, words }) => `- ${from}: "${words}"`),
+  );
+  list(
+    "Outside references, to bodies of law the Library does not hold:",
+    report.outside?.map(({ from, words, body }) => `- ${from}: "${words}" names ${body}`),
+  );
   return out;
 }
 

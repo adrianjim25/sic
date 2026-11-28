@@ -35,6 +35,22 @@ const definition: BodyOfLawDefinition = {
   compilersNotes: [],
   frontMatter: [],
   spacingFixes: [],
+  crossReferences: {
+    range: /^al$/u,
+    patterns: [
+      {
+        name: "An article by number",
+        reads: "provisions",
+        pattern: /\bArtículos?\s+(?<numbers>\d+(?:-[A-Z])?(?:(?:,\s|\s(?:y|al)\s)\d+(?:-[A-Z])?)*)(?:\s+de\s+esta\s+Ley)?/u,
+        examples: [
+          { phrase: "Artículo 6 de esta Ley", names: ["6"] },
+          { phrase: "Artículos 4, 4-A y 5", names: ["4", "4-A", "5"] },
+          { phrase: "Artículos 1 al 3", names: ["1 to 3"] },
+        ],
+      },
+    ],
+    notCrossReferences: ["esta Ley"],
+  },
 };
 
 export default definition;

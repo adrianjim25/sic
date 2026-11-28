@@ -7,9 +7,18 @@
 // no model takes part in it (ADR 0002). A base text that cannot be read or
 // split is reported and set aside; every other body of law is still built.
 //
+// Before any of that, each base text's bytes are checked against the
+// fingerprint the lawyer signed with the passphrase (signed-base-text.ts), and
+// only those bytes are read. A base text that fails is set aside like one that
+// cannot be read.
+//
 // The mechanical check then compares each body of law's words with a second
 // reading of its base text (check.ts). A body of law that fails it is left out
 // of the Library, and the check report says why.
+//
+// Last, cross-references are found in the text of every body of law built, by
+// the patterns each definition gives, and resolved against the whole Library
+// (cross-references.ts).
 
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -29,8 +38,15 @@ import type {
   SetAsideRule,
   SpacingFix,
 } from "./definition.ts";
+import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
-import { fingerprintOf, runWithInput } from "./pdf.ts";
+import { runPoppler } from "./pdf.ts";
+import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
+import { checkPatterns, linkCrossReferences } from "./cross-references.ts";
+import type { VerificationKeyOutcome } from "./keys.ts";
+import { readVerificationKey } from "./keys.ts";
+import type { SignedOn } from "./signed-base-text.ts";
+import { checkSignedBaseText } from "./signed-base-text.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
@@ -92,7 +108,11 @@ export interface NumberedText {
   pages: number[];
   /** Its words, one entry per paragraph. */
   text: Paragraph[];
+  /** Each place its words name a provision, an inciso or a body of law, in the order of the text. */
+  crossReferences: CrossReference[];
 }
+
+export type { CrossReference, CrossReferenceReport, Place, Resolved, Target } from "./cross-references.ts";
 
 export type Provision = NumberedText;
 
@@ -117,6 +137,8 @@ export interface BaseTextReport {
   file: string;
   /** Why no text from this base text is in the Library, when it could not be read or split. */
   problem?: string;
+  /** The fingerprint the lawyer signed, which the base text's bytes matched. */
+  signed?: SignedOn;
   /** How its text was read: the poppler version and options for a PDF. */
   extraction?: string;
   /** Each declared rule that set lines aside, and how many lines with words it took. */
@@ -129,23 +151,22 @@ export interface BaseTextReport {
   spacingFixes: SpacingFix[];
   /** The mechanical check, when the base text could be read and split. */
   check?: MechanicalCheck;
+  /** The cross-reference patterns and their examples, checked; and, for a body of law in the Library, what the references found need checked. */
+  crossReferences?: Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> & Partial<FoundReport>;
   /** The base PDF the served text was read from, when the base text is a PDF and passed the mechanical check. */
-  pdf?: VerifiedPdf;
+  pdf?: ServedPdf;
 }
 
 /**
- * The base PDF a body of law's served text was read from. Its official pages
- * are rendered from it on request, only while the file still has this
- * fingerprint, and never stored (ADR 0004).
+ * Where a served body of law's base PDF is, and how many pages it has. Its
+ * official pages are rendered from it on request, only from bytes that still
+ * have the signed fingerprint the build verified (`signed.sha256`), and never
+ * stored (ADR 0004).
  */
-export interface VerifiedPdf {
+export interface ServedPdf {
   path: string;
-  /** The SHA-256 of the bytes the build read, in hexadecimal. */
-  fingerprint: string;
-  /** How many pages it has. */
   pages: number;
 }
-
 
 /** The result of the mechanical check on one base text. */
 export interface MechanicalCheck {
@@ -184,8 +205,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   // A fixed order that does not depend on the file system.
   folders.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
+  const key = await readVerificationKey(libraryDir);
   const bodiesOfLaw: BuiltBodyOfLaw[] = [];
   const reports: BaseTextReport[] = [];
+  const definitions = new Map<string, BodyOfLawDefinition>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
     // A definition is the tool's own code (ADR 0004), so a wrong one stops the build.
@@ -202,18 +225,22 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
         );
       }
     }
+    // Every example phrase of every cross-reference pattern is checked, whether or not the base text can be read.
+    const patterns = checkPatterns(definition);
+    definitions.set(definition.shortName, definition);
     const file = basename(definition.baseText.file);
     try {
-      const baseText = await readBaseText(join(dir, definition.baseText.file));
+      const baseText = await readBaseText(join(dir, definition.baseText.file), key);
       const { body, report } = splitBodyOfLaw(definition, baseText.text);
       const outcome = checkWords(definition, body, baseText.secondReading);
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
+      const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
       if (outcome.passed) {
         bodiesOfLaw.push(body);
-        reports.push({ ...report, extraction: baseText.extraction, check, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
+        reports.push({ ...report, ...howRead, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
       } else {
         const problem = `The mechanical check failed. ${outcome.difference}`;
-        reports.push({ ...report, extraction: baseText.extraction, check, problem });
+        reports.push({ ...report, ...howRead, problem, crossReferences: patterns });
       }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
@@ -227,8 +254,17 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
         readAsText: [],
         skippedLabels: [],
         spacingFixes: [],
+        crossReferences: patterns,
       });
     }
+  }
+
+  const found = linkCrossReferences(
+    bodiesOfLaw.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
+  );
+  for (const report of reports) {
+    const listed = found.get(report.shortName);
+    if (listed && report.crossReferences) report.crossReferences = { ...report.crossReferences, ...listed };
   }
   return { library: { bodiesOfLaw }, checkReport: { bodiesOfLaw: reports } };
 }
@@ -236,6 +272,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
 /** The Library as its record file holds it. Same Library, same bytes. */
 export function serializeLibrary(library: Library): string {
   return JSON.stringify(library, null, 2) + "\n";
+}
+
+function missingDefinition(shortName: string): never {
+  throw new Error(`No definition was kept for ${shortName}.`);
 }
 
 export class BuildError extends Error {
@@ -258,12 +298,6 @@ async function loadDefinition(dir: string): Promise<BodyOfLawDefinition> {
 
 const run = promisify(execFile);
 
-/** The date on this computer's calendar, as "2026-11-28". */
-function calendarDate(moment: Date): string {
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
-}
-
 /** Whether a fix's `reads` is its `printed` with some spaces taken out, and nothing else changed. */
 function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
   if (reads === printed || reads.trim() === "") return false;
@@ -277,34 +311,34 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
 
 /**
  * A base text's words with its layout kept, and a second reading of it for the
- * mechanical check, each with how it was read.
+ * mechanical check, each with how it was read. The file is read once; its
+ * bytes must match the fingerprint the lawyer signed, and only those bytes are
+ * read further.
  */
 async function readBaseText(
   path: string,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; pdf?: VerifiedPdf }> {
+  key: VerificationKeyOutcome,
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn; pdf?: ServedPdf }> {
   const file = basename(path);
-  if (!path.toLowerCase().endsWith(".pdf")) {
-    try {
-      // A text file needs no extraction, so its second reading checks the split alone.
-      const [text, secondReading] = [await readFile(path, "utf8"), await readFile(path, "utf8")];
-      return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time" };
-    } catch (error) {
-      throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
-    }
-  }
-  // The split needs the layout, where indentation shows inciso nesting. The
-  // second reading keeps the order the content is drawn in, and poppler joins
-  // its letters into words by another path.
-  const options = ["-layout", "-enc", "UTF-8"];
-  // Both readings, and every page image rendered later, come from these bytes,
-  // read once and fingerprinted, never from the file read again by name.
   let bytes: Buffer;
   try {
     bytes = await readFile(path);
   } catch (error) {
     throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
   }
-  const pdftotext = async (args: string[]) => (await runWithInput("pdftotext", [...args, "-", "-"], bytes)).toString("utf8");
+  const verdict = await checkSignedBaseText(key, path, bytes);
+  if (verdict.kind === "problem") throw new BuildError(verdict.problem);
+  const signed: SignedOn = { sha256: verdict.sha256, signedOn: verdict.signedOn };
+
+  if (!path.toLowerCase().endsWith(".pdf")) {
+    // A text file needs no extraction, so its second reading checks the split alone.
+    const [text, secondReading] = [bytes.toString("utf8"), bytes.toString("utf8")];
+    return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time", signed };
+  }
+  // The split needs the layout, where indentation shows inciso nesting. The
+  // second reading keeps the order the content is drawn in, and poppler joins
+  // its letters into words by another path.
+  const options = ["-layout", "-enc", "UTF-8"];
   try {
     // Newer poppler can join a word hyphenated across two lines, and is told
     // not to. An older one, such as Ubuntu 24.04's, has no such option and
@@ -313,7 +347,7 @@ async function readBaseText(
     const { stdout: helpOut, stderr: help } = await run("pdftotext", ["-h"]);
     const keepHyphens = (help + helpOut).includes("-remove-hyphens") ? ["-remove-hyphens", "none"] : [];
     const secondOptions = ["-raw", ...keepHyphens, "-enc", "UTF-8"];
-    const [first, second] = await Promise.all([pdftotext(options), pdftotext(secondOptions)]);
+    const [first, second] = await Promise.all([pdftotext(options, bytes), pdftotext(secondOptions, bytes)]);
     // pdftotext prints its version on standard error.
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
     const version = /version\s+(\S+)/.exec(stderr + out)?.[1] ?? "of unknown version";
@@ -322,7 +356,8 @@ async function readBaseText(
       extraction: `poppler pdftotext ${version}, ${options.join(" ")}`,
       secondReading: second,
       secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
-      pdf: { path, fingerprint: fingerprintOf(bytes), pages: first.split("\f").filter((page, i, all) => i < all.length - 1 || page.trim() !== "").length },
+      signed,
+      pdf: { path, pages: first.split("\f").filter((page, i, all) => i < all.length - 1 || page.trim() !== "").length },
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "pdftotext") {
@@ -330,6 +365,11 @@ async function readBaseText(
     }
     throw new BuildError(`pdftotext could not read ${file}: ${error instanceof Error ? error.message : error}`);
   }
+}
+
+/** pdftotext's reading of a PDF given as bytes on its standard input, so it reads exactly the bytes that were checked. */
+async function pdftotext(options: string[], pdf: Buffer): Promise<string> {
+  return (await runPoppler("pdftotext", [...options, "-", "-"], pdf)).toString("utf8");
 }
 
 /** A heading and the paragraphs under it, before rule groups are told apart. */
@@ -509,6 +549,8 @@ function splitBodyOfLaw(
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
       text: paragraphsOf(entry, definition, skippedLabels),
+      // Found once every body of law is built, so that a reference to another can be resolved.
+      crossReferences: [],
     };
   };
   const builtGroups = ruleGroups.map((group) => ({ ...build(group), members: group.members.map((m) => m.number) }));
@@ -523,10 +565,7 @@ function splitBodyOfLaw(
       shortName: definition.shortName,
       title: definition.title,
       provisionWord: definition.provision.word,
-      baseText: {
-        language: definition.baseText.language,
-        ...sourceOf(definition.baseText),
-      },
+      baseText: { language: definition.baseText.language, ...sourceOf(definition.baseText) },
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
       ruleGroups: builtGroups,

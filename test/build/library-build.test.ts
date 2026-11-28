@@ -12,13 +12,14 @@ import {
   HUERTOS_SOURCE,
 } from "../fixtures/huertos-expected.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { signWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 test("the build splits the fixture body of law into its provisions, in order, with exact words", async () => {
   const { library } = await buildLibrary(FIXTURE_LIBRARY);
 
   assert.deepEqual(
     library.bodiesOfLaw.map((body) => body.shortName),
-    ["huertos"],
+    ["huertos", "riego"],
   );
   const huertos = library.bodiesOfLaw[0];
   assert.equal(huertos.title, "Ley de Huertos Comunitarios de Villa Inventada");
@@ -75,6 +76,7 @@ test("the heading word, its separator and the levels of structure come from the 
       .replace(/^TÍTULO /gmu, "PARTE ")
       .replace(/^CAPÍTULO /gmu, "SUBPARTE "),
   );
+  await signWithTestPassphrase(library, join(library, "bodies", "huertos", "texto.txt"));
   await rewrite(library, "definition.ts", (definition) =>
     definition
       .replace('word: "Artículo"', 'word: "Sección"')
@@ -103,9 +105,12 @@ test("the heading word, its separator and the levels of structure come from the 
 
 test("the number form comes from the definition alone", async () => {
   // Told that numbers are digits only, the build does not take "Artículo 4-A.-" as a heading.
+  // The cross-reference example that names "4-A" no longer reads as it says, so it goes too.
   const library = await copyOfFixture();
   await rewrite(library, "definition.ts", (definition) =>
-    definition.replace("number: /\\d+(?:-[A-Z])?/", "number: /\\d+/"),
+    definition
+      .replace("number: /\\d+(?:-[A-Z])?/", "number: /\\d+/")
+      .replace('{ phrase: "Artículos 4, 4-A y 5", names: ["4", "4-A", "5"] },', ""),
   );
 
   const huertos = (await buildLibrary(library)).library.bodiesOfLaw[0];
@@ -128,7 +133,7 @@ test("a base text that cannot be split is reported and set aside, and every othe
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["huertos"]);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["huertos", "riego"]);
   const roto = checkReport.bodiesOfLaw.find((report) => report.shortName === "roto");
   assert.match(roto?.problem ?? "", /no-existe\.txt/);
   assert.equal(checkReport.bodiesOfLaw.find((report) => report.shortName === "huertos")?.problem, undefined);
@@ -154,7 +159,10 @@ test("a failed mechanical check leaves that body of law out of the Library and s
   // joins two words. The second reading has them apart, so the check fails.
   const library = await copyOfFixture();
   await mkdir(join(library, "bodies", "otro"));
-  await writeFile(join(library, "bodies", "otro", "texto.txt"), await readFile(join(library, "bodies", "huertos", "texto.txt")));
+  // The same bytes, so the lawyer's signed record for them holds there too.
+  for (const file of ["texto.txt", "texto.txt.signature.json"]) {
+    await writeFile(join(library, "bodies", "otro", file), await readFile(join(library, "bodies", "huertos", file)));
+  }
   const huertos = await readFile(join(library, "bodies", "huertos", "definition.ts"), "utf8");
   const otro = huertos
     .replace('shortName: "huertos"', 'shortName: "otro"')
@@ -164,7 +172,7 @@ test("a failed mechanical check leaves that body of law out of the Library and s
 
   const { library: built, checkReport } = await buildLibrary(library, { now: new Date(2026, 10, 28) });
 
-  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["huertos"]);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["huertos", "riego"]);
   const report = checkReport.bodiesOfLaw.find((r) => r.shortName === "otro");
   assert.equal(report?.check?.passed, false);
   assert.equal(report?.check?.on, "2026-11-28");
@@ -181,7 +189,7 @@ test("a declared fix that matches no line of its page sets that base text aside,
 
   const { library: built, checkReport } = await buildLibrary(library);
 
-  assert.deepEqual(built.bodiesOfLaw, []);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["riego"]);
   assert.match(checkReport.bodiesOfLaw[0].problem ?? "", /"Cuatro miem bros"[^\n]*page 1/);
 });
 

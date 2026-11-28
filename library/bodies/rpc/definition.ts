@@ -20,6 +20,14 @@
 
 import type { BodyOfLawDefinition } from "../../../src/library/definition.ts";
 
+// A rule's number, perhaps followed by inciso labels: "47", "52.2(e)",
+// "4.3(b)(2)", and "63.1 (a)" where the PDF prints a space before the label.
+const ITEM = String.raw`\d+(?:\.\d+)?(?:\s?\([a-z0-9]+\))*`;
+const LABEL = String.raw`\([a-z0-9]+\)`;
+// What stands between two items of a list or the ends of a range: ", ", " y ", " o ", " ó ", " a ", " al ".
+const BETWEEN = String.raw`(?:,\s|\s(?:y|o|ó|a|al)\s)`;
+const LABELS = String.raw`${LABEL}(?:${BETWEEN}${LABEL})*`;
+
 const definition: BodyOfLawDefinition = {
   shortName: "rpc",
   title: "Reglas de Procedimiento Civil de Puerto Rico",
@@ -68,6 +76,89 @@ const definition: BodyOfLawDefinition = {
     { page: 77, printed: "o l a Secretaria", reads: "o la Secretaria" }, // 40.2
     { page: 86, printed: "o l a Secretaria", reads: "o la Secretaria" }, // 45.2(a)
   ],
+  // Each example is copied from the Rules' text; the provision it is in follows it.
+  crossReferences: {
+    range: /^(?:a|al)$/u,
+    patterns: [
+      {
+        name: "A rule by number",
+        reads: "provisions",
+        pattern: new RegExp(
+          String.raw`\b[Rr]eglas?\s+(?<numbers>${ITEM}(?:${BETWEEN}(?:${ITEM}|${LABEL}))*)(?:\s+de\s+(?<body>Procedimiento\s+Civil\s+de\s+1979))?`,
+          "u",
+        ),
+        examples: [
+          { phrase: "Regla 47", names: ["47"] }, // 42.3
+          { phrase: "Reglas 43.1, 44.1, 47, 48.2, 48.4, 49.2 y 52.2", names: ["43.1", "44.1", "47", "48.2", "48.4", "49.2", "52.2"] }, // 68.2
+          { phrase: "Regla 15.2(b)", names: ["15.2(b)"] }, // 4.4
+          { phrase: "Regla 4.3(b)(2) y (5)", names: ["4.3(b)(2)", "4.3(b)(5)"] }, // 4.7
+          { phrase: "Regla 20.2(a) o (b)", names: ["20.2(a)", "20.2(b)"] }, // 20.3
+          { phrase: "Reglas 27.6 ó 28", names: ["27.6", "28"] }, // 34.3
+          { phrase: "Regla 63.1 (a) a (i)", names: ["63.1(a) to 63.1(i)"] }, // 63.2
+          { phrase: "Regla 72 de Procedimiento Civil de 1979", names: ["72"], body: "Procedimiento Civil de 1979" }, // 73
+        ],
+      },
+      {
+        name: "Incisos of a rule",
+        reads: "provisions",
+        pattern: new RegExp(String.raw`\b(?:sub)?incisos?\s+(?<incisos>${LABELS})\s+de\s+la\s+Regla\s+(?<numbers>${ITEM})`, "u"),
+        examples: [
+          { phrase: "inciso (b) de la Regla 34.3", names: ["34.3(b)"] }, // 34.5
+          { phrase: "incisos (1) al (6) de la Regla 10.2", names: ["10.2(1) to 10.2(6)"] }, // 10.6
+        ],
+      },
+      {
+        name: "An inciso of this rule",
+        reads: "incisos here",
+        pattern: new RegExp(
+          String.raw`\b(?:sub)?incisos?\s+(?<incisos>${LABELS})(?:\s+(?:de\s+esta\s+regla|de\s+este\s+inciso|anteriores|anterior|que\s+anteceden|que\s+antecede))?`,
+          "u",
+        ),
+        examples: [
+          { phrase: "inciso (a) de esta regla", names: ["(a)"] }, // 4.3
+          { phrase: "incisos (a) y (b) de esta regla", names: ["(a)", "(b)"] }, // 59.2
+          { phrase: "incisos (a) al (e) que anteceden", names: ["(a) to (e)"] }, // 4.5
+          { phrase: "subinciso (5) anterior", names: ["(5)"] }, // 4.5
+          { phrase: "inciso (a) que antecede", names: ["(a)"] }, // 27.7
+          { phrase: "subincisos (1), (2) y (3) de este inciso", names: ["(1)", "(2)", "(3)"] }, // 34.3
+          { phrase: "inciso (j)", names: ["(j)"] }, // 63.2
+        ],
+      },
+      {
+        name: "The inciso before",
+        reads: "inciso before",
+        level: 1,
+        pattern: new RegExp(String.raw`\b(?:(?:sub)?incisos?\s+(?<incisos>${LABELS})\s+del\s+)?inciso\s+anterior\b`, "u"),
+        examples: [
+          { phrase: "inciso anterior", names: [] },
+          { phrase: "subincisos (1), (2) y (3) del inciso anterior", names: ["(1)", "(2)", "(3)"] }, // 36.3
+        ],
+      },
+      {
+        name: "A rule or inciso named before",
+        reads: "points back",
+        pattern: /\bdich[ao]s?\s+(?:regla|inciso)s?\b/u,
+        examples: [
+          { phrase: "dicha regla", names: [] }, // 10.2
+          { phrase: "dicho inciso", names: [] }, // 6.2
+        ],
+      },
+      {
+        name: "A body of law the Library does not hold",
+        reads: "body of law",
+        pattern:
+          /\b(?<body>Reglas\s+de\s+Evidencia|Reglas\s+de\s+Procedimiento\s+Civil\s+de\s+1979|Código\s+de\s+Enjuiciamiento\s+Civil|Ley\s+Núm\.\s+\d+\s+de\s+\d+\s+de\s+\p{L}+\s+de\s+\d{4})/u,
+        examples: [
+          { phrase: "Reglas de Evidencia", names: [], body: "Reglas de Evidencia" }, // 29.1
+          { phrase: "Reglas de Procedimiento Civil de 1979", names: [], body: "Reglas de Procedimiento Civil de 1979" }, // 73
+          { phrase: "Código de Enjuiciamiento Civil", names: [], body: "Código de Enjuiciamiento Civil" }, // 73
+          { phrase: "Ley Núm. 39 de 20 de abril de 1942", names: [], body: "Ley Núm. 39 de 20 de abril de 1942" }, // 73
+        ],
+      },
+    ],
+    // "Estas reglas" means the Rules as a whole; "esta regla" and "este inciso" the words' own provision and inciso.
+    notCrossReferences: ["estas reglas", "Estas reglas", "esta regla", "este inciso"],
+  },
 };
 
 export default definition;

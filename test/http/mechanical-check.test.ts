@@ -56,7 +56,7 @@ test("a failed mechanical check serves no text of that body of law, and the Read
   t.after(() => tool.stop());
 
   const page = await (await fetch(tool.url)).text();
-  assert.doesNotMatch(page, /<article\b/, "no provision card is served");
+  assert.doesNotMatch(page, /<article\b[^>]*data-address="huertos /, "no provision card of huertos is served");
   // The reason quotes the few words where the two readings part, so the lawyer
   // can find them in the PDF. No other word of the body of law is on the page.
   const outsideTheReason = page.replace(/<p class="problem">[\s\S]*?<\/p>/, "");

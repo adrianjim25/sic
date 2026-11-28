@@ -47,8 +47,3 @@ export function provisionLink(identity: ProvisionIdentity, address: Address): st
   const query = new URLSearchParams({ identity: formatIdentity(identity), address: formatAddress(address) });
   return `/provision?${query.toString().replace(/\+/g, "%20")}`;
 }
-
-/** The id of a provision's card on the Reader's page, made from its identity, which never changes. */
-export function cardId(identity: ProvisionIdentity): string {
-  return formatIdentity(identity).replace(/ /g, "_");
-}

@@ -1,30 +1,23 @@
-// Two small tools for base PDFs: a fingerprint of the bytes read, and a run
-// of a poppler program fed those same bytes, so that what is fingerprinted is
-// exactly what is read (ADR 0004).
+// Runs a poppler program on a PDF given as bytes on its standard input, so it
+// reads exactly the bytes whose signed fingerprint was checked (ADR 0004).
 
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 
-/** The SHA-256 of some bytes, in hexadecimal. */
-export function fingerprintOf(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
-
-/** Runs a program with the given bytes on its standard input, and returns what it printed. */
-export function runWithInput(command: string, args: string[], input: Uint8Array): Promise<Buffer> {
+/** What the program printed, or its own error message when it fails. */
+export function runPoppler(program: string, args: string[], pdf: Uint8Array): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn(program, args, { stdio: ["pipe", "pipe", "pipe"] });
     const out: Buffer[] = [];
-    const err: Buffer[] = [];
+    let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
     child.once("error", reject);
+    // The program may stop reading early, as when it refuses an option; its exit says why.
+    child.stdin.on("error", () => {});
     child.once("close", (code) => {
       if (code === 0) resolve(Buffer.concat(out));
-      else reject(new Error(`${command} exited with code ${code}: ${Buffer.concat(err).toString("utf8").trim()}`));
+      else reject(new Error(stderr.trim() || `${program} exited with code ${code}`));
     });
-    // A program that stops reading early closes its input; that is its own answer, not a failure here.
-    child.stdin.once("error", () => {});
-    child.stdin.end(input);
+    child.stdin.end(pdf);
   });
 }

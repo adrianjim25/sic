@@ -69,8 +69,6 @@ h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; 
   border-radius: 6px;
   padding: 1rem 1.25rem;
   margin: 0 0 1rem;
-  /* A link that opens a card leaves its heading clear of the sticky masthead. */
-  scroll-margin-top: 3.5rem;
 }
 .provision h3, .rule-group h3 { margin: 0 0 0.5rem; font-size: 1.05rem; line-height: 1.35; }
 .provision h3 .number, .rule-group h3 .number { color: var(--accent); margin-right: 0.35rem; }
@@ -163,8 +161,9 @@ details.status > summary::before {
 details.status[data-status="attention"] > summary { color: var(--attention); font-weight: 600; }
 details.status[data-status="attention"] > summary::before { background: var(--attention); border-color: var(--attention); }
 details.status[open] > .status-detail {
+  /* It opens rightwards, over the card, clear of the chapter rail on the left. */
   position: absolute;
-  right: 0;
+  left: 0;
   z-index: 2;
   width: min(28rem, 85vw);
   margin: 0.35rem 0 0;
@@ -191,9 +190,9 @@ details.official-page img { display: block; width: 100%; height: auto; margin-to
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     column-gap: 1.5rem;
   }
-  .provision:has(> details.official-page[open]) > .card-head,
-  .provision:has(> details.official-page[open]) > .text { grid-column: 1; }
-  .provision > details.official-page[open] { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; }
+  .provision:has(> details.official-page[open]) > :not(details.official-page) { grid-column: 1; }
+  /* The page spans every row the card's other parts take, however many there are. */
+  .provision > details.official-page[open] { grid-column: 2; grid-row: 1 / span 12; margin-top: 0; }
 }
 details.official-page img:not([src]) { display: none; }
 details.official-page .page-problem {
@@ -203,3 +202,117 @@ details.official-page .page-problem {
   background: var(--card);
   color: var(--ink);
 }
+
+/* Cross-references: a link to the card named, with a peek beside it. Words
+   that lead nowhere in the Library are marked, never linked. */
+a.xref { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a.xref.inciso-not-found { text-decoration-style: wavy; }
+span.xref { border-bottom: 1px dotted var(--muted); }
+span.xref.missing { border-bottom-style: dashed; border-bottom-color: #b5482f; }
+span.xref.outside { color: var(--muted); }
+.peek-button {
+  margin: 0 0.1rem 0 0.15rem;
+  padding: 0 0.2rem;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  font: 0.7rem/1.2 system-ui, sans-serif;
+  vertical-align: 0.15em;
+  cursor: pointer;
+  user-select: none;
+}
+.peek-button::before { content: "⧉"; }
+.peek-button:hover, .peek-button:focus-visible { color: var(--accent); border-color: var(--accent); }
+.peek {
+  max-width: min(40rem, 92vw);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 1rem 1.25rem;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+}
+.peek .go { margin: 0.75rem 0 0; font: 0.85rem/1.4 system-ui, sans-serif; }
+
+/* What refers to a provision, at the top of its card. */
+.referred-to-by { margin: 0 0 0.75rem; font: 0.85rem/1.5 system-ui, sans-serif; color: var(--muted); }
+.referred-to-by:not([data-empty]) .label { display: block; }
+.referred-to-by .label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; }
+.referred-to-by ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
+.referred-to-by q { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-style: italic; }
+.referred-to-by[data-empty] { font-size: 0.75rem; }
+
+/* An inciso a cross-reference links to lands below the sticky masthead, as a card does. */
+.text p[id] { scroll-margin-top: 4.5rem; }
+.referred-to-by a, .peek .go a { color: var(--accent); }
+
+/* The masthead's boxes: go to a number, and search by words. */
+.masthead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
+.masthead a.tool { color: inherit; text-decoration: none; }
+.masthead form { margin: 0; font-weight: 400; color: var(--muted); }
+.masthead form.jump { margin-left: auto; }
+.masthead input {
+  font: 0.85rem/1.4 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 0.2rem 0.45rem;
+}
+.masthead input[name="q"] { width: 14rem; }
+
+/* A jump lands a heading or card just under the sticky masthead, not behind it. */
+.provision, .rule-group, h2.structure { scroll-margin-top: 4.5rem; }
+
+/* The chapter rail: a list of links in the margin on a wide screen, above the text on a narrow one. */
+.rail { font: 0.8rem/1.4 system-ui, sans-serif; margin: 0 0 1.5rem; }
+.rail .rail-body { margin: 0 0 0.4rem; font-weight: 600; color: var(--muted); }
+.rail ol { list-style: none; margin: 0; padding: 0; }
+.rail li { margin: 0 0 0.3rem; }
+.rail a { color: var(--ink); text-decoration: none; }
+.rail a:hover .name { text-decoration: underline; }
+.rail .level { color: var(--accent); font-weight: 600; margin-right: 0.25rem; }
+@media (min-width: 78rem) {
+  .rail {
+    position: fixed;
+    top: 4rem;
+    left: 1.5rem;
+    width: 14rem;
+    max-height: calc(100vh - 5rem);
+    overflow-y: auto;
+  }
+}
+
+.keys { font: 0.75rem/1.4 system-ui, sans-serif; color: var(--muted); margin: 0 0 1rem; }
+.keys kbd {
+  font: 600 0.75rem/1 ui-monospace, monospace;
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0.05rem 0.3rem;
+  background: var(--card);
+}
+
+/* What a jump or a search answers. */
+.nothing-found {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--accent);
+  background: var(--card);
+  font: 0.95rem/1.5 system-ui, sans-serif;
+}
+.found { font: 0.9rem/1.4 system-ui, sans-serif; color: var(--muted); }
+ol.results { list-style: none; margin: 0; padding: 0; }
+li.result {
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: 0.75rem 1.1rem;
+  margin: 0 0 0.75rem;
+}
+li.result a { color: var(--accent); font-weight: 600; text-decoration: none; }
+li.result a .title { color: var(--ink); font-weight: 400; }
+li.result .sentence { margin: 0.35rem 0 0; }
+mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: inherit; border-radius: 2px; padding: 0 0.1rem; }

@@ -1,0 +1,28 @@
+Reglamento de Riego de los Huertos de Villa Inventada (riego)
+
+Every heading the Library build found in texto.txt, in order, with the pages each came from.
+Review it once against the headings of the PDF.
+
+Headings found:
+  Capítulo: 2
+  Norma: 5 (1 rule groups with 12 provisions beneath them, and 4 that stand alone)
+
+Capítulo I. DISPOSICIONES GENERALES
+  Norma 1. Alcance. (p. 1)
+  Norma 2. Turnos de riego. (p. 1), a rule group
+    Norma 2.1. Primer turno. (p. 1)
+    Norma 2.2. Segundo turno. (p. 1)
+    Norma 2.3. Tercer turno. (p. 1)
+    Norma 2.4. Cuarto turno. (p. 1)
+    Norma 2.5. Quinto turno. (p. 1)
+    Norma 2.6. Sexto turno. (p. 1)
+    Norma 2.7. Séptimo turno. (p. 1)
+    Norma 2.8. Octavo turno. (p. 1)
+    Norma 2.9. Noveno turno. (p. 1)
+    Norma 2.10. Décimo turno. (p. 1)
+    Norma 2.11. Undécimo turno. (p. 1)
+    Norma 2.12. Duodécimo turno. (p. 1)
+Capítulo II. EXCEPCIONES Y SANCIONES
+  Norma 3. Excepciones. (p. 1)
+  Norma 4. Sanciones. (p. 1)
+  Norma 5. Prueba. (p. 1)

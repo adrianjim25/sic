@@ -141,6 +141,96 @@ export interface BodyOfLawDefinition {
    * fails; the check report lists them.
    */
   spacingFixes: readonly SpacingFix[];
+  /** How the body of law's text names other provisions (issue #14, ADR 0002). */
+  crossReferences: CrossReferenceRules;
+}
+
+/**
+ * The fixed patterns that find cross-references in a body of law's text. The
+ * build runs every pattern over every paragraph; where two matches overlap,
+ * the one that starts first wins, and of two that start together the longer.
+ *
+ * The build reads what a match names from the pattern's named groups:
+ *
+ * - `numbers`: one or more provision numbers in the provision heading's number
+ *   form, each perhaps followed by inciso labels, as "43.1, 47 y 52.2(e)". A
+ *   label standing alone continues the number before it, replacing its last
+ *   label: in "4.3(b)(2) y (5)", "(5)" is 4.3(b)(5).
+ * - `incisos`: one or more inciso labels, as "(a) al (e)". With `numbers`,
+ *   they are incisos of the one provision named there.
+ * - `body`: the name of a body of law. When it is not a name the Library holds
+ *   (a definition's title or `citedAs`), what the words name is an outside
+ *   reference.
+ *
+ * Wherever two items stand apart by words that `range` matches whole, they are
+ * the two ends of a range, expanded against the Library's own order and never
+ * by arithmetic. Any other words between items only separate them.
+ */
+export interface CrossReferenceRules {
+  /** The words between the two ends of a range, matched whole after trimming: /^(?:a|al)$/. */
+  range: RegExp;
+  patterns: readonly CrossReferencePattern[];
+  /**
+   * Phrases that are not cross-references, such as "estas reglas", meaning the
+   * body of law as a whole. No pattern may find anything in them; the build
+   * checks that each time it runs.
+   */
+  notCrossReferences: readonly string[];
+}
+
+/**
+ * One fixed pattern, with the example phrases that are its tests: the build
+ * runs each example through the pattern every time, and a definition whose
+ * example does not read as it says stops the build.
+ */
+export type CrossReferencePattern =
+  | (PatternBase & {
+      /** Provisions, perhaps with incisos, named by number; or a body of law's provisions, by `body`. */
+      reads: "provisions";
+    })
+  | (PatternBase & {
+      /** Incisos of the provision the words are in, named by label, as "inciso (a)" with no number. */
+      reads: "incisos here";
+    })
+  | (PatternBase & {
+      /**
+       * The inciso before the one the words are in, at the given level: "el
+       * inciso anterior". With `incisos`, labels inside that inciso.
+       */
+      reads: "inciso before";
+      /** The level of inciso named: 1 for the outermost, 2 for an inciso inside it. */
+      level: number;
+    })
+  | (PatternBase & {
+      /** A body of law as a whole, named by `body`, with no provision. */
+      reads: "body of law";
+    })
+  | (PatternBase & {
+      /** Words that point back to an earlier reference, such as "the said provision". They are listed, never linked. */
+      reads: "points back";
+    });
+
+interface PatternBase {
+  /** The pattern's name, as the check report shows it. */
+  name: string;
+  /** The naming words. Its flags are ignored: it is always run with "gu". */
+  pattern: RegExp;
+  /** At least one; each must be matched whole by the pattern and read as it says. */
+  examples: readonly CrossReferenceExample[];
+}
+
+/** An example phrase and what the pattern reads in it, written by hand from the text. */
+export interface CrossReferenceExample {
+  /** The words exactly as the text prints them. */
+  phrase: string;
+  /**
+   * What the phrase names, each item as written: "52.2", "4.3(b)(2)", "(a)" for
+   * an inciso with no number, and "2.1 to 2.12" for a range. Empty for words
+   * that name no number or label, such as "el inciso anterior".
+   */
+  names: readonly string[];
+  /** The name of a body of law the phrase gives, exactly as printed. */
+  body?: string;
 }
 
 /** One word, or a few, that the base text prints with a gap inside: "o l a Secretaria", read as "o la Secretaria". */

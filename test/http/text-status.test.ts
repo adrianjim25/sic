@@ -140,7 +140,7 @@ test("a link to a provision the Library does not hold says so, a link with only 
 
   const byAddress = await fetch(new URL("/provision?address=huertos%204-A", tool.url), { redirect: "manual" });
   assert.equal(byAddress.status, 303);
-  assert.equal(byAddress.headers.get("location"), "/#huertos_4-A_from_compilacion-2025");
+  assert.equal(byAddress.headers.get("location"), "/#huertos-4-A");
 
   const unknownAddress = await fetch(new URL("/provision?address=huertos%2099", tool.url), { redirect: "manual" });
   assert.equal(unknownAddress.status, 404);
@@ -173,7 +173,7 @@ test("a body of law whose base text is not a PDF has no official page to show", 
 });
 
 test("the Reader's page loads the script behind copy link, copy text and the official page", async () => {
-  assert.match(page, /<script src="\/reader\.js" defer><\/script>/);
+  assert.match(page, /<script type="module" src="\/reader\.js"><\/script>/);
   const script = await fetch(new URL("/reader.js", tool.url));
   assert.equal(script.status, 200);
   assert.match(script.headers.get("content-type") ?? "", /^text\/javascript/);

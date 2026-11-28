@@ -4,11 +4,13 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 
-import { cardId, formatAddress, formatIdentity } from "./library/address.ts";
+import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
-import { fingerprintOf, runWithInput } from "./library/pdf.ts";
+import { findByNumber, searchWords } from "./library/query.ts";
+import { sha256Of } from "./library/signed-base-text.ts";
+import { runPoppler } from "./library/pdf.ts";
 import type { Watch } from "./library/watch.ts";
-import { renderReaderPage } from "./reader/page.ts";
+import { anchorOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
@@ -46,6 +48,10 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
       openProvision(build, target.searchParams, response);
     } else if (path.startsWith("/page/")) {
       void renderOfficialPage(build, path, response);
+    } else if (path === "/jump") {
+      jump(response, target.searchParams.get("to") ?? "");
+    } else if (path === "/search") {
+      send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? "")));
     } else if (path === "/") {
       send(response, 200, "text/html; charset=utf-8", page);
     } else if (path === "/reader.css") {
@@ -54,6 +60,17 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
       send(response, 200, "text/javascript; charset=utf-8", script);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
+    }
+  };
+
+  // A number held once goes straight to its card. Any other answer is a page
+  // that says what was found, and never sends the lawyer to a near guess.
+  const jump = (response: ServerResponse, typed: string) => {
+    const found = findByNumber(build.library, typed);
+    if (found.length === 1) {
+      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(found[0].numbered.address))}` }).end();
+    } else {
+      send(response, found.length === 0 ? 404 : 200, "text/html; charset=utf-8", renderJumpAnswer(typed, found));
     }
   };
 
@@ -101,7 +118,7 @@ function openProvision(build: LibraryBuild, query: URLSearchParams, response: Se
     send(response, 404, "text/plain; charset=utf-8", `No provision with ${named} is in the Library.\n`);
     return;
   }
-  response.writeHead(303, { location: `/#${encodeURIComponent(cardId(provision.identity))}`, "cache-control": "no-store" }).end();
+  response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(provision.address))}`, "cache-control": "no-store" }).end();
 }
 
 // The size a page is rendered at: readable beside a card, under half a second to render.
@@ -110,20 +127,23 @@ const PAGE_RESOLUTION = "110";
 /**
  * Renders one page of a body of law's base PDF, /page/<short name>/<page>.png,
  * when the Reader asks for it. It renders only from a PDF whose text is
- * served, and only from bytes that still have the fingerprint the build
- * verified. Nothing rendered is stored (ADR 0004).
+ * served, and only from bytes that still have the signed fingerprint the
+ * build verified. Nothing rendered is stored (ADR 0004).
  */
 async function renderOfficialPage(build: LibraryBuild, path: string, response: ServerResponse) {
   try {
     const match = /^\/page\/([^/]+)\/([1-9]\d{0,4})\.png$/.exec(path);
-    const pdf = match && build.checkReport.bodiesOfLaw.find((r) => r.shortName === match[1] && r.check?.passed)?.pdf;
+    const report = match ? build.checkReport.bodiesOfLaw.find((r) => r.shortName === match[1] && r.check?.passed) : undefined;
+    const pdf = report?.pdf;
+    const signed = report?.signed;
     const page = match ? Number(match[2]) : 0;
-    if (!pdf || page > pdf.pages) {
+    if (!pdf || !signed || page > pdf.pages) {
       send(response, 404, "text/plain; charset=utf-8", "No such official page.\n");
       return;
     }
     const bytes = await readFile(pdf.path);
-    if (fingerprintOf(bytes) !== pdf.fingerprint) {
+    // The fingerprint the lawyer signed, which the build checked before reading the PDF (ADR 0004).
+    if (sha256Of(bytes) !== signed.sha256) {
       send(
         response,
         409,
@@ -132,7 +152,7 @@ async function renderOfficialPage(build: LibraryBuild, path: string, response: S
       );
       return;
     }
-    const image = await runWithInput("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], bytes);
+    const image = await runPoppler("pdftoppm", ["-png", "-r", PAGE_RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], bytes);
     send(response, 200, "image/png", image);
   } catch (error) {
     console.error(`Rendering ${path} failed: ${error instanceof Error ? error.message : error}`);
