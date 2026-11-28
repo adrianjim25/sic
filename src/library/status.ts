@@ -84,6 +84,16 @@ export function markOf(status: TextStatus): StatusMark {
   return status.pendingBills.length > 0 ? "attention" : "clear";
 }
 
+/**
+ * The law whose change to a provision's words is known and not approved, if
+ * there is one. Such words are not current, so agent access gives none of them
+ * (issue #1, "Verbatim, or nothing"). A renumbering that is not approved
+ * leaves the words current: only the number shown is superseded.
+ */
+export function wordingNotApprovedBy(status: TextStatus): LaterLaw | undefined {
+  return status.laterLaws.find((law) => law.state === "not approved" && law.touch.operation !== "renumber");
+}
+
 /** What a known but unapproved law makes superseded: the words, or the number. */
 export function supersededBy(law: LaterLaw): string {
   return law.touch.operation === "renumber"

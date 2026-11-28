@@ -1,0 +1,458 @@
+// Agent access (issue #18): the Library exposed to the lawyer's agents over
+// the Model Context Protocol, served at /mcp by the same local process as the
+// Reader (issue #1, "One local process"). It reads the Library through the
+// same functions as the Reader (library/served.ts, library/status.ts,
+// library/query.ts) and keeps no copy of the text.
+//
+// Verbatim, or nothing: an unknown address or an empty search is answered
+// with a plain statement that nothing was found, never a nearest guess; a
+// provision whose amendment is known and not approved arrives with no wording,
+// the reason, and a link to the law. Every answer carries the amendment
+// register it is served under (ADR 0004). No tool writes anything.
+
+import type { IncomingMessage, ServerResponse } from "node:http";
+
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+
+import { formatAddress, provisionLink, type Address } from "../library/address.ts";
+import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGroup, StructureUnit } from "../library/build.ts";
+import { unitsEntered } from "../library/build.ts";
+import { findByAddress, searchWords } from "../library/query.ts";
+import { inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
+import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
+import type { Watch } from "../library/watch.ts";
+
+/** The instructions every agent receives when it connects (issue #1, "Agent access"). */
+export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
+
+Rules for every answer that uses it:
+- Quote a provision's words exactly as this tool returns them, character for character, and give its Reader link with every quotation, so the lawyer can check the quote in one click.
+- State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
+- Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
+- Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
+- You cannot write anything through this tool.`;
+
+/** One request to /mcp, answered by a fresh server over the given build. Nothing is kept between requests. */
+export function agentAccess(build: LibraryBuild, watch: Watch): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
+  const library = new AgentLibrary(build, watch);
+  return async (request, response, origin) => {
+    const server = library.serverFor(origin);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    response.once("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(request, response);
+  };
+}
+
+/** Every tool says it only reads, and none of them changes anything. */
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+class AgentLibrary {
+  private readonly referredToBy: Map<string, Referring[]>;
+  private readonly registers: RegisterLine[];
+  /** Each provision and rule group by its address. */
+  private readonly numbered = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
+
+  private readonly build: LibraryBuild;
+  private readonly watch: Watch;
+
+  constructor(build: LibraryBuild, watch: Watch) {
+    this.build = build;
+    this.watch = watch;
+    this.referredToBy = referredToByOf(build.library.bodiesOfLaw);
+    this.registers = registersOf(build);
+    for (const body of build.library.bodiesOfLaw) {
+      for (const numbered of [...body.ruleGroups, ...body.provisions]) this.numbered.set(formatAddress(numbered.address), { body, numbered });
+    }
+  }
+
+  /** A server whose Reader links start at `origin`, "http://127.0.0.1:4317". */
+  serverFor(origin: string): McpServer {
+    const server = new McpServer({ name: "lex-workbench", version: "1.0.0" }, { instructions: AGENT_INSTRUCTIONS });
+    const answers = new Answers(this, origin);
+
+    server.registerTool(
+      "get_provision",
+      {
+        title: "Fetch a provision",
+        description:
+          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the amendment register, and a link that opens the Reader at it. An unknown address returns nothing.",
+        inputSchema: { address: z.string().describe('The address: "rpc 52.2", "rpc 52.2(e)".') },
+        annotations: READ_ONLY,
+      },
+      ({ address }) => answers.provision(address),
+    );
+    server.registerTool(
+      "search",
+      {
+        title: "Search by words",
+        description:
+          "Every sentence of a provision's title or words where the given words appear together, starting at the start of a word. Accents, capital letters and spacing are ignored; nothing else is. Each result has the provision's address and Reader link. Words that are not found return nothing.",
+        inputSchema: { words: z.string().describe("The words to find.") },
+        annotations: READ_ONLY,
+      },
+      ({ words }) => answers.search(words),
+    );
+    server.registerTool(
+      "list_bodies_of_law",
+      {
+        title: "List the bodies of law",
+        description: "Every body of law the Library holds, with its short name and amendment register, and every one whose text is not served, with the reason.",
+        annotations: READ_ONLY,
+      },
+      () => answers.bodiesOfLaw(),
+    );
+    server.registerTool(
+      "list_chapters",
+      {
+        title: "List a body of law's chapters",
+        description: "A body of law's units of structure , in the order of the text, each with the provisions directly in it.",
+        inputSchema: { body_of_law: z.string().describe('The body of law\'s short name: "rpc".') },
+        annotations: READ_ONLY,
+      },
+      ({ body_of_law }) => answers.chapters(body_of_law),
+    );
+    server.registerTool(
+      "list_provisions",
+      {
+        title: "List a body of law's provisions",
+        description:
+          "A body of law's provisions and rule groups in the order of the text, each with its address, title, status mark and Reader link. With a chapter, exactly as list_chapters names it, only the provisions in that outermost unit of structure.",
+        inputSchema: {
+          body_of_law: z.string().describe('The body of law\'s short name: "rpc".'),
+          chapter: z.string().optional().describe('An outermost unit of structure, exactly as list_chapters names it in its \"chapter\" field.'),
+        },
+        annotations: READ_ONLY,
+      },
+      ({ body_of_law, chapter }) => answers.provisions(body_of_law, chapter),
+    );
+    return server;
+  }
+
+  get held() {
+    return this.build.library;
+  }
+
+  registersFor(shortName?: string): RegisterLine[] {
+    return shortName === undefined ? this.registers : this.registers.filter((r) => r.shortName === shortName);
+  }
+
+  statusOf(body: BuiltBodyOfLaw, numbered: NumberedText): TextStatus | undefined {
+    return statusOf(this.build, this.watch, body, numbered);
+  }
+
+  referringTo(numbered: NumberedText): Referring[] {
+    return this.referredToBy.get(formatAddress(numbered.address)) ?? [];
+  }
+
+  at(address: Address): { body: BuiltBodyOfLaw; numbered: NumberedText } | undefined {
+    return this.numbered.get(formatAddress(wholeOf(address)));
+  }
+
+  inTextOrder(body: BuiltBodyOfLaw): (NumberedText | AddedNotApproved)[] {
+    const register = registerOf(this.build, body.shortName);
+    return register ? inTextOrder(body, register) : [...body.provisions];
+  }
+
+  notServed(): { shortName: string; title: string; problem: string }[] {
+    return this.build.checkReport.bodiesOfLaw.flatMap((r) => (r.problem === undefined ? [] : [{ shortName: r.shortName, title: r.title, problem: r.problem }]));
+  }
+}
+
+/** The answers to one request's tool calls, with Reader links that start at the given origin. */
+class Answers {
+  private readonly library: AgentLibrary;
+  private readonly origin: string;
+
+  constructor(library: AgentLibrary, origin: string) {
+    this.library = library;
+    this.origin = origin;
+  }
+
+  provision(typed: string): CallToolResult {
+    // Whether a provision's words are current is decided first: nothing read
+    // from superseded words, not its references nor whether it marks an
+    // inciso, is given.
+    const whole = findByAddress(this.library.held, typed.trim().replace(/(?:\([^\s()]+\))+$/u, ""));
+    const superseded = whole !== undefined && this.withheld(whole.body, whole.numbered) !== undefined;
+    const found = superseded ? whole : findByAddress(this.library.held, typed);
+    if (found) {
+      const { body, numbered, inciso } = found;
+      return json({
+        ...this.summary(body, numbered),
+        ...(inciso === undefined ? {} : { inciso }),
+        ...(isRuleGroup(numbered) ? { members: numbered.members.map((number) => this.memberOf(body, number)) } : {}),
+        refersTo: superseded ? [] : this.refersTo(numbered),
+        referredToBy: this.library.referringTo(numbered).map((entry) => this.referring(entry)),
+        register: this.registerLine(body),
+      });
+    }
+    const added = this.addedAt(typed.trim());
+    if (added) {
+      return json({
+        address: added.added.address,
+        bodyOfLaw: added.body.title,
+        words: null,
+        wordingWithheld: withheldFromAdded(added.added),
+        register: this.registerLine(added.body),
+      });
+    }
+    return this.nothing(`No provision or rule group has the address “${typed.trim()}” in the Library. Nothing is returned, and no nearest provision is offered.`);
+  }
+
+  search(typed: string): CallToolResult {
+    const { words, hits } = searchWords(this.library.held, typed);
+    if (words === "") return this.nothing("Nothing was found: no words were searched for.");
+    if (hits.length === 0) return this.nothing(`Nothing was found for “${words}”. No nearest words are offered.`);
+    return json({
+      words,
+      results: hits.map(({ body, numbered, sentence }) => {
+        const withheld = this.withheld(body, numbered);
+        return {
+          address: formatAddress(numbered.address),
+          heading: headingOf(body, numbered),
+          title: withheld ? null : numbered.title,
+          readerLink: this.linkTo(numbered),
+          sentence: withheld ? null : sentence,
+          ...(withheld ? { wordingWithheld: withheld } : {}),
+        };
+      }),
+      registers: this.library.registersFor().map(describeRegister),
+    });
+  }
+
+  bodiesOfLaw(): CallToolResult {
+    return json({
+      bodiesOfLaw: this.library.held.bodiesOfLaw.map((body) => ({
+        shortName: body.shortName,
+        title: body.title,
+        provisionWord: body.provisionWord,
+        provisions: body.provisions.length,
+        register: this.registerLine(body),
+      })),
+      notServed: this.library.notServed().map(({ shortName, title, problem }) => ({ shortName, title, statement: `No text of this body of law is served. ${problem}` })),
+    });
+  }
+
+  chapters(shortName: string): CallToolResult {
+    const body = this.bodyNamed(shortName);
+    if (!body) return this.noBody(shortName);
+    const units: { chapter?: string; level: string; number: string; name: string; depth: number; provisions: string[] }[] = [];
+    let previous: StructureUnit[] = [];
+    for (const provision of body.provisions) {
+      for (const { unit, depth } of unitsEntered(previous, provision.structure)) {
+        units.push({ ...(depth === 0 ? { chapter: chapterOf(unit) } : {}), level: unit.level, number: unit.number, name: unit.name, depth, provisions: [] });
+      }
+      previous = provision.structure;
+      units.at(-1)?.provisions.push(formatAddress(provision.address));
+    }
+    return json({ bodyOfLaw: body.title, chapters: units, register: this.registerLine(body) });
+  }
+
+  provisions(shortName: string, chapter: string | undefined): CallToolResult {
+    const body = this.bodyNamed(shortName);
+    if (!body) return this.noBody(shortName);
+    let order = this.library.inTextOrder(body);
+    if (chapter !== undefined) {
+      const wanted = chapter.trim();
+      const outermost = (numbered: NumberedText) => numbered.structure[0] && chapterOf(numbered.structure[0]);
+      // An added provision has no structure of its own; it sits in the chapter of the provision before it.
+      let current: string | undefined;
+      order = order.filter((item) => {
+        if (!isAddedNotApproved(item)) current = outermost(item);
+        return current === wanted;
+      });
+      if (order.length === 0) return this.nothing(`${body.title} has no chapter named “${wanted}”. Nothing is returned. list_chapters names its chapters.`);
+    }
+    return json({
+      bodyOfLaw: body.title,
+      ...(chapter === undefined ? {} : { chapter: chapter.trim() }),
+      provisions: order.map((item) => {
+        if (isAddedNotApproved(item)) {
+          return {
+            address: item.address,
+            title: null,
+            wordingWithheld: withheldFromAdded(item),
+          };
+        }
+        const status = this.library.statusOf(body, item);
+        const withheld = this.withheld(body, item);
+        return {
+          address: formatAddress(item.address),
+          kind: isRuleGroup(item) ? "rule group" : "provision",
+          heading: headingOf(body, item),
+          title: withheld ? null : item.title,
+          status: status && markOf(status),
+          readerLink: this.linkTo(item),
+          ...(withheld ? { wordingWithheld: withheld } : {}),
+        };
+      }),
+      register: this.registerLine(body),
+    });
+  }
+
+  /** A provision or rule group with its words and text status, or with no words and the reason, when a law's change to them is not approved. */
+  private summary(body: BuiltBodyOfLaw, numbered: NumberedText) {
+    const status = this.library.statusOf(body, numbered);
+    const withheld = this.withheld(body, numbered);
+    return {
+      address: formatAddress(numbered.address),
+      kind: isRuleGroup(numbered) ? "rule group" : "provision",
+      bodyOfLaw: body.title,
+      heading: headingOf(body, numbered),
+      title: withheld ? null : numbered.title,
+      readerLink: this.linkTo(numbered),
+      words: withheld ? null : numbered.text.map((p) => ({ ...(p.inciso === undefined ? {} : { inciso: p.inciso }), depth: p.depth, words: p.words })),
+      ...(withheld ? { wordingWithheld: withheld } : {}),
+      // The register with its latest law, as every answer gives it.
+      textStatus: status && { ...describeTextStatus(status), register: this.registerLine(body) },
+    };
+  }
+
+  /** Why a provision's words are not given, when a law changed them and the change is not approved. */
+  private withheld(body: BuiltBodyOfLaw, numbered: NumberedText): { reason: string; law: string; link: string } | undefined {
+    const status = this.library.statusOf(body, numbered);
+    const law = status && wordingNotApprovedBy(status);
+    if (!law) return undefined;
+    return {
+      reason: `${law.law} ${supersededBy(law)}. The words of the ${body.baseText.compilation} are not current, so none are given.`,
+      law: law.law,
+      link: law.link,
+    };
+  }
+
+  /** Each reference the provision's words make, in the order of the text, with the words of each provision it names. */
+  private refersTo(numbered: NumberedText) {
+    const ordered = [...numbered.crossReferences].sort((a, b) => a.at.paragraph - b.at.paragraph || a.at.start - b.at.start);
+    return ordered.flatMap((reference: CrossReference): object[] => {
+      switch (reference.kind) {
+        case "outside":
+          return [{ namingWords: reference.words, statement: `Outside reference: the Library does not hold ${reference.body}.` }];
+        case "body of law":
+          return [{ namingWords: reference.words, statement: `A reference to ${reference.bodyOfLaw} as a whole.` }];
+        case "points back":
+          return [{ namingWords: reference.words, statement: "These words point back to an earlier reference." }];
+        case "refers":
+          break;
+      }
+      const seen = new Set<string>();
+      return reference.targets.flatMap((target): object[] => {
+        const key = formatAddress(target.address);
+        if (seen.has(key)) return [];
+        seen.add(key);
+        if (target.status === "missing") return [{ namingWords: reference.words, address: key, statement: `No provision has the address ${key} in the Library.` }];
+        const held = this.library.at(target.address);
+        if (!held) return [];
+        const flag = target.status === "inciso not found" ? { statement: `${formatAddress(wholeOf(target.address))} has no inciso ${target.inciso}.` } : {};
+        return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), address: key, ...flag }];
+      });
+    });
+  }
+
+  private referring({ from, body, words }: Referring) {
+    const withheld = this.withheld(body, from);
+    return {
+      address: formatAddress(from.address),
+      heading: headingOf(body, from),
+      readerLink: this.linkTo(from),
+      // The naming words are the referring provision's own words, given only where those are current.
+      namingWords: withheld ? null : words,
+      ...(withheld ? { wordingWithheld: withheld } : {}),
+    };
+  }
+
+  private memberOf(body: BuiltBodyOfLaw, number: string) {
+    const held = this.library.at({ bodyOfLaw: body.shortName, number });
+    return { address: `${body.shortName} ${number}`, ...(held ? { readerLink: this.linkTo(held.numbered) } : {}) };
+  }
+
+  private addedAt(address: string): { body: BuiltBodyOfLaw; added: AddedNotApproved } | undefined {
+    for (const body of this.library.held.bodiesOfLaw) {
+      for (const item of this.library.inTextOrder(body)) {
+        if (isAddedNotApproved(item) && item.address === address) return { body, added: item };
+      }
+    }
+    return undefined;
+  }
+
+  private bodyNamed(shortName: string): BuiltBodyOfLaw | undefined {
+    return this.library.held.bodiesOfLaw.find((b) => b.shortName === shortName.trim());
+  }
+
+  private noBody(shortName: string): CallToolResult {
+    const held = this.library.held.bodiesOfLaw.map((b) => b.shortName).join(", ");
+    return this.nothing(`The Library holds no body of law with the short name “${shortName.trim()}”. Nothing is returned. It holds: ${held || "none"}.`);
+  }
+
+  /** A plain statement that nothing is returned, with the registers the Library is served under. */
+  private nothing(statement: string): CallToolResult {
+    const registers = this.library.registersFor().map(describeRegister);
+    return { content: [{ type: "text", text: [statement, ...registers].join("\n\n") }] };
+  }
+
+  /** The register a body of law is served under, as one sentence. */
+  private registerLine(body: BuiltBodyOfLaw): string {
+    return this.library.registersFor(body.shortName).map(describeRegister).join(" ");
+  }
+
+  /** The link that opens the Reader at a provision, even after a renumbering. */
+  private linkTo(numbered: NumberedText): string {
+    return `${this.origin}${provisionLink(numbered.identity, numbered.address)}`;
+  }
+}
+
+function json(answer: object): CallToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(answer, null, 2) }] };
+}
+
+/** How a provision or rule group is headed: its body of law's provision word, then its number. */
+function headingOf(body: BuiltBodyOfLaw, numbered: NumberedText): string {
+  return `${body.provisionWord} ${numbered.address.number}`;
+}
+
+/** Why a provision a law adds has no wording. */
+function withheldFromAdded(added: AddedNotApproved): { reason: string; law: string; link: string } {
+  return {
+    reason: `${added.law} adds this provision, and its wording is not approved here. It has no wording until its wording is approved.`,
+    law: added.law,
+    link: added.link,
+  };
+}
+
+function isRuleGroup(numbered: NumberedText): numbered is RuleGroup {
+  return "members" in numbered;
+}
+
+/** How an outermost unit of structure is named to agents: its level and number, as the body of law prints them. */
+function chapterOf(unit: StructureUnit): string {
+  return `${unit.level} ${unit.number}`;
+}
+
+/** A register as one sentence, as every page shows it. */
+function describeRegister({ title, number, signedOn, latestLaw }: RegisterLine): string {
+  return `${title}: amendment register no. ${number}, signed on ${signedOn}; ${latestLaw === undefined ? "no law entered" : `latest law ${latestLaw}`}.`;
+}
+
+function describeTextStatus(status: TextStatus) {
+  const { source } = status;
+  return {
+    mark: markOf(status),
+    language: status.language,
+    source: source.compilation,
+    publisher: source.publisher,
+    publisherSaysHowCurrent: source.upToDate,
+    official: describeOfficial(source.official),
+    pages: formatPages(source.pages),
+    amendmentsCheckedThrough: status.amendmentsCheckedThrough ?? null,
+    register: status.register,
+    laterLaws: status.laterLaws.map((law) => ({ law: law.law, link: law.link, operation: law.touch.operation, statement: describeLaterLaw(law) })),
+    pendingBills: status.pendingBills.map(describeBill),
+    statement: describeStatus(status),
+  };
+}
