@@ -267,6 +267,11 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
         // The record names the words compared, so it never passes for a comparison of words that replace them.
         const status = statusOf(build, watch, additions, from.body, from.numbered);
         if (!status) return refuse(409, "The provision's text is not served, so there is nothing to compare. Nothing was changed.", from);
+        // The words the lawyer compared are the ones the page showed. A page shown before the tool was started
+        // again with other words cannot record a comparison of the words served now.
+        if (form.get("wordingFingerprint") !== status.wordingFingerprint) {
+          return refuse(409, "The words have changed since this page showed them. Read them again before recording a comparison. Nothing was changed.", from);
+        }
         change = await additions.recordComparison(fromBody, {
           identity: fromIdentity,
           addressAtTheTime: formatAddress(from.numbered.address),

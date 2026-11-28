@@ -386,3 +386,26 @@ test("a comparison of words that a law has since replaced is shown as a comparis
   await submit(tool, formOn(cardOf(page, "huertos 6"), "record-comparison"));
   assert.ok(statusOf(cardOf(await readerPage(tool), "huertos 6"))?.detail.includes(`Compared with its page by you: ${todayHere()} I compared it`));
 });
+
+test("a comparison sent from a page that showed words a law has since replaced is refused, and nothing is recorded", async (t) => {
+  const library = await copyOfFixture();
+  const before = await startTool(library);
+  // The lawyer's tab still shows the compilation's words for Artículo 6.
+  const shown = formOn(cardOf(await readerPage(before), "huertos 6"), "record-comparison");
+  await before.stop();
+  // Ley 3-2026's wording is approved, and the tool is started again behind the open tab.
+  await approveLaw3(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const response = await submit(tool, shown);
+  assert.equal(response.status, 409);
+  assert.match(visibleText(await response.text()), /The words have changed since this page showed them\. Read them again before recording a comparison\. Nothing was changed\./);
+  assert.ok(statusOf(cardOf(await readerPage(tool), "huertos 6"))?.detail.includes("Compared with its page by you: No comparison is recorded."));
+  await assert.rejects(readFile(join(library, "additions", "huertos.json")), "no comparison was written");
+
+  const missing = new URLSearchParams(shown.fields);
+  missing.delete("wordingFingerprint");
+  const unnamed = await submit(tool, { action: shown.action, fields: missing });
+  assert.equal(unnamed.status, 409, "a comparison that does not name the words shown is refused too");
+});

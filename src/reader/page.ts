@@ -581,7 +581,7 @@ function renderStatus(status: TextStatus, address: string, identity: string): st
 <summary class="status-mark">${escapeHtml(MARK_LABEL[mark])}</summary>
 <div class="status-panel">
 <div class="compared lawyers-own" data-whose="lawyer">Compared with its page by you: ${compared}
-<form class="record-comparison" method="post" action="/additions/compared"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><button type="submit" title="Records today's date as the day you compared these words with their PDF page">I compared it with its page today</button></form>
+<form class="record-comparison" method="post" action="/additions/compared"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="wordingFingerprint" value="${escapeHtml(status.wordingFingerprint)}"><button type="submit" title="Records today's date as the day you compared these words with their PDF page">I compared it with its page today</button></form>
 </div>
 <dl class="status-detail">
 ${list}
