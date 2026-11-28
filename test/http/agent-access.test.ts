@@ -53,6 +53,16 @@ interface Withheld {
   law: string;
   link: string;
 }
+interface TextStatusAnswer {
+  mark: string;
+  source: string;
+  publisherSaysHowCurrent: string;
+  amendmentsCheckedThrough: string | null;
+  laterLaws: { law: string; statement: string }[];
+  pendingBills: string[];
+  register: string;
+  statement: string;
+}
 interface Fetched {
   address: string;
   kind: string;
@@ -62,15 +72,7 @@ interface Fetched {
   readerLink: string;
   words: Paragraph[] | null;
   wordingWithheld?: Withheld;
-  textStatus: {
-    mark: string;
-    source: string;
-    publisherSaysHowCurrent: string;
-    amendmentsCheckedThrough: string | null;
-    laterLaws: { law: string; statement: string }[];
-    pendingBills: string[];
-    statement: string;
-  };
+  textStatus: TextStatusAnswer;
 }
 interface ProvisionAnswer extends Fetched {
   refersTo: (Fetched & { namingWords: string })[];
@@ -80,7 +82,7 @@ interface ProvisionAnswer extends Fetched {
 }
 interface SearchAnswer {
   words: string;
-  results: { address: string; sentence: string | null; wordingWithheld?: Withheld }[];
+  results: { address: string; sentence: string | null; wordingWithheld?: Withheld; textStatus?: TextStatusAnswer }[];
   registers: string[];
 }
 interface Listed {
@@ -270,7 +272,7 @@ test("a search returns each sentence the words are in, with its Reader link, and
   const agent = await connect(tool, t);
   const found = await callJson<SearchAnswer>(agent, "search", { words: "  QUORUM " });
   assert.equal(found.words, "QUORUM");
-  assert.deepEqual(found.results, [
+  assert.deepEqual(found.results.map(({ textStatus, ...rest }) => rest), [
     {
       address: "huertos 4-A",
       heading: "Artículo 4-A",
@@ -286,6 +288,7 @@ test("a search returns each sentence the words are in, with its Reader link, and
       sentence: "Tres miembros constituirán quórum.",
     },
   ]);
+  assert.deepEqual(found.results.map((r) => r.textStatus?.mark), ["attention", "attention"], "each result carries its text status");
   assert.equal(found.registers.length, 2, "every served body of law's register");
   assert.match(found.registers[0], REGISTER_3);
 
@@ -406,4 +409,37 @@ test("a malformed request to agent access gets an error answer, and the tool kee
   const agent = await connect(tool, t);
   const after = await callJson<ProvisionAnswer>(agent, "get_provision", { address: "huertos 1" });
   assert.equal(after.title, "Título breve.");
+});
+
+test("each search result carries its text status, so words under a number a law renumbers say so", async (t) => {
+  const renumbered = await copyOfFixture();
+  const file = join(renumbered, "registers", "huertos.json");
+  const register = JSON.parse(await readFile(file, "utf8"));
+  register.laws.push({
+    law: "Ley 5-2026",
+    link: "https://leyes.villa-inventada.example/ley-5-2026",
+    includedInBaseText: { es: false },
+    touches: [{ operation: "renumber", identity: "huertos 5 from compilacion-2025", addressAtTheTime: "huertos 5", becomes: "huertos 5-B" }],
+  });
+  await writeFile(file, JSON.stringify(register, null, 2));
+  await signRegisterWithTestPassphrase(renumbered, "huertos");
+  const other = await startTool(renumbered);
+  t.after(() => other.stop());
+  const agent = await connect(other, t);
+
+  const found = await callJson<SearchAnswer>(agent, "search", { words: "solicitar" });
+  assert.equal(found.results.length, 1);
+  const [hit] = found.results;
+  assert.equal(hit.address, "huertos 5");
+  // A renumbering leaves the words current, so they are given, with the warning that the number is not.
+  assert.equal(hit.sentence, "Todo grupo de vecinos podrá solicitar a la Junta un permiso para cultivar un huerto & cuidarlo por un término de dos años.");
+  assert.equal(hit.textStatus?.mark, "superseded");
+  assert.deepEqual(
+    hit.textStatus?.laterLaws.map((law) => [law.law, law.statement]),
+    [["Ley 5-2026", "known, and its renumbering as huertos 5-B is not approved; the number shown is superseded."]],
+  );
+  assert.equal(hit.textStatus?.source, "Compilación de la Ley de Huertos Comunitarios, 2025");
+  // P. del S. 202 also flags Artículo 5 in the fixture's watch.
+  assert.deepEqual(hit.textStatus?.pendingBills, ["P. del S. 202, sent to the Governor on a date not recorded"]);
+  assert.match(hit.textStatus?.register ?? "", /amendment register no\. 4, signed on \d{4}-\d{2}-\d{2}; latest law Ley 5-2026\.$/);
 });

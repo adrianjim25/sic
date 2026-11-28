@@ -93,7 +93,7 @@ class AgentLibrary {
       {
         title: "Search by words",
         description:
-          "Every sentence of a provision's title or words where the given words appear together, starting at the start of a word. Accents, capital letters and spacing are ignored; nothing else is. Each result has the provision's address and Reader link. Words that are not found return nothing.",
+          "Every sentence of a provision's title or words where the given words appear together, starting at the start of a word. Accents, capital letters and spacing are ignored; nothing else is. Each result has the provision's address, text status and Reader link. Words that are not found return nothing.",
         inputSchema: { words: z.string().describe("The words to find.") },
         annotations: READ_ONLY,
       },
@@ -224,6 +224,8 @@ class Answers {
           readerLink: this.linkTo(numbered),
           sentence: withheld ? null : sentence,
           ...(withheld ? { wordingWithheld: withheld } : {}),
+          // The same text status a fetch gives: a sentence may be quoted from here.
+          textStatus: this.textStatus(body, numbered),
         };
       }),
       registers: this.library.registersFor().map(describeRegister),
@@ -302,7 +304,6 @@ class Answers {
 
   /** A provision or rule group with its words and text status, or with no words and the reason, when a law's change to them is not approved. */
   private summary(body: BuiltBodyOfLaw, numbered: NumberedText) {
-    const status = this.library.statusOf(body, numbered);
     const withheld = this.withheld(body, numbered);
     return {
       address: formatAddress(numbered.address),
@@ -313,9 +314,14 @@ class Answers {
       readerLink: this.linkTo(numbered),
       words: withheld ? null : numbered.text.map((p) => ({ ...(p.inciso === undefined ? {} : { inciso: p.inciso }), depth: p.depth, words: p.words })),
       ...(withheld ? { wordingWithheld: withheld } : {}),
-      // The register with its latest law, as every answer gives it.
-      textStatus: status && { ...describeTextStatus(status), register: this.registerLine(body) },
+      textStatus: this.textStatus(body, numbered),
     };
+  }
+
+  /** A provision's text status, with the register's latest law, as every answer gives it. */
+  private textStatus(body: BuiltBodyOfLaw, numbered: NumberedText) {
+    const status = this.library.statusOf(body, numbered);
+    return status && { ...describeTextStatus(status), register: this.registerLine(body) };
   }
 
   /** Why a provision's words are not given, when a law changed them and the change is not approved. */
