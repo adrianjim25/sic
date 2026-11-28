@@ -4,6 +4,8 @@ What the last Library build did to each base text. The tool writes this file at 
 
 ## rpc: reglas-de-procedimiento-civil-marzo-2023.es.pdf
 
+Signed fingerprint: SHA-256 1502b6ede6639914dbe2fafc696a09e12a4adeaef21c6c284cdd3e6493e2615a, signed on 2026-11-28; the file matches it.
+
 Read with: poppler pdftotext 26.10.0, -layout -enc UTF-8
 
 Mechanical check: passed on 2026-11-28, against poppler pdftotext 26.10.0, -raw -remove-hyphens none -enc UTF-8.

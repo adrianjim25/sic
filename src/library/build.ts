@@ -7,11 +7,16 @@
 // no model takes part in it (ADR 0002). A base text that cannot be read or
 // split is reported and set aside; every other body of law is still built.
 //
+// Before any of that, each base text's bytes are checked against the
+// fingerprint the lawyer signed with the passphrase (signed-base-text.ts), and
+// only those bytes are read. A base text that fails is set aside like one that
+// cannot be read.
+//
 // The mechanical check then compares each body of law's words with a second
 // reading of its base text (check.ts). A body of law that fails it is left out
 // of the Library, and the check report says why.
 
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -28,7 +33,12 @@ import type {
   SetAsideRule,
   SpacingFix,
 } from "./definition.ts";
+import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
+import type { VerificationKeyOutcome } from "./keys.ts";
+import { readVerificationKey } from "./keys.ts";
+import type { SignedOn } from "./signed-base-text.ts";
+import { checkSignedBaseText } from "./signed-base-text.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
@@ -113,6 +123,8 @@ export interface BaseTextReport {
   file: string;
   /** Why no text from this base text is in the Library, when it could not be read or split. */
   problem?: string;
+  /** The fingerprint the lawyer signed, which the base text's bytes matched. */
+  signed?: SignedOn;
   /** How its text was read: the poppler version and options for a PDF. */
   extraction?: string;
   /** Each declared rule that set lines aside, and how many lines with words it took. */
@@ -164,6 +176,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   // A fixed order that does not depend on the file system.
   folders.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
+  const key = await readVerificationKey(libraryDir);
   const bodiesOfLaw: BuiltBodyOfLaw[] = [];
   const reports: BaseTextReport[] = [];
   for (const folder of folders) {
@@ -184,16 +197,17 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     }
     const file = basename(definition.baseText.file);
     try {
-      const baseText = await readBaseText(join(dir, definition.baseText.file));
+      const baseText = await readBaseText(join(dir, definition.baseText.file), key);
       const { body, report } = splitBodyOfLaw(definition, baseText.text);
       const outcome = checkWords(definition, body, baseText.secondReading);
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
+      const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
       if (outcome.passed) {
         bodiesOfLaw.push(body);
-        reports.push({ ...report, extraction: baseText.extraction, check });
+        reports.push({ ...report, ...howRead });
       } else {
         const problem = `The mechanical check failed. ${outcome.difference}`;
-        reports.push({ ...report, extraction: baseText.extraction, check, problem });
+        reports.push({ ...report, ...howRead, problem });
       }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
@@ -238,12 +252,6 @@ async function loadDefinition(dir: string): Promise<BodyOfLawDefinition> {
 
 const run = promisify(execFile);
 
-/** The date on this computer's calendar, as "2026-11-28". */
-function calendarDate(moment: Date): string {
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())}`;
-}
-
 /** Whether a fix's `reads` is its `printed` with some spaces taken out, and nothing else changed. */
 function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
   if (reads === printed || reads.trim() === "") return false;
@@ -257,26 +265,34 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
 
 /**
  * A base text's words with its layout kept, and a second reading of it for the
- * mechanical check, each with how it was read.
+ * mechanical check, each with how it was read. The file is read once; its
+ * bytes must match the fingerprint the lawyer signed, and only those bytes are
+ * read further.
  */
 async function readBaseText(
   path: string,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string }> {
+  key: VerificationKeyOutcome,
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn }> {
   const file = basename(path);
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(path);
+  } catch (error) {
+    throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
+  }
+  const verdict = await checkSignedBaseText(key, path, bytes);
+  if (verdict.kind === "problem") throw new BuildError(verdict.problem);
+  const signed: SignedOn = { sha256: verdict.sha256, signedOn: verdict.signedOn };
+
   if (!path.toLowerCase().endsWith(".pdf")) {
-    try {
-      // A text file needs no extraction, so its second reading checks the split alone.
-      const [text, secondReading] = [await readFile(path, "utf8"), await readFile(path, "utf8")];
-      return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time" };
-    } catch (error) {
-      throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
-    }
+    // A text file needs no extraction, so its second reading checks the split alone.
+    const [text, secondReading] = [bytes.toString("utf8"), bytes.toString("utf8")];
+    return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time", signed };
   }
   // The split needs the layout, where indentation shows inciso nesting. The
   // second reading keeps the order the content is drawn in, and poppler joins
   // its letters into words by another path.
   const options = ["-layout", "-enc", "UTF-8"];
-  const pdftotext = (args: string[]) => run("pdftotext", [...args, path, "-"], { maxBuffer: 256 * 1024 * 1024 });
   try {
     // Newer poppler can join a word hyphenated across two lines, and is told
     // not to. An older one, such as Ubuntu 24.04's, has no such option and
@@ -285,15 +301,16 @@ async function readBaseText(
     const { stdout: helpOut, stderr: help } = await run("pdftotext", ["-h"]);
     const keepHyphens = (help + helpOut).includes("-remove-hyphens") ? ["-remove-hyphens", "none"] : [];
     const secondOptions = ["-raw", ...keepHyphens, "-enc", "UTF-8"];
-    const [first, second] = await Promise.all([pdftotext(options), pdftotext(secondOptions)]);
+    const [first, second] = await Promise.all([pdftotext(options, bytes), pdftotext(secondOptions, bytes)]);
     // pdftotext prints its version on standard error.
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
     const version = /version\s+(\S+)/.exec(stderr + out)?.[1] ?? "of unknown version";
     return {
-      text: first.stdout,
+      text: first,
       extraction: `poppler pdftotext ${version}, ${options.join(" ")}`,
-      secondReading: second.stdout,
+      secondReading: second,
       secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
+      signed,
     };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "pdftotext") {
@@ -301,6 +318,25 @@ async function readBaseText(
     }
     throw new BuildError(`pdftotext could not read ${file}: ${error instanceof Error ? error.message : error}`);
   }
+}
+
+/** pdftotext's reading of a PDF given as bytes on its standard input, so it reads exactly the bytes that were checked. */
+function pdftotext(options: string[], pdf: Buffer): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("pdftotext", [...options, "-", "-"], { stdio: ["pipe", "pipe", "pipe"] });
+    const out: Buffer[] = [];
+    let stderr = "";
+    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => (stderr += chunk));
+    child.once("error", reject);
+    // pdftotext may stop reading early, as when it refuses an option; its exit says why.
+    child.stdin.on("error", () => {});
+    child.once("close", (code) => {
+      if (code === 0) resolve(Buffer.concat(out).toString("utf8"));
+      else reject(new Error(stderr.trim() || `pdftotext exited with code ${code}`));
+    });
+    child.stdin.end(pdf);
+  });
 }
 
 /** A heading and the paragraphs under it, before rule groups are told apart. */
