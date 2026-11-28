@@ -121,3 +121,28 @@ test("a law the register enters as already in the base text needs no operation, 
   assert.equal(quorum?.text[0]?.words.startsWith("Tres miembros constituirán quórum."), true);
   assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.register?.laws[0]?.law, "Ley 12-2024");
 });
+
+test("a signed register holding a character a terminal acts on is not served, signature or not", async () => {
+  // Such a register could have shown the lawyer other words than they signed; the command refuses to sign one, so the test signs it directly.
+  const library = await copyOfFixture();
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  register.laws[0].law = "Ley 12-2024\u001b[2K";
+  const { signature: _signature, ...contents } = register;
+  assert.equal((await signRegister(library, contents, TEST_PASSPHRASE)).kind, "signed");
+
+  assert.deepEqual(await served(library), ["riego"]);
+  assert.equal(
+    await problemOf(library),
+    'The amendment register (registers/huertos.json) could not be read: law 1 in "laws" has a character that a terminal could act on instead of showing (U+001B).',
+  );
+});
+
+test("a register nested thousands of levels deep is reported, and does not stop the build", async () => {
+  const library = await copyOfFixture();
+  const register = await readFile(REGISTER(library), "utf8");
+  const deep = "[".repeat(100_000) + "]".repeat(100_000);
+  await writeFile(REGISTER(library), register.replace(/"laws": \[/, `"laws": [${deep}, `));
+
+  assert.deepEqual(await served(library), ["riego"]);
+  assert.match((await problemOf(library)) ?? "", /^The amendment register \(registers\/huertos\.json\) could not be read: /);
+});

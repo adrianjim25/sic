@@ -330,7 +330,8 @@ class Answers {
     const law = status && wordingNotApprovedBy(status);
     if (!law) return undefined;
     return {
-      reason: `${law.law} ${supersededBy(law)}. The words of the ${body.baseText.compilation} are not current, so none are given.`,
+      // Words applied by hand from an earlier law are that law's, not the compilation's (issue #12).
+      reason: `${law.law} ${supersededBy(law)}. The words ${status.handApplied === undefined ? `of the ${body.baseText.compilation}` : `of ${status.handApplied.law}, applied by hand,`} are not current, so none are given.`,
       law: law.law,
       link: law.link,
     };
@@ -449,11 +450,15 @@ function describeRegister({ title, number, signedOn, latestLaw }: RegisterLine):
 }
 
 function describeTextStatus(status: TextStatus) {
-  const { source } = status;
+  const { source, handApplied } = status;
   return {
     mark: markOf(status),
     language: status.language,
-    source: source.compilation,
+    // Hand-applied words come from the law the lawyer approved; the compilation's fields below say what they replace (issue #12).
+    source: handApplied === undefined ? source.compilation : `${handApplied.law}, applied by hand`,
+    ...(handApplied === undefined
+      ? {}
+      : { handApplied: { law: handApplied.law, pdf: handApplied.pdf, transcribedBy: handApplied.transcribedBy, approvedOn: handApplied.approvedOn, replaces: source.compilation } }),
     publisher: source.publisher,
     publisherSaysHowCurrent: source.upToDate,
     official: describeOfficial(source.official),

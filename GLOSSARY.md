@@ -78,6 +78,10 @@ _Avoid_: keyword, concept
 The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it. It also keeps the history of provision identities.
 _Avoid_: manifest, inventory, changelog
 
+**Amendment record**:
+One later law's transcribed wording, for each provision it touches, with the law's dates, a link to its PDF and the fingerprint of the scan it was read from. It is a draft, never served, until the lawyer approves it.
+_Avoid_: patch, diff, amendment file
+
 ### What vouches for the text
 
 **Passphrase**:
@@ -87,6 +91,14 @@ _Avoid_: password, PIN
 **Signed fingerprint**:
 A base PDF's fingerprint, signed with the passphrase when the lawyer adds the PDF. The tool serves no text from a PDF that does not match its signed fingerprint.
 _Avoid_: hash, checksum (as a name for the signed record)
+
+**Approval**:
+The lawyer's signature, made with the passphrase, over a fingerprint of exactly one operation in an amendment record: the law, the scan, the provision, the operation, the language and the wording. Any change to what it covers withdraws it.
+_Avoid_: sign-off, review (for the record itself), acceptance
+
+**Hand-applied text**:
+A provision's words taken from an approved amendment record instead of the base text. The lawyer's approval is its only check.
+_Avoid_: patched text, manual edit
 
 ### Where it is read
 

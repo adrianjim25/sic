@@ -22,6 +22,7 @@ import { join } from "node:path";
 import { isCalendarDate } from "./calendar.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
+import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
 
 export const REGISTERS_FOLDER = "registers";
 
@@ -278,6 +279,11 @@ async function readRegisterFile(
 function parseSigned(value: unknown): { register: RegisterContents; signature: string } | string {
   if (!isObject(value)) return "it is not a JSON object.";
   const { bodyOfLaw, number, signedOn, baseTexts, identities, signature } = value;
+  // A register that could have shown the lawyer other words than it holds is never read as signed.
+  for (const [field, held] of Object.entries({ bodyOfLaw, signedOn, baseTexts, identities })) {
+    const found = unshowableIn(held);
+    if (found !== undefined) return `"${field}" has ${UNSHOWABLE_SAYS} (${found}).`;
+  }
   if (typeof signature !== "string" || !/^[A-Za-z0-9+/]{86}==$/.test(signature)) return "it has no signature.";
   if (!isShortLine(bodyOfLaw, 40)) return `"bodyOfLaw" is not a short name.`;
   if (!isCount(number)) return `"number" is not a whole number of 1 or more.`;
@@ -309,6 +315,9 @@ function parseLaws(value: unknown): RegisterLaw[] | string {
   for (const [i, law] of value.entries()) {
     const where = `law ${i + 1} in "laws"`;
     if (!isObject(law)) return `${where} is not an object.`;
+    // Checked first: the register command prints each law before asking for the passphrase.
+    const hiding = unshowableIn(law);
+    if (hiding !== undefined) return `${where} has ${UNSHOWABLE_SAYS} (${hiding}).`;
     if (!isShortLine(law.law, 60)) return `${where} has no "law" of one short line.`;
     if (names.has(law.law)) return `${law.law} is entered twice.`;
     names.add(law.law);

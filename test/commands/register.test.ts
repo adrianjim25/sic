@@ -121,3 +121,39 @@ test("a law whose address is not its provision identity's own is refused before 
   assert.ok(!result.output.includes("Passphrase:"), result.output);
   assert.equal(await readFile(REGISTER(library), "utf8"), edited);
 });
+
+// Characters a terminal acts on instead of showing, each placed in a field the command prints before the passphrase.
+const HIDING: [string, string, string][] = [
+  ["law", "\u001b[2K", "U+001B"],
+  ["law", "‮", "U+202E"],
+  ["link", "\u001b[8m", "U+001B"],
+  ["addressAtTheTime", "​", "U+200B"],
+];
+
+for (const [field, characters, code] of HIDING) {
+  test(`a register whose ${field} holds ${code} is refused before the passphrase is asked for`, async () => {
+    // Such a character could erase or reorder what the lawyer reads, while the passphrase signs all of it.
+    const library = await copyOfFixture();
+    const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+    const law = {
+      law: "Ley 9-2026",
+      link: "https://leyes.villa-inventada.example/ley-9-2026",
+      includedInBaseText: { es: false },
+      touches: [{ operation: "replace", identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" }],
+    };
+    if (field === "addressAtTheTime") law.touches[0].addressAtTheTime += characters;
+    else if (field === "law") law.law += characters;
+    else law.link += characters;
+    register.laws.push(law);
+    const edited = JSON.stringify(register, null, 2);
+    await writeFile(REGISTER(library), edited);
+
+    const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+    assert.equal(result.code, 1, result.output);
+    assert.ok(!result.output.includes("Passphrase:"), result.output);
+    assert.match(result.output, new RegExp(`law 2 in "laws" has a character that a terminal could act on instead of showing \\(U\\+${code.slice(2)}\\)\\. Nothing was signed\\.`));
+    assert.ok(!result.output.includes(characters), "the command does not print the character itself");
+    assert.equal(await readFile(REGISTER(library), "utf8"), edited);
+  });
+}

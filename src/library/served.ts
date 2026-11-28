@@ -37,7 +37,8 @@ export function registerOf({ checkReport }: LibraryBuild, shortName: string): Re
 /** A provision's or rule group's text status, under its body of law's register and the amendment watch. */
 export function statusOf(build: LibraryBuild, watch: Watch, body: BuiltBodyOfLaw, numbered: NumberedText): TextStatus | undefined {
   const register = registerOf(build, body.shortName);
-  return register && textStatusOf(body, numbered, watch.get(body.shortName), register);
+  const applied = build.checkReport.bodiesOfLaw.find((r) => r.shortName === body.shortName)?.amendments?.applied ?? [];
+  return register && textStatusOf(body, numbered, watch.get(body.shortName), register, applied);
 }
 
 /** A provision or rule group that refers to another, with the words that make each reference. */

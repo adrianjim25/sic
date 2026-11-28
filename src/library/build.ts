@@ -18,6 +18,10 @@
 // reading of its base text (check.ts). A body of law that fails it is left out
 // of the Library, and the check report says why.
 //
+// Then the amendments the lawyer approved are applied (amendments.ts): an
+// operation goes in only with an approval made with the passphrase over its
+// exact wording. Drafts and anything else are left out and reported.
+//
 // Last, cross-references are found in the text of every body of law built, by
 // the patterns each definition gives, and resolved against the whole Library
 // (cross-references.ts).
@@ -50,6 +54,8 @@ import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
 import { checkSignedBaseText } from "./signed-base-text.ts";
 import type { RegisterContents } from "./register.ts";
+import type { AmendmentsReport } from "./amendments.ts";
+import { applyAmendments } from "./amendments.ts";
 import { checkAgainstIdentities, checkBaseTextNamed, checkRegister } from "./register.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
@@ -161,6 +167,8 @@ export interface BaseTextReport {
   pdf?: ServedPdf;
   /** The amendment register the body of law is served under, verified, when its text is served. */
   register?: RegisterContents;
+  /** What the build did with the body of law's amendment records, when its text is served. */
+  amendments?: AmendmentsReport;
 }
 
 /**
@@ -249,8 +257,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
       const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
       const problem = outcome.passed ? checkAgainstIdentities(register, identitiesOf(body)) : `The mechanical check failed. ${outcome.difference}`;
       if (problem === undefined) {
-        bodiesOfLaw.push(body);
-        reports.push({ ...report, ...howRead, register, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
+        // Approved amendments are applied once the base text has passed every check; a draft's wording never enters the Library (ADR 0002).
+        const { body: amended, amendments } = await applyAmendments(libraryDir, key, body, register);
+        bodiesOfLaw.push(amended);
+        reports.push({ ...report, ...howRead, register, amendments, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
       } else {
         reports.push({ ...report, ...howRead, problem, crossReferences: patterns });
       }

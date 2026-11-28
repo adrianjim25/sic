@@ -5,6 +5,7 @@
 // Library record: a flag that changes is not a change to a provision's words.
 
 import { formatIdentity } from "./address.ts";
+import type { AppliedOperation } from "./amendments.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import type { BaseTextSource } from "./definition.ts";
 import type { RegisterContents, Touch } from "./register.ts";
@@ -14,13 +15,15 @@ export interface TextStatus {
   language: "es";
   /** The compilation the words come from, what its publisher says of it, and the pages they are on. */
   source: BaseTextSource & { pages: number[] };
+  /** The law whose approved wording the words are, when they were applied by hand (issue #12). The source above is then the base text it replaces. */
+  handApplied: AppliedOperation | undefined;
   /** The register the laws below come from: every law it knows to touch the provision. */
   register: { number: number; signedOn: string };
   /**
    * Each law in the amendment register that touches the provision. A law the
    * base text does not include, with no approved operation, is known but not
-   * approved: the words (or the number) shown are superseded. Approved
-   * operations come with issue #12.
+   * approved: the words (or the number) shown are superseded. A law whose
+   * operation the lawyer approved is applied (issue #12).
    */
   laterLaws: LaterLaw[];
   /** The date the legislature's record was last checked for amendments to the body of law, when it has been. */
@@ -35,8 +38,12 @@ export interface LaterLaw {
   link: string;
   /** What the law does to this provision. */
   touch: Exclude<Touch, { operation: "add" }>;
-  /** "in the base text": the base text already includes it; "not approved": it does not, and no operation is approved. */
-  state: "in the base text" | "not approved";
+  /**
+   * "in the base text": the base text already includes it; "applied": the
+   * lawyer approved its operation, and the build applied it; "not approved":
+   * neither, so what it changed is superseded.
+   */
+  state: "in the base text" | "applied" | "not approved";
 }
 
 /**
@@ -44,24 +51,32 @@ export interface LaterLaw {
  * - "superseded": a law the register knows changed the provision, and its
  *   change is not approved, so what is shown is not current;
  * - "attention": a bill awaiting signature would amend it;
+ * - "hand-applied": its words are a law's wording the lawyer approved, and
+ *   neither of the above holds;
  * - "clear": no law in the register is unapproved for it, and no bill flags it.
  */
-export type StatusMark = "superseded" | "attention" | "clear";
+export type StatusMark = "superseded" | "attention" | "hand-applied" | "clear";
 
 export function textStatusOf(
   body: BuiltBodyOfLaw,
   provision: NumberedText,
   watch: BodyOfLawWatch | undefined,
   register: RegisterContents,
+  applied: readonly AppliedOperation[],
 ): TextStatus {
   const identity = formatIdentity(provision.identity);
   const language = body.baseText.language;
+  const appliedHere = applied.filter((a) => a.identity === identity && a.language === language);
   const laterLaws: LaterLaw[] = register.laws.flatMap((law) =>
-    law.touches.flatMap((touch): LaterLaw[] =>
-      touch.operation !== "add" && touch.identity === identity
-        ? [{ law: law.law, link: law.link, touch, state: law.includedInBaseText[language] ? "in the base text" : "not approved" }]
-        : [],
-    ),
+    law.touches.flatMap((touch): LaterLaw[] => {
+      if (touch.operation === "add" || touch.identity !== identity) return [];
+      const state = law.includedInBaseText[language]
+        ? "in the base text"
+        : touch.operation === "replace" && appliedHere.some((a) => a.law === law.law)
+          ? "applied"
+          : "not approved";
+      return [{ law: law.law, link: law.link, touch, state }];
+    }),
   );
   return {
     language: body.baseText.language,
@@ -73,6 +88,8 @@ export function textStatusOf(
       pages: provision.pages,
     },
     amendmentsCheckedThrough: watch?.amendmentsCheckedThrough,
+    // The build applies each provision's operations in the register's order, so the last one applied gave it its words.
+    handApplied: appliedHere.at(-1),
     register: { number: register.number, signedOn: register.signedOn },
     laterLaws,
     pendingBills: watch?.flags.get(identity) ?? [],
@@ -81,7 +98,8 @@ export function textStatusOf(
 
 export function markOf(status: TextStatus): StatusMark {
   if (status.laterLaws.some((law) => law.state === "not approved")) return "superseded";
-  return status.pendingBills.length > 0 ? "attention" : "clear";
+  if (status.pendingBills.length > 0) return "attention";
+  return status.handApplied !== undefined ? "hand-applied" : "clear";
 }
 
 /**
@@ -104,9 +122,16 @@ export function supersededBy(law: LaterLaw): string {
 /** A later law as one sentence of the text status, without its link. */
 export function describeLaterLaw(law: LaterLaw): string {
   if (law.state === "in the base text") return "the base text includes it.";
+  if (law.state === "applied") return "applied by hand.";
   return law.touch.operation === "renumber"
     ? `known, and its renumbering as ${law.touch.becomes} is not approved; the number shown is superseded.`
     : "known, and its wording is not approved; the words shown are superseded.";
+}
+
+/** How hand-applied wording came to be: "typed from the law's scan and approved by the lawyer against it". */
+export function describeTranscription(applied: AppliedOperation): string {
+  const how = applied.transcribedBy === "typed" ? "typed from the law's scan" : `transcribed from the law's scan as an ${applied.transcribedBy === "OCR draft" ? "OCR" : "AI model's"} draft`;
+  return `${how} and approved by the lawyer against it`;
 }
 
 /** A pending bill as one line: "P. de la C. 887, sent to the Governor on 2026-11-17". */
@@ -135,18 +160,27 @@ export function describeOfficial(official: BaseTextSource["official"]): string {
 
 /** The text status as one paragraph, for copy text. */
 export function describeStatus(status: TextStatus): string {
-  const { source, amendmentsCheckedThrough } = status;
+  const { source, amendmentsCheckedThrough, handApplied } = status;
   const parts = [
-    `Text status: ${source.compilation}, published by ${source.publisher}, which says: “${source.upToDate}”.`,
-    describeOfficial(source.official),
-    `${formatPages(source.pages)}.`,
+    ...(handApplied === undefined
+      ? [
+          `Text status: ${source.compilation}, published by ${source.publisher}, which says: “${source.upToDate}”.`,
+          describeOfficial(source.official),
+          `${formatPages(source.pages)}.`,
+        ]
+      : [
+          `Text status: hand-applied wording of ${handApplied.law} (${handApplied.pdf}), ${describeTranscription(handApplied)} on ${handApplied.approvedOn}.`,
+          `It replaces the words of the ${source.compilation} (${formatPages(source.pages)}).`,
+        ]),
     amendmentsCheckedThrough === undefined ? "No check for amendments is recorded." : `Amendments checked through ${amendmentsCheckedThrough}.`,
     ...(status.laterLaws.length === 0
       ? [`No law in amendment register no. ${status.register.number} (signed on ${status.register.signedOn}) touches it.`]
       : status.laterLaws.map((law) =>
           law.state === "in the base text"
             ? `${law.law} amended it; the base text includes it.`
-            : `Superseded: ${law.law} (${law.link}) ${supersededBy(law)}; ${law.touch.operation === "renumber" ? "this number is" : "these words are"} not current.`,
+            : law.state === "applied"
+              ? `${law.law} amended it; its wording is applied by hand.`
+              : `Superseded: ${law.law} (${law.link}) ${supersededBy(law)}; ${law.touch.operation === "renumber" ? "this number is" : "these words are"} not current.`,
         )),
     ...status.pendingBills.map((flag) => `Bill awaiting signature: ${describeBill(flag)}.`),
   ];

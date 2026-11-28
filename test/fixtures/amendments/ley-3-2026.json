@@ -1,0 +1,25 @@
+{
+  "bodyOfLaw": "huertos",
+  "law": "Ley 3-2026",
+  "lawApprovedOn": "2026-02-10",
+  "effectiveDate": "Esta Ley comenzará a regir inmediatamente después de su aprobación.",
+  "pdf": "https://sutra.villa-inventada.example/leyes/ley-3-2026.pdf",
+  "scan": {
+    "file": "ley-3-2026.pdf",
+    "sha256": "08470164868d6b09ef1f48ae2d0f018b5b2b4b52ae59943d01ee8fedcae7ca66"
+  },
+  "operations": [
+    {
+      "operation": "replace",
+      "identity": "huertos 6 from compilacion-2025",
+      "language": "es",
+      "transcribedBy": "typed",
+      "wording": [
+        {
+          "depth": 0,
+          "words": "La Junta podrá revocar un permiso por voto de la mayoría de sus miembros cuando el huerto quede abandonado por más de tres meses."
+        }
+      ]
+    }
+  ]
+}

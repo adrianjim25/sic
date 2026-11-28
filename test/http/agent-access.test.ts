@@ -14,6 +14,7 @@ import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { LAW_3_PDF, LAW_3_WORDING, addLaw3Record, approveLaw3, enterLaw3Of2026 as enterLaw3WithAddition } from "../fixtures/amendments.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 /** An agent connected to a running tool, as Claude Code connects to it. */
@@ -442,4 +443,63 @@ test("each search result carries its text status, so words under a number a law 
   // P. del S. 202 also flags Artículo 5 in the fixture's watch.
   assert.deepEqual(hit.textStatus?.pendingBills, ["P. del S. 202, sent to the Governor on a date not recorded"]);
   assert.match(hit.textStatus?.register ?? "", /amendment register no\. 4, signed on \d{4}-\d{2}-\d{2}; latest law Ley 5-2026\.$/);
+});
+
+test("a provision whose amendment the lawyer approved returns the law's wording, and its text status says it was applied by hand (issue #12)", async (t) => {
+  const approved = await copyOfFixture();
+  await approveLaw3(approved);
+  const other = await startTool(approved);
+  t.after(() => other.stop());
+  const agent = await connect(other, t);
+
+  const six = await callJson<ProvisionAnswer & { textStatus: { handApplied: unknown } }>(agent, "get_provision", { address: "huertos 6" });
+  assert.deepEqual(six.words, [{ depth: 0, words: LAW_3_WORDING }]);
+  assert.equal(six.wordingWithheld, undefined);
+  assert.equal(six.textStatus.mark, "hand-applied");
+  assert.equal(six.textStatus.source, "Ley 3-2026, applied by hand");
+  const handApplied = six.textStatus.handApplied as Record<string, string>;
+  assert.equal(handApplied.law, "Ley 3-2026");
+  assert.equal(handApplied.pdf, LAW_3_PDF);
+  assert.equal(handApplied.transcribedBy, "typed");
+  assert.match(handApplied.approvedOn, /^\d{4}-\d{2}-\d{2}$/);
+  assert.match(six.textStatus.statement, /^Text status: hand-applied wording of Ley 3-2026/);
+});
+
+test("a draft's wording never reaches an agent (issue #12)", async (t) => {
+  const drafted = await copyOfFixture();
+  await enterLaw3WithAddition(drafted);
+  await addLaw3Record(drafted);
+  const other = await startTool(drafted);
+  t.after(() => other.stop());
+  const agent = await connect(other, t);
+
+  const six = await callJson<ProvisionAnswer>(agent, "get_provision", { address: "huertos 6" });
+  assert.equal(six.words, null);
+  assert.equal(six.textStatus.mark, "superseded");
+  assert.doesNotMatch(JSON.stringify(six), /tres meses/);
+  assert.doesNotMatch(await call(agent, "search", { words: "tres meses" }), /tres meses el huerto|mayoría de sus miembros/);
+});
+
+test("when a later law is not approved, the reason names the hand-applied words it supersedes (issue #12)", async (t) => {
+  const library = await copyOfFixture();
+  await approveLaw3(library);
+  const register = JSON.parse(await readFile(join(library, "registers", "huertos.json"), "utf8"));
+  register.laws.push({
+    law: "Ley 4-2026",
+    link: "https://leyes.villa-inventada.example/ley-4-2026",
+    includedInBaseText: { es: false },
+    touches: [{ operation: "replace", identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" }],
+  });
+  await writeFile(join(library, "registers", "huertos.json"), JSON.stringify(register, null, 2));
+  await signRegisterWithTestPassphrase(library, "huertos");
+  const other = await startTool(library);
+  t.after(() => other.stop());
+  const agent = await connect(other, t);
+
+  const six = await callJson<ProvisionAnswer>(agent, "get_provision", { address: "huertos 6" });
+  assert.equal(six.words, null);
+  assert.equal(
+    six.wordingWithheld?.reason,
+    "Ley 4-2026 amends this provision, and its wording is not approved here. The words of Ley 3-2026, applied by hand, are not current, so none are given.",
+  );
 });
