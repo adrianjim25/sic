@@ -47,13 +47,13 @@ test("a peek shows the target's words without leaving the card", () => {
 
 test("every card shows \"Referred to by\" at its top, each entry with the naming words", () => {
   const six = card("huertos 6");
-  const referredTo = /<section\b[^>]*class="referred-to-by"[^>]*>([\s\S]*?)<\/section>/.exec(six);
+  const referredTo = /<div\b[^>]*class="referred-to-by"[^>]*>([\s\S]*?)<\/div>/.exec(six);
   assert.ok(referredTo, "the card has a Referred to by section");
   assert.ok(six.indexOf(referredTo[0]) < six.indexOf(`class="text"`), "it sits above the words");
   assert.match(visibleText(referredTo[1]), /Referred to by.*Artículo 4-A.*Artículo 6 de esta Ley/);
   assert.ok(linksIn(referredTo[1]).some((l) => l.href === `#${idOf("huertos 4-A")}`), "each entry links back");
 
-  const one = /<section\b[^>]*class="referred-to-by"[^>]*>([\s\S]*?)<\/section>/.exec(card("huertos 1"));
+  const one = /<div\b[^>]*class="referred-to-by"[^>]*>([\s\S]*?)<\/div>/.exec(card("huertos 1"));
   assert.match(visibleText(one?.[1] ?? ""), /Referred to by: none/);
 });
 

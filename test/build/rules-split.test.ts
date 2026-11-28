@@ -6,12 +6,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
 
 import { buildLibrary } from "../../src/library/build.ts";
 import type { BuiltBodyOfLaw, Provision } from "../../src/library/build.ts";
+import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
-const LIBRARY = fileURLToPath(new URL("../../library", import.meta.url));
+// The PDF signed with the test passphrase, since only the lawyer can sign it with theirs.
+const LIBRARY = await signedCopyOfRepositoryLibrary();
 
 // Extracting the PDF takes a few seconds, so every test here reads one build.
 const build = await buildLibrary(LIBRARY);

@@ -1,0 +1,12 @@
+{
+  "algorithm": "Ed25519",
+  "verificationKey": "tHaZs242v1UbxF1cbSz-yIVTBTOKWG_zjUOm3LZmGMc",
+  "signingKeyFromPassphrase": {
+    "kdf": "scrypt",
+    "salt": "DD1WKyLmotGWRYwhralXkA==",
+    "N": 131072,
+    "r": 8,
+    "p": 1
+  },
+  "setUpOn": "2026-11-28"
+}

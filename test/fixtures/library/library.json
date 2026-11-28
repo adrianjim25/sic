@@ -349,7 +349,7 @@
           "text": [
             {
               "depth": 0,
-              "words": "Estas normas rigen el riego de los huertos comunitarios."
+              "words": "Estas normas rigen el riego de las parcelas comunitarias."
             }
           ],
           "crossReferences": []
@@ -732,12 +732,12 @@
             {
               "inciso": "(b)",
               "depth": 0,
-              "words": "(b) En sequía, cada huerto riega una vez por semana, salvo lo dispuesto en el inciso (a) de esta norma."
+              "words": "(b) En sequía, cada parcela riega una vez por semana, salvo lo dispuesto en el inciso (a) de esta norma."
             },
             {
               "inciso": "(c)",
               "depth": 0,
-              "words": "(c) Lo indicado en el inciso anterior no aplica a los huertos escolares."
+              "words": "(c) Lo indicado en el inciso anterior no aplica a las parcelas escolares."
             }
           ],
           "crossReferences": [
@@ -913,8 +913,8 @@
               "words": "inciso (a) de esta norma",
               "at": {
                 "paragraph": 1,
-                "start": 78,
-                "end": 102
+                "start": 79,
+                "end": 103
               },
               "pattern": "An inciso of this norma",
               "kind": "refers",
@@ -928,8 +928,8 @@
                   "status": "found",
                   "at": {
                     "paragraph": 1,
-                    "start": 85,
-                    "end": 88
+                    "start": 86,
+                    "end": 89
                   },
                   "words": "(a)"
                 }

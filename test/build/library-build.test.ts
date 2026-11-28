@@ -12,6 +12,7 @@ import {
   HUERTOS_SOURCE,
 } from "../fixtures/huertos-expected.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { signWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 test("the build splits the fixture body of law into its provisions, in order, with exact words", async () => {
   const { library } = await buildLibrary(FIXTURE_LIBRARY);
@@ -75,6 +76,7 @@ test("the heading word, its separator and the levels of structure come from the 
       .replace(/^TÍTULO /gmu, "PARTE ")
       .replace(/^CAPÍTULO /gmu, "SUBPARTE "),
   );
+  await signWithTestPassphrase(library, join(library, "bodies", "huertos", "texto.txt"));
   await rewrite(library, "definition.ts", (definition) =>
     definition
       .replace('word: "Artículo"', 'word: "Sección"')
@@ -157,7 +159,10 @@ test("a failed mechanical check leaves that body of law out of the Library and s
   // joins two words. The second reading has them apart, so the check fails.
   const library = await copyOfFixture();
   await mkdir(join(library, "bodies", "otro"));
-  await writeFile(join(library, "bodies", "otro", "texto.txt"), await readFile(join(library, "bodies", "huertos", "texto.txt")));
+  // The same bytes, so the lawyer's signed record for them holds there too.
+  for (const file of ["texto.txt", "texto.txt.signature.json"]) {
+    await writeFile(join(library, "bodies", "otro", file), await readFile(join(library, "bodies", "huertos", file)));
+  }
   const huertos = await readFile(join(library, "bodies", "huertos", "definition.ts"), "utf8");
   const otro = huertos
     .replace('shortName: "huertos"', 'shortName: "otro"')

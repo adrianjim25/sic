@@ -7,15 +7,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 
 import { formatAddress } from "../../src/library/address.ts";
 import { buildLibrary } from "../../src/library/build.ts";
 import type { BuiltBodyOfLaw, CrossReference, Library, NumberedText } from "../../src/library/build.ts";
 import type { BodyOfLawDefinition } from "../../src/library/definition.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { signWithTestPassphrase, signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
-const RULES_LIBRARY = fileURLToPath(new URL("../../library", import.meta.url));
+// The Rules' PDF, with a signed record the test key verifies.
+const RULES_LIBRARY = await signedCopyOfRepositoryLibrary();
 
 // Extracting the Rules' PDF takes a few seconds, so the tests share one build of each library.
 const rulesBuild = await buildLibrary(RULES_LIBRARY);
@@ -231,6 +233,8 @@ async function rewrite(library: string, shortName: string, file: string, change:
 test("a range that crosses a rule group's heading covers the provisions between its ends, not the heading", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", "texto.txt", (t) => t.replace("conforme a las Reglas de Evidencia.", "conforme a las Reglas de Evidencia y a las Normas 1 a 2.2."));
+  // A changed base text needs the lawyer's signature again.
+  await signWithTestPassphrase(library, join(library, "bodies", "riego", "texto.txt"));
   const riego = body((await buildLibrary(library)).library, "riego");
   const range = references(numbered(riego, "5")).find((r) => r.words === "Normas 1 a 2.2");
   assert.ok(range && range.kind === "refers");

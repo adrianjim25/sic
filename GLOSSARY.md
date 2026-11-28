@@ -78,6 +78,16 @@ _Avoid_: keyword, concept
 The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it. It also keeps the history of provision identities.
 _Avoid_: manifest, inventory, changelog
 
+### What vouches for the text
+
+**Passphrase**:
+The secret only the lawyer knows, which the signing key is made from each time the lawyer signs. It is never stored, so no agent or other program on the computer can sign.
+_Avoid_: password, PIN
+
+**Signed fingerprint**:
+A base PDF's fingerprint, signed with the passphrase when the lawyer adds the PDF. The tool serves no text from a PDF that does not match its signed fingerprint.
+_Avoid_: hash, checksum (as a name for the signed record)
+
 ### Where it is read
 
 **Reader**:
