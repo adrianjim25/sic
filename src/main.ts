@@ -9,6 +9,7 @@
 import { resolve } from "node:path";
 
 import { buildLibrary } from "./library/build.ts";
+import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "./library/outputs.ts";
 import { describeRecordReport, reconcileRecord } from "./library/record.ts";
 import { serve } from "./server.ts";
 
@@ -18,12 +19,18 @@ const DEFAULT_PORT = 4317;
 async function main(args: string[]) {
   const { libraryDir, port } = parseArgs(args);
 
-  const library = await buildLibrary(libraryDir);
+  const build = await buildLibrary(libraryDir);
+  const { library } = build;
   const provisions = library.bodiesOfLaw.reduce((n, body) => n + body.provisions.length, 0);
   console.log(
     `Built the Library from ${libraryDir}: ${count(library.bodiesOfLaw.length, "body of law", "bodies of law")}, ${count(provisions, "provision", "provisions")}.`,
   );
+  for (const report of build.checkReport.bodiesOfLaw) {
+    if (report.problem !== undefined) console.error(`No text of ${report.shortName} is served: ${report.problem}`);
+  }
   console.log(describeRecordReport(await reconcileRecord(libraryDir, library)));
+  await writeBuildFiles(libraryDir, build);
+  console.log(`The check report is in ${CHECK_REPORT_FILE}, and the list of provisions found is in ${PROVISION_LISTS_FOLDER}/.`);
 
   const { server, url } = await serve(library, port);
   console.log(`Reader: ${url}`);

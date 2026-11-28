@@ -20,5 +20,8 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      # The build reads the Rules' PDF through poppler's pdftotext.
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: pdftotext -v
       - run: npm ci
       - run: npm run check

@@ -4,6 +4,9 @@
       "shortName": "huertos",
       "title": "Ley de Huertos Comunitarios de Villa Inventada",
       "provisionWord": "Artículo",
+      "frontMatter": [],
+      "compilersNotes": [],
+      "ruleGroups": [],
       "provisions": [
         {
           "address": {
@@ -28,8 +31,14 @@
               "name": "Nombre y propósito"
             }
           ],
+          "pages": [
+            1
+          ],
           "text": [
-            "Esta Ley se conocerá como la Ley de Huertos Comunitarios de Villa Inventada."
+            {
+              "depth": 0,
+              "words": "Esta Ley se conocerá como la Ley de Huertos Comunitarios de Villa Inventada."
+            }
           ]
         },
         {
@@ -55,9 +64,18 @@
               "name": "Nombre y propósito"
             }
           ],
+          "pages": [
+            1
+          ],
           "text": [
-            "El propósito de esta Ley es fomentar el cultivo de alimentos en terrenos públicos en desuso.",
-            "Se reconoce el derecho de los vecinos a organizarse para ese fin."
+            {
+              "depth": 0,
+              "words": "El propósito de esta Ley es fomentar el cultivo de alimentos en terrenos públicos en desuso."
+            },
+            {
+              "depth": 0,
+              "words": "Se reconoce el derecho de los vecinos a organizarse para ese fin."
+            }
           ]
         },
         {
@@ -83,8 +101,14 @@
               "name": "Definiciones"
             }
           ],
+          "pages": [
+            1
+          ],
           "text": [
-            "Para fines de esta Ley, “huerto” significa un terreno público que la Junta asigna a un grupo de vecinos para el cultivo."
+            {
+              "depth": 0,
+              "words": "Para fines de esta Ley, “huerto” significa un terreno público que la Junta asigna a un grupo de vecinos para el cultivo."
+            }
           ]
         },
         {
@@ -110,8 +134,14 @@
               "name": "La Junta"
             }
           ],
+          "pages": [
+            1
+          ],
           "text": [
-            "Se crea la Junta de Huertos Comunitarios, compuesta por cinco miembros nombrados por el Alcalde."
+            {
+              "depth": 0,
+              "words": "Se crea la Junta de Huertos Comunitarios, compuesta por cinco miembros nombrados por el Alcalde."
+            }
           ]
         },
         {
@@ -137,8 +167,14 @@
               "name": "La Junta"
             }
           ],
+          "pages": [
+            1
+          ],
           "text": [
-            "Tres miembros constituirán quórum. Las decisiones se tomarán por mayoría de los presentes, salvo lo dispuesto en el Artículo 6 de esta Ley."
+            {
+              "depth": 0,
+              "words": "Tres miembros constituirán quórum. Las decisiones se tomarán por mayoría de los presentes, salvo lo dispuesto en el Artículo 6 de esta Ley."
+            }
           ]
         },
         {
@@ -164,8 +200,14 @@
               "name": "Permisos"
             }
           ],
+          "pages": [
+            1
+          ],
           "text": [
-            "Todo grupo de vecinos podrá solicitar a la Junta un permiso para cultivar un huerto & cuidarlo por un término de dos años."
+            {
+              "depth": 0,
+              "words": "Todo grupo de vecinos podrá solicitar a la Junta un permiso para cultivar un huerto & cuidarlo por un término de dos años."
+            }
           ]
         },
         {
@@ -191,8 +233,14 @@
               "name": "Permisos"
             }
           ],
+          "pages": [
+            1
+          ],
           "text": [
-            "La Junta podrá revocar un permiso por voto unánime de sus miembros cuando el huerto quede abandonado por más de seis meses."
+            {
+              "depth": 0,
+              "words": "La Junta podrá revocar un permiso por voto unánime de sus miembros cuando el huerto quede abandonado por más de seis meses."
+            }
           ]
         }
       ]

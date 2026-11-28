@@ -23,6 +23,70 @@ export interface StructureLevel extends HeadingForm {
   name: string;
 }
 
+/**
+ * How the base text marks where a paragraph begins.
+ *
+ * - "blank line": paragraphs are separated by blank lines.
+ * - "indent": the text is a PDF's text with its layout kept, where a
+ *   paragraph's first line is indented and the lines after it are not. Blank
+ *   lines and page breaks do not end a paragraph there.
+ */
+export type ParagraphRule =
+  | { startsAt: "blank line" }
+  | {
+      startsAt: "indent";
+      /**
+       * A heading's name that runs on to the next line continues there either
+       * unindented or indented by at least this many columns. A paragraph's
+       * first line is indented by less.
+       */
+      headingNameIndent: number;
+      /** The columns a paragraph's first line is indented by. */
+      paragraphIndent: number;
+      /** The columns each further step of indentation adds, as for an inciso inside an inciso. */
+      indentStep: number;
+      /**
+       * How many columns two indents may differ by and still be the same
+       * indent. The text's left edge moves by a column or so from page to page.
+       */
+      indentTolerance: number;
+    };
+
+/** The first label of a sequence of inciso labels, which names the sequence. */
+export type IncisoSequence =
+  | "a" // a, b, c … z
+  | "1" // 1, 2, 3 …
+  | "i"; // i, ii, iii, iv …
+
+/** How an inciso's label is printed at the start of a paragraph: "(a)", "(1)". */
+export interface IncisoForm {
+  open: string;
+  close: string;
+  /** The sequences of labels the body of law uses. */
+  sequences: readonly IncisoSequence[];
+}
+
+/**
+ * A declared rule that sets lines of the base text aside: they are never part
+ * of a provision. The rules are tried in order, exclusions first, then
+ * compiler's notes, then front matter, and the first that takes a line has it.
+ * The check report lists each rule and how many lines it took.
+ */
+export interface SetAsideRule {
+  /** What the rule sets aside, as the check report names it. */
+  name: string;
+  /** The base text's pages it applies to, counted from 1; every page when omitted. */
+  pages?: { first: number; last: number };
+  /**
+   * The lines it takes, matched against each line without its indentation.
+   * Give at most one of `line` and `from`; with neither, it takes every line
+   * on its pages.
+   */
+  line?: RegExp;
+  /** The first line on a page that this matches, without its indentation, and every line after it on that page, as for a footnote. */
+  from?: RegExp;
+}
+
 export interface BodyOfLawDefinition {
   /** The short name used in every address: "rpc", "lpau". */
   shortName: string;
@@ -34,7 +98,11 @@ export interface BodyOfLawDefinition {
   baseText: {
     /** The language of this text. The Spanish is the governing text (ADR 0006). */
     language: "es";
-    /** The text's file, relative to the definition's folder. */
+    /**
+     * The text's file, relative to the definition's folder. A ".pdf" file is
+     * read through poppler's pdftotext with its layout kept; any other file is
+     * read as UTF-8 text. Pages are separated by form feeds either way.
+     */
     file: string;
     /** The source that brings the provisions in, named in each provision identity. */
     source: string;
@@ -43,6 +111,27 @@ export interface BodyOfLawDefinition {
   provision: HeadingForm;
   /** The levels of structure above a provision, outermost first. */
   structure: readonly StructureLevel[];
-  /** Whether the body of law has rule groups. Only the Rules do. */
-  ruleGroups: boolean;
+  /**
+   * Whether the body of law has rule groups, and if so the form of a member's
+   * number, with a group named "group" that gives its rule heading's number.
+   * Only the Rules have rule groups.
+   */
+  ruleGroups: false | { member: RegExp };
+  /** How the base text marks where a paragraph begins. */
+  paragraphs: ParagraphRule;
+  /**
+   * How a line that ends a sentence ends. A heading never continues a
+   * sentence: a line printed in a heading's form right after a line of text
+   * that does not end this way is read as that sentence's next line, and the
+   * check report lists it.
+   */
+  sentenceEnd: RegExp;
+  /** How incisos are labelled, or false when the body of law has none. */
+  incisos: false | IncisoForm;
+  /** Lines that are no part of the body of law's text, such as running headers and page numbers. */
+  exclusions: readonly SetAsideRule[];
+  /** Lines that are compiler's notes: the compilation's publisher's own words, kept and shown apart, never a provision's words. */
+  compilersNotes: readonly SetAsideRule[];
+  /** Lines that are front matter: kept and shown apart, with no address. */
+  frontMatter: readonly SetAsideRule[];
 }

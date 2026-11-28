@@ -1,0 +1,167 @@
+// The two files the build leaves for the lawyer beside the Library record:
+//
+// - provisions/<short name>.txt, the plain list of every heading the build
+//   found, in order, with its pages, to review once against the PDF's headings;
+// - check-report.md, what the build did to each base text: how it was read,
+//   which declared rules set lines aside and how many, and anything the
+//   lawyer should check against the PDF.
+//
+// Neither is ever read back. Each start writes them again from the build, and
+// leaves a file untouched when its contents have not changed.
+
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { BaseTextReport, BuiltBodyOfLaw, CheckReport, LibraryBuild, NumberedText, StructureUnit } from "./build.ts";
+import { unitsEntered } from "./build.ts";
+import type { SetAsideRule } from "./definition.ts";
+
+export const PROVISION_LISTS_FOLDER = "provisions";
+export const CHECK_REPORT_FILE = "check-report.md";
+
+/** Writes the provision lists and the check report into the library folder. */
+export async function writeBuildFiles(libraryDir: string, build: LibraryBuild): Promise<void> {
+  await mkdir(join(libraryDir, PROVISION_LISTS_FOLDER), { recursive: true });
+  for (const body of build.library.bodiesOfLaw) {
+    const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === body.shortName);
+    if (!report) throw new Error(`The check report has nothing on ${body.shortName}.`);
+    await writeIfChanged(join(libraryDir, PROVISION_LISTS_FOLDER, `${body.shortName}.txt`), formatProvisionList(body, report.file));
+  }
+  await writeIfChanged(join(libraryDir, CHECK_REPORT_FILE), formatCheckReport(build.checkReport));
+}
+
+async function writeIfChanged(path: string, contents: string): Promise<void> {
+  let stored: string | undefined;
+  try {
+    stored = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  if (stored !== contents) await writeFile(path, contents);
+}
+
+/** Every heading of one body of law as the build found it, in order, with the pages each provision came from. */
+function formatProvisionList(body: BuiltBodyOfLaw, file: string): string {
+  const groupOf = new Map(body.ruleGroups.flatMap((group) => group.members.map((member) => [member, group])));
+  const out: string[] = [
+    `${body.title} (${body.shortName})`,
+    "",
+    `Every heading the Library build found in ${file}, in order, with the pages each came from.`,
+    "Review it once against the headings of the PDF.",
+    "",
+    "Headings found:",
+    ...headingCounts(body).map((line) => `  ${line}`),
+    "",
+  ];
+
+  let previous: StructureUnit[] = [];
+  const shown = new Set<string>();
+  for (const provision of body.provisions) {
+    for (const { unit, depth } of unitsEntered(previous, provision.structure)) {
+      out.push(`${"  ".repeat(depth)}${unit.level} ${unit.number}. ${unit.name}`);
+    }
+    previous = provision.structure;
+
+    const indent = "  ".repeat(provision.structure.length);
+    const group = groupOf.get(provision.address.number);
+    if (group && !shown.has(group.address.number)) {
+      shown.add(group.address.number);
+      out.push(`${indent}${heading(body, group)}, a rule group`);
+    }
+    out.push(`${group ? indent + "  " : indent}${heading(body, provision)}`);
+  }
+  return out.join("\n") + "\n";
+}
+
+function headingCounts(body: BuiltBodyOfLaw): string[] {
+  // A unit is counted once however many provisions it holds.
+  const units = new Map<string, Set<string>>();
+  for (const provision of body.provisions) {
+    for (const [depth, unit] of provision.structure.entries()) {
+      const key = provision.structure.slice(0, depth + 1).map((u) => `${u.level} ${u.number}`).join(" / ");
+      const seen = units.get(unit.level) ?? new Set<string>();
+      seen.add(key);
+      units.set(unit.level, seen);
+    }
+  }
+  const lines = [...units].map(([level, seen]) => `${level}: ${seen.size}`);
+
+  const members = new Set(body.ruleGroups.flatMap((group) => group.members));
+  const standAlone = body.provisions.filter((p) => !members.has(p.address.number)).length;
+  if (body.ruleGroups.length === 0) {
+    lines.push(`${body.provisionWord}: ${body.provisions.length}`);
+  } else {
+    lines.push(
+      `${body.provisionWord}: ${body.ruleGroups.length + standAlone} (${body.ruleGroups.length} rule groups with ${members.size} provisions beneath them, and ${standAlone} that stand alone)`,
+    );
+  }
+  return lines;
+}
+
+function heading(body: BuiltBodyOfLaw, numbered: NumberedText): string {
+  const [first, last] = [numbered.pages[0], numbered.pages.at(-1) ?? numbered.pages[0]];
+  const pages = first === last ? `p. ${first}` : `pp. ${pageRange(first, last)}`;
+  return `${body.provisionWord} ${numbered.address.number}. ${numbered.title} (${pages})`;
+}
+
+function pageRange(first: number, last: number): string {
+  return first === last ? `${first}` : `${first}–${last}`;
+}
+
+/** The check report as Markdown, for the lawyer to read in git or on GitHub. */
+function formatCheckReport(report: CheckReport): string {
+  const out = [
+    "# Check report",
+    "",
+    "What the last Library build did to each base text. The tool writes this file at every start; it is never read back.",
+  ];
+  for (const body of report.bodiesOfLaw) out.push("", ...formatBaseTextReport(body));
+  return out.join("\n") + "\n";
+}
+
+function formatBaseTextReport(report: BaseTextReport): string[] {
+  const out = [`## ${report.shortName}: ${report.file}`, ""];
+  if (report.problem !== undefined) {
+    out.push(`**Not built.** No text of ${report.shortName} is in the Library: ${report.problem}`);
+    return out;
+  }
+  out.push(`Read with: ${report.extraction ?? "unknown"}`, "");
+
+  if (report.setAside.length === 0) {
+    out.push("No declared rule sets lines aside.");
+  } else {
+    out.push(
+      "Lines set aside by the definition's declared rules, never part of a provision:",
+      "",
+      "| Rule | Kind | Pages | Lines it takes | Lines with words taken |",
+      "|---|---|---|---|---|",
+      ...report.setAside.map(
+        ({ kind, rule, lines }) =>
+          `| ${rule.name} | ${kind} | ${rule.pages ? pageRange(rule.pages.first, rule.pages.last) : "every page"} | ${linesTaken(rule)} | ${lines} |`,
+      ),
+    );
+  }
+  if (report.readAsText.length > 0) {
+    out.push(
+      "",
+      "Lines printed in a heading's form but read as text, because the line before them does not end a sentence. Check each against the PDF:",
+      "",
+      ...report.readAsText.map(({ page, line, words }) => `- page ${page}, line ${line}: ${words}`),
+    );
+  }
+  if (report.skippedLabels.length > 0) {
+    out.push(
+      "",
+      "Inciso labels that skip ahead in their sequence, because the base text leaves one out or prints it where no paragraph begins. Check each against the PDF:",
+      "",
+      ...report.skippedLabels.map(({ number, label, follows }) => `- ${number} ${label} follows ${follows}`),
+    );
+  }
+  return out;
+}
+
+function linesTaken(rule: SetAsideRule): string {
+  if (rule.line) return `\`${rule.line}\``;
+  if (rule.from) return `from \`${rule.from}\` to the end of the page`;
+  return "every line";
+}

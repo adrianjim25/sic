@@ -2,19 +2,19 @@
 
 Working name. A private legal research tool for one Puerto Rico litigator's own practice. It has a Library of the law they litigate under, a Reader for checking that law by eye, and agent access so their AI agents quote the same text.
 
-**Status: first thin path built ([issue #6](https://github.com/adrianjim25/lex-workbench/issues/6)).** An invented body of law goes from its definition, through the Library build, to provision cards in the Reader. No real body of law is held yet. The first version is specified in [issue #1](https://github.com/adrianjim25/lex-workbench/issues/1). It covers the Reglas de Procedimiento Civil de Puerto Rico and, as a second body of law, the Ley de Procedimiento Administrativo Uniforme (LPAU). Three parts of the spec are in sub-issues: [the LPAU](https://github.com/adrianjim25/lex-workbench/issues/3), [suggestions from agents](https://github.com/adrianjim25/lex-workbench/issues/4) and [English text](https://github.com/adrianjim25/lex-workbench/issues/5).
+**Status: the Reglas de Procedimiento Civil are split from the official PDF ([issue #7](https://github.com/adrianjim25/lex-workbench/issues/7)).** Every provision of the Rules, split from the Judiciary's March 2023 compilation, is in the Reader as a card, with its incisos indented as the PDF indents them. Nothing about the text is vouched for yet: the mechanical check (#8) and the signed fingerprint (#9) come next. The first version is specified in [issue #1](https://github.com/adrianjim25/lex-workbench/issues/1). It covers the Reglas de Procedimiento Civil de Puerto Rico and, as a second body of law, the Ley de Procedimiento Administrativo Uniforme (LPAU). Three parts of the spec are in sub-issues: [the LPAU](https://github.com/adrianjim25/lex-workbench/issues/3), [suggestions from agents](https://github.com/adrianjim25/lex-workbench/issues/4) and [English text](https://github.com/adrianjim25/lex-workbench/issues/5).
 
 **Purpose:** use in practice. The Legal Quants Residency Cohort 4 Demo Day on December 6, 2026 shows whatever works by then; nothing is built only for it.
 
 ## Running it
 
-You need Node 23.6 or later. Running the tool needs nothing installed.
+You need Node 23.6 or later and poppler's `pdftotext` (on Arch, the `poppler` package; on Debian or Ubuntu, `poppler-utils`). The build reads the Rules' PDF through it at every start.
 
 ```bash
 npm start
 ```
 
-This builds the Library from [`library/`](library/) and serves the Reader at <http://127.0.0.1:4317/>. Only this computer can open that address. `library/` holds no body of law yet, so for now the Reader is empty. To see the invented test body of law instead:
+This builds the Library from [`library/`](library/) and serves the Reader at <http://127.0.0.1:4317/>. Only this computer can open that address. Each start also writes the check report ([`library/check-report.md`](library/check-report.md)) and the list of every provision the build found ([`library/provisions/rpc.txt`](library/provisions/rpc.txt)), to review once against the PDF's headings. To see the invented test body of law instead:
 
 ```bash
 npm run start:fixture

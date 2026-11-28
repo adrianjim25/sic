@@ -24,6 +24,12 @@ const definition: BodyOfLawDefinition = {
     { name: "Capítulo", word: "CAPÍTULO", number: /\d+/, separator: "." },
   ],
   ruleGroups: false,
+  paragraphs: { startsAt: "blank line" },
+  sentenceEnd: /[.:;]$/,
+  incisos: false,
+  exclusions: [],
+  compilersNotes: [],
+  frontMatter: [],
 };
 
 export default definition;

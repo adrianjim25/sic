@@ -68,9 +68,26 @@ h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; 
   padding: 1rem 1.25rem;
   margin: 0 0 1rem;
 }
-.provision h3 { margin: 0 0 0.5rem; font-size: 1.05rem; line-height: 1.35; }
-.provision h3 .number { color: var(--accent); margin-right: 0.35rem; }
-.provision .text p { margin: 0 0 0.6rem; }
+.provision h3, .rule-group h3 { margin: 0 0 0.5rem; font-size: 1.05rem; line-height: 1.35; }
+.provision h3 .number, .rule-group h3 .number { color: var(--accent); margin-right: 0.35rem; }
+.text p { margin: 0 0 0.6rem; }
 .provision .text p:last-child { margin-bottom: 0; }
+
+/* Paragraphs indented as the original indents them, in steps. */
+.text p.depth-1 { margin-left: 1.75rem; }
+.text p.depth-2 { margin-left: 3.5rem; }
+.text p.depth-3 { margin-left: 5.25rem; }
+.text p.depth-4 { margin-left: 7rem; }
+
+.rule-group { margin: 1.5rem 0 0.75rem; }
+
+.front-matter, .compilers-notes {
+  color: var(--muted);
+  font-size: 0.9rem;
+  border-left: 3px solid var(--rule);
+  padding-left: 1rem;
+  margin: 0 0 1.5rem;
+}
+.compilers-notes .label { font: 600 0.75rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
 
 .empty { color: var(--muted); }

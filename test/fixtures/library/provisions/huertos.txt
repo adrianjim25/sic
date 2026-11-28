@@ -1,0 +1,23 @@
+Ley de Huertos Comunitarios de Villa Inventada (huertos)
+
+Every heading the Library build found in texto.txt, in order, with the pages each came from.
+Review it once against the headings of the PDF.
+
+Headings found:
+  Título: 2
+  Capítulo: 4
+  Artículo: 7
+
+Título I. DISPOSICIONES GENERALES
+  Capítulo 1. Nombre y propósito
+    Artículo 1. Título breve. (p. 1)
+    Artículo 2. Propósito. (p. 1)
+  Capítulo 2. Definiciones
+    Artículo 3. Definiciones. (p. 1)
+Título II. ADMINISTRACIÓN DE LOS HUERTOS
+  Capítulo 1. La Junta
+    Artículo 4. Creación de la Junta. (p. 1)
+    Artículo 4-A. Quórum. (p. 1)
+  Capítulo 2. Permisos
+    Artículo 5. Solicitud de permiso. (p. 1)
+    Artículo 6. Revocación. (p. 1)
