@@ -276,3 +276,25 @@ test("a renumbering operation whose map cannot be read is reported, and nothing 
   assert.deepEqual(riego(build)?.provisions.map((p) => p.address.number).slice(-3), ["3", "4", "5"]);
   assert.match(report(build)?.amendments?.problems.join("\n") ?? "", /^The amendment record amendments\/riego\/ley-7-2026\.json could not be read, and nothing in it is applied: operation 2 in "operations" has no renumbering "map"/);
 });
+
+test("a later law that amends a provision an earlier law added, neither in the base text, applies once both are approved", async () => {
+  // Ley 9-2026 replaces the words of the Norma 3 that Ley 7-2026 added; the base text includes neither.
+  const library = await copyOfFixture();
+  const record7 = await approveLaw7(library);
+  await enterRiegoLaw(library, "Ley 9-2026", [{ operation: "replace", identity: NEW_NORMA_3, addressAtTheTime: "riego 3" }], { link: "https://leyes.villa-inventada.example/ley-9-2026" });
+  const law9 = await readJson(record7);
+  law9.law = "Ley 9-2026";
+  law9.operations = [{ operation: "replace", identity: NEW_NORMA_3, language: "es", transcribedBy: "typed", wording: [{ depth: 0, words: "Ninguna parcela podrá regarse entre las once de la noche y las cinco." }] }];
+  const record9 = join(library, "amendments", "riego", "ley-9-2026.json");
+  await writeJson(record9, law9);
+  await approve(library, record9);
+
+  const build = await buildLibrary(library);
+
+  assert.equal(report(build)?.problem, undefined);
+  assert.deepEqual(report(build)?.amendments?.problems, []);
+  assert.equal(identityAt(build, "3"), NEW_NORMA_3);
+  assert.deepEqual(riego(build)?.provisions.find((p) => p.address.number === "3")?.text, [
+    { depth: 0, words: "Ninguna parcela podrá regarse entre las once de la noche y las cinco." },
+  ]);
+});

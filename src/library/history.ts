@@ -150,7 +150,10 @@ function walk(
   const shared = sharedAddress(addresses);
   if (shared !== undefined) return `The identity history gives two provisions the address ${shared}.`;
   for (const law of register.laws) {
-    const taken = takes(law);
+    // A law the walk does not take is skipped whole: a later law that it does
+    // not take either may name a provision this one adds, which the walk never
+    // holds. The full walk, which takes every law, checks every touch.
+    if (!takes(law)) continue;
     const moves = new Map<string, string>();
     const added = new Map<string, string>();
     const known = (identity: string) => addresses.has(identity) || added.has(identity);
@@ -177,7 +180,6 @@ function walk(
         moves.set(touch.identity, touch.becomes);
       }
     }
-    if (!taken) continue;
     for (const [identity, to] of moves) addresses.set(identity, to);
     for (const [identity, at] of added) addresses.set(identity, at);
     const clash = sharedAddress(addresses);
