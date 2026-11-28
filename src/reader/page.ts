@@ -33,28 +33,10 @@ import type {
 import { unitsEntered } from "../library/build.ts";
 import type { Found, Hit, SearchAnswer } from "../library/query.ts";
 import type { RegisterContents } from "../library/register.ts";
-import { latestLawOf } from "../library/register.ts";
+import { addedNotApprovedOf, referredToByOf, registersOf, wholeOf, type RegisterLine, type Referring } from "../library/served.ts";
 import type { LaterLaw, StatusMark, TextStatus } from "../library/status.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, textStatusOf } from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
-
-/** A body of law's amendment register, as every page shows it. */
-export interface RegisterLine {
-  shortName: string;
-  title: string;
-  number: number;
-  signedOn: string;
-  latestLaw: string | undefined;
-}
-
-/** The register of every body of law whose text is served, for the line every page shows. */
-export function registersOf({ checkReport }: LibraryBuild): RegisterLine[] {
-  return checkReport.bodiesOfLaw.flatMap((report) =>
-    report.register && report.problem === undefined
-      ? [{ shortName: report.shortName, title: report.title, number: report.register.number, signedOn: report.register.signedOn, latestLaw: latestLawOf(report.register) }]
-      : [],
-  );
-}
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -260,16 +242,12 @@ function renderBodyOfLaw(
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
 
   // Provisions added by laws that the base text does not include, with no approved operation, by the provision each follows.
-  const language = body.baseText.language;
-  const addedAfter = new Map<string, { identity: string; card: string }[]>();
-  for (const law of register.laws) {
-    if (law.includedInBaseText[language]) continue;
-    for (const touch of law.touches) {
-      if (touch.operation !== "add") continue;
-      const card = renderAddedNotApproved(body, touch.addressAtTheTime, touch.identity, law.law, law.link);
-      addedAfter.set(touch.after, [...(addedAfter.get(touch.after) ?? []), { identity: touch.identity, card }]);
-    }
-  }
+  const addedAfter = new Map(
+    [...addedNotApprovedOf(body, register)].map(([after, added]) => [
+      after,
+      added.map((a) => ({ identity: a.identity, card: renderAddedNotApproved(body, a.address, a.identity, a.law, a.link) })),
+    ]),
+  );
 
   // A structure heading is shown where a provision's place differs from the one before.
   let previous: StructureUnit[] = [];
@@ -476,17 +454,12 @@ function idOf(address: Address): string {
   return `${anchorOf(address)}${address.inciso ?? ""}`;
 }
 
-/** The address of the provision or rule group itself, without any inciso. */
-function wholeOf(address: Address): Address {
-  return { bodyOfLaw: address.bodyOfLaw, number: address.number };
-}
-
 /** The cross-references between the Library's provisions, read both ways, and the peeks they need. */
 class Links {
   /** Each provision and rule group by its address, with its body of law. */
   private readonly numbered = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
   /** For each address, every provision or rule group that refers to it, with the words of each reference, in the Library's order. */
-  private readonly referredToBy = new Map<string, { from: NumberedText; body: BuiltBodyOfLaw; words: string[] }[]>();
+  private readonly referredToBy: Map<string, Referring[]>;
   /** The addresses whose words some peek shows, in the order first needed. */
   private readonly peeked = new Set<string>();
 
@@ -504,23 +477,7 @@ class Links {
         this.numbered.set(formatAddress(numbered.address), { body, numbered });
       }
     }
-    for (const body of bodies) {
-      for (const from of [...body.ruleGroups, ...body.provisions]) {
-        for (const reference of from.crossReferences) {
-          if (reference.kind !== "refers") continue;
-          for (const target of reference.targets) {
-            const key = formatAddress(wholeOf(target.address));
-            // A provision naming its own incisos is not shown as referring to itself.
-            if (target.status === "missing" || key === formatAddress(from.address)) continue;
-            const entries = this.referredToBy.get(key) ?? [];
-            let entry = entries.find((e) => e.from === from);
-            if (!entry) entries.push((entry = { from, body, words: [] }));
-            if (!entry.words.includes(reference.words)) entry.words.push(reference.words);
-            this.referredToBy.set(key, entries);
-          }
-        }
-      }
-    }
+    this.referredToBy = referredToByOf(bodies);
   }
 
   /** The "Referred to by" section at the top of a card, each entry linking back, with the words that make the reference. */
