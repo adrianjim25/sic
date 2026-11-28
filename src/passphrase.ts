@@ -144,8 +144,9 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
 /**
  * Approves every operation in an amendment record: the lawyer has read each
  * wording against the law's scan. Everything approved is shown in full before
- * the passphrase is asked for. The review page comes with issue #13; this
- * command is the way to approve until then, and the way tests approve.
+ * the passphrase is asked for. The Reader's review page (issue #13) approves
+ * the same way; this command is the way to approve at the terminal, and the
+ * way tests set up an approved record.
  */
 async function approveRecordAt(input: PassphraseInput, recordPath: string, libraryDir: string): Promise<number> {
   const read = await readAmendmentRecord(recordPath);

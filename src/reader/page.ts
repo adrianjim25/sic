@@ -185,7 +185,7 @@ function hrefOf(numbered: NumberedText): string {
  * each body of law's amendment register, then the given content, then
  * anything that sits outside it, such as peeks.
  */
-function renderPage(place: string, content: string, registers: RegisterLine[], searched = "", outside = ""): string {
+export function renderPage(place: string, content: string, registers: RegisterLine[], searched = "", outside = ""): string {
   return `<!doctype html>
 <html lang="es">
 <head>
@@ -200,6 +200,7 @@ function renderPage(place: string, content: string, registers: RegisterLine[], s
 <a class="tool" href="/">Lex Workbench</a> <span class="place">${escapeHtml(place)}</span>
 <form class="jump" action="/jump" method="get" role="search"><label>Go to <input name="to" size="8" placeholder="52.2" autocomplete="off"></label></form>
 <form class="search" action="/search" method="get" role="search"><label>Search <input type="search" name="q" value="${escapeHtml(searched)}" placeholder="apelación" autocomplete="off"></label></form>
+<a class="review-link" href="/review">Review amendments</a>
 ${renderRegisters(registers)}
 </header>
 <main>
@@ -633,7 +634,7 @@ function peekIdOf(address: Address): string {
   return `peek-${idOf(wholeOf(address))}`;
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
