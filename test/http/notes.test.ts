@@ -282,3 +282,43 @@ test("the tool makes no request of its own for the CourtListener link: it is onl
   const script = await (await fetch(new URL("/reader.js", tool.url))).text();
   assert.doesNotMatch(script, /courtlistener/i, "the Reader's script never reaches CourtListener");
 });
+
+test("an edit sent from a page that showed an older note is refused, keeps the newer note, and shows the lawyer's draft back", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "add-note"), { text: "La nota original." });
+
+  // Two tabs show the same note. The first saves a change; the second still shows the original.
+  const staleTab = cardOf(await readerPage(tool), "huertos 6");
+  const saved = await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "edit-note"), { text: "La nota corregida en la primera pestaña." });
+  assert.equal(saved.status, 303);
+
+  const stale = await submit(tool, formOn(staleTab, "edit-note"), { text: "Un borrador escrito en la segunda pestaña." });
+  assert.equal(stale.status, 409);
+  const answer = visibleText(await stale.text());
+  assert.match(answer, /The note has changed since this page showed it\. Read it again before you change it\. Nothing was changed\./);
+  assert.ok(answer.includes("Un borrador escrito en la segunda pestaña."), "the draft the lawyer typed is shown back, so it is not lost");
+
+  assert.deepEqual((await storedNotes(library, "huertos")).map((n) => n.text), ["La nota corregida en la primera pestaña."], "the newer note is kept");
+});
+
+test("a removal sent from a page that showed an older note is refused and removes nothing", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "add-note"), { text: "La nota original." });
+
+  const staleTab = cardOf(await readerPage(tool), "huertos 6");
+  await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "edit-note"), { text: "La nota corregida." });
+
+  const stale = await submit(tool, formOn(staleTab, "remove-note"));
+  assert.equal(stale.status, 409);
+  assert.match(visibleText(await stale.text()), /The note has changed since this page showed it\. Read it again before you change it\. Nothing was changed\./);
+  assert.deepEqual((await storedNotes(library, "huertos")).map((n) => n.text), ["La nota corregida."], "the newer note is not removed");
+
+  // A removal from the page as it is now still works.
+  const current = await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "remove-note"));
+  assert.equal(current.status, 303);
+  assert.deepEqual(await storedNotes(library, "huertos"), []);
+});

@@ -445,3 +445,5 @@ form.record-comparison { display: inline; margin: 0 0 0 0.4rem; }
 .note form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-end; margin: 0.3rem 0; }
 .note label { display: flex; flex: 1 1 100%; flex-direction: column; gap: 0.2rem; }
 .note textarea { font: inherit; width: 100%; resize: vertical; }
+/* A note the lawyer typed, shown back when a change to it is refused. */
+pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75rem; border: 1px solid var(--rule); background: var(--card); font: 0.9rem/1.5 system-ui, sans-serif; }

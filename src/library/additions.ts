@@ -22,6 +22,7 @@
 // file to writing it, so no copy writes over a change another has made. Entries naming a provision the Library does not hold are
 // reported, kept in the file, and not shown.
 
+import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
@@ -192,21 +193,30 @@ export class Additions {
     });
   }
 
-  editNote(shortName: string, identity: string, typed: string): Promise<Change> {
+  /**
+   * Replaces a note's text. `seen` is the fingerprint of the note as the page
+   * that sent the change showed it: a page shown before the note was changed
+   * elsewhere, in another tab or another copy of the tool, is refused, so it
+   * never writes over the newer note.
+   */
+  editNote(shortName: string, identity: string, seen: string, typed: string): Promise<Change> {
     const text = noteText(typed);
     if (typeof text !== "string") return Promise.resolve(text);
     return this.change(shortName, (file) => {
       const note = file.notes.find((n) => n.identity === identity);
       if (!note) return refused(404, "That note is not in the additions file. Nothing was changed.");
+      if (noteFingerprintOf(note.text) !== seen) return NOTE_CHANGED;
       note.text = text;
       return undefined;
     });
   }
 
-  removeNote(shortName: string, identity: string): Promise<Change> {
+  /** Removes a note, only if it is still the note the page showed (`seen`, as for editNote). */
+  removeNote(shortName: string, identity: string, seen: string): Promise<Change> {
     return this.change(shortName, (file) => {
       const at = file.notes.findIndex((n) => n.identity === identity);
       if (at < 0) return refused(404, "That note is not in the additions file. Nothing was changed.");
+      if (noteFingerprintOf(file.notes[at].text) !== seen) return NOTE_CHANGED;
       file.notes.splice(at, 1);
       return undefined;
     });
@@ -360,6 +370,13 @@ function sameLink(from: string, to: string): (link: AlsoReadLink) => boolean {
 function refused(status: number, reason: string): Change {
   return { kind: "refused", status, reason };
 }
+
+/** A fingerprint of a note's text, which a form that edits or removes the note carries. */
+export function noteFingerprintOf(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+const NOTE_CHANGED = refused(409, "The note has changed since this page showed it. Read it again before you change it. Nothing was changed.");
 
 /**
  * A note as it is kept: line breaks written as one newline, with the blank

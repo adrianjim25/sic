@@ -238,8 +238,9 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
    * to the card; one that is refused says why, and changes nothing.
    */
   const writeAddition = async (request: IncomingMessage, response: ServerResponse, what: string) => {
+    let draft: string | undefined;
     const refuse = (status: number, message: string, back?: Held) =>
-      send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, back?.numbered.address, registers));
+      send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, back?.numbered.address, registers, draft));
     try {
       if (!fromTheReader(request)) {
         request.resume();
@@ -251,6 +252,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       }
       const form = await formOf(request);
       if (form === undefined) return refuse(413, "The change sent more than a form on the Reader's page holds. Nothing was changed.");
+      if (what === "note/add" || what === "note/edit") draft = form.get("text") ?? undefined;
       const from = heldWithIdentity(build, form.get(what.startsWith("also-read/") ? "from" : "identity") ?? "");
       if (!from) return refuse(404, "The provision the form was on is not in the Library. Nothing was changed.");
       const fromBody = from.body.shortName;
@@ -276,9 +278,9 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       } else if (what === "note/add") {
         change = await additions.addNote(fromBody, { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address), text: form.get("text") ?? "" });
       } else if (what === "note/edit") {
-        change = await additions.editNote(fromBody, fromIdentity, form.get("text") ?? "");
+        change = await additions.editNote(fromBody, fromIdentity, form.get("seen") ?? "", form.get("text") ?? "");
       } else if (what === "note/remove") {
-        change = await additions.removeNote(fromBody, fromIdentity);
+        change = await additions.removeNote(fromBody, fromIdentity, form.get("seen") ?? "");
       } else {
         // The record names the words compared, so it never passes for a comparison of words that replace them.
         const status = statusOf(build, watch, additions, from.body, from.numbered);
