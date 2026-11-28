@@ -520,7 +520,7 @@ function pinnedCaseOf(value: unknown): PinnedCase | string {
     if (value.noCopyBecause !== undefined && !isLine(value.noCopyBecause, 500)) return `has a "noCopyBecause" that is not one line.`;
     return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}) };
   }
-  if (!isObject(kept) || siteOf(String(kept.from)) === undefined || !isLine(kept.from, CASE_LIMITS.link) || !isCalendarDate(kept.fetchedOn) || !isFingerprint(kept.sha256)) {
+  if (!isObject(kept) || !isLine(kept.from, CASE_LIMITS.link) || siteOf(kept.from) === undefined || !isCalendarDate(kept.fetchedOn) || !isFingerprint(kept.sha256)) {
     return `has a "keptCopy" that is neither null nor the address on the Judiciary's site or CourtListener it was fetched "from", the date "fetchedOn" and its "sha256".`;
   }
   if (value.noCopyBecause !== undefined) return `has a "keptCopy" and says why there is none.`;

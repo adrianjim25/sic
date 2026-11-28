@@ -10,7 +10,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { readFile, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
@@ -381,4 +381,28 @@ test("a kept copy replaced by a special file or an oversized one is set aside, a
   const again = await startTool(library, { env: { LEX_WORKBENCH_OPINION_STAND_IN: site.origin }, startLimitMs: 20_000 });
   t.after(() => again.stop());
   assert.match(again.output(), new RegExp(`The kept copy of an opinion, ${OPINION_SHA256}\\.pdf, could not be read\\.`));
+});
+
+test("a pinned case written by hand whose kept copy names no address is reported, and the tool still starts and serves", async (t) => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "additions"));
+  const written = JSON.stringify({
+    pinnedCases: [
+      {
+        identity: "huertos 6 from compilacion-2025",
+        addressAtTheTime: "huertos 6",
+        ...THE_CASE,
+        pinnedOn: "2026-11-28",
+        keptCopy: { from: { toString: null }, fetchedOn: "2026-11-28", sha256: OPINION_SHA256 },
+      },
+    ],
+  });
+  await writeFile(join(library, "additions", "huertos.json"), written);
+  const site = await standIn(t, {});
+  const { tool } = await toolWith(t, site, library);
+
+  const page = await readerPage(tool);
+  assert.match(visibleText(page), /Your additions file for this body of law could not be read: case 1 in "pinnedCases" has a "keptCopy" that is neither null nor/);
+  assert.ok(cardOf(page, "huertos 5"), "the rest of the Library is served");
+  assert.equal(await readFile(join(library, "additions", "huertos.json"), "utf8"), written, "the file is left as it is");
 });
