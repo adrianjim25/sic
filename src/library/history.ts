@@ -63,14 +63,24 @@ export function baseTextAddresses(register: Pick<RegisterContents, "bodyOfLaw" |
 }
 
 /**
- * Every identity in the history, in the order of the text as the laws left
- * it, renumbering aside: the first base text's order, with each provision a
- * law adds just after the one it follows. A renumbering changes numbers, not
- * this order, so it says which provisions a range covered at any time.
+ * Every identity in the history, in the order of the text just before the
+ * law at `lawIndex` (after every law, by default): the first base text's
+ * order, with each provision a law adds just after the one it follows, and
+ * each provision a renumbering places elsewhere moved there. A renumbering
+ * that places nothing changes numbers, not this order. It says which
+ * provisions a range covered at any time.
  */
-export function identitiesInOrder(register: Pick<RegisterContents, "laws" | "identities">): string[] {
+export function identitiesInOrder(register: Pick<RegisterContents, "laws" | "identities">, lawIndex = register.laws.length): string[] {
   const order = [...register.identities];
-  for (const law of register.laws) {
+  for (const law of register.laws.slice(0, lawIndex)) {
+    // A law's renumbering comes first, as the build applies it; then what it adds.
+    for (const touch of law.touches) {
+      if (touch.operation !== "renumber" || touch.after === undefined) continue;
+      const from = order.indexOf(touch.identity);
+      if (from === -1) continue;
+      order.splice(from, 1);
+      order.splice(order.indexOf(touch.after) + 1, 0, touch.identity);
+    }
     const lastAfter = new Map<string, string>();
     for (const touch of law.touches) {
       if (touch.operation !== "add" || order.includes(touch.identity)) continue;
@@ -139,9 +149,8 @@ export function flagReferencesLeftBehind(served: ServedBody[]): void {
       body.shortName,
       {
         register,
-        order: identitiesInOrder(register),
         renumberings: renumberingsInEffect(register, body.baseText.language, applied),
-        before: new Map<number, Map<string, string>>(),
+        before: new Map<number, { addresses: Map<string, string>; order: string[] }>(),
         byIdentity: new Map([...body.ruleGroups, ...body.provisions].map((n) => [formatIdentity(n.identity), n])),
       },
     ]),
@@ -180,10 +189,9 @@ export function flagReferencesLeftBehind(served: ServedBody[]): void {
 
 interface RangeHistory {
   register: Pick<RegisterContents, "bodyOfLaw" | "laws" | "identities">;
-  order: string[];
   renumberings: Renumbering[];
-  /** Addresses before each law, by the law's index, worked out once. */
-  before: Map<number, Map<string, string>>;
+  /** The addresses, and the order of the text, just before each law, by the law's index, worked out once. */
+  before: Map<number, { addresses: Map<string, string>; order: string[] }>;
   byIdentity: Map<string, NumberedText>;
 }
 
@@ -219,11 +227,13 @@ function rangeLeftOut(
       if (!before) {
         const walked = addressesBefore(history.register, renumbering.lawIndex);
         if (typeof walked === "string") continue;
-        history.before.set(renumbering.lawIndex, (before = walked));
+        before = { addresses: walked, order: identitiesInOrder(history.register, renumbering.lawIndex) };
+        history.before.set(renumbering.lawIndex, before);
       }
-      const start = history.order.indexOf(before.get(`${bodyOfLaw} ${first.address.number}`) ?? "");
-      const end = history.order.indexOf(before.get(`${bodyOfLaw} ${last.address.number}`) ?? "");
-      const at = history.order.indexOf(renumbering.identity);
+      const { addresses, order } = before;
+      const start = order.indexOf(addresses.get(`${bodyOfLaw} ${first.address.number}`) ?? "");
+      const end = order.indexOf(addresses.get(`${bodyOfLaw} ${last.address.number}`) ?? "");
+      const at = order.indexOf(renumbering.identity);
       if (start === -1 || end === -1 || at < start || at > end) continue;
       const moved = history.byIdentity.get(renumbering.identity);
       if (!moved || today.has(formatAddress(moved.address))) continue;
@@ -273,6 +283,9 @@ function walk(
       if (check && !itsOwn) return `${law.law} names ${touch.identity} as ${touch.addressAtTheTime}, which is not that provision's address.`;
       if (touch.operation === "renumber") {
         if (moves.has(touch.identity)) return `${law.law} renumbers ${touch.identity} twice.`;
+        if (touch.after !== undefined && (touch.after === touch.identity || !known(touch.after))) {
+          return `${law.law} places ${touch.identity} after ${touch.after}, which is not another provision in the identity history.`;
+        }
         if (!new RegExp(`^${escapeRegExp(register.bodyOfLaw)} \\S+$`).test(touch.becomes)) {
           return `${law.law} renumbers ${touch.identity} as ${touch.becomes}, which is not an address in ${register.bodyOfLaw}.`;
         }

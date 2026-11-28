@@ -39,7 +39,14 @@ function perLanguage<T>(value: (language: Language) => T): Record<Language, T> {
 /** One provision a law touches, named by its provision identity and the address it had when the law was entered. */
 export type Touch =
   | { operation: "replace"; identity: string; addressAtTheTime: string }
-  | { operation: "renumber"; identity: string; addressAtTheTime: string; becomes: string }
+  | {
+      operation: "renumber";
+      identity: string;
+      addressAtTheTime: string;
+      becomes: string;
+      /** Where the law places it, when it moves it elsewhere in the text: the identity of the provision it then follows. Absent, it keeps its place. */
+      after?: string;
+    }
   | {
       operation: "add";
       /** The new provision's identity, which names the law as its source. */
@@ -108,7 +115,14 @@ function statement(register: RegisterContents): string {
           case "replace":
             return { operation: "replace", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime };
           case "renumber":
-            return { operation: "renumber", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime, becomes: touch.becomes };
+            // A placement is signed only where the law gives one, so a register signed before placements existed still verifies.
+            return {
+              operation: "renumber",
+              identity: touch.identity,
+              addressAtTheTime: touch.addressAtTheTime,
+              becomes: touch.becomes,
+              ...(touch.after === undefined ? {} : { after: touch.after }),
+            };
           case "add":
             return { operation: "add", identity: touch.identity, addressAtTheTime: touch.addressAtTheTime, after: touch.after };
         }
@@ -247,7 +261,7 @@ export function describeTouch(touch: Touch): string {
     case "replace":
       return `replaces ${touch.addressAtTheTime} [${touch.identity}]`;
     case "renumber":
-      return `renumbers ${touch.addressAtTheTime} [${touch.identity}] as ${touch.becomes}`;
+      return `renumbers ${touch.addressAtTheTime} [${touch.identity}] as ${touch.becomes}${touch.after === undefined ? "" : `, placed after [${touch.after}]`}`;
     case "add":
       return `adds ${touch.addressAtTheTime} [${touch.identity}] after [${touch.after}]`;
   }
@@ -331,9 +345,11 @@ function parseLaws(value: unknown): RegisterLaw[] | string {
       }
       const { identity, addressAtTheTime } = touch;
       if (touch.operation === "replace") touches.push({ operation: "replace", identity, addressAtTheTime });
-      else if (touch.operation === "renumber" && isShortLine(touch.becomes, 60)) touches.push({ operation: "renumber", identity, addressAtTheTime, becomes: touch.becomes });
+      else if (touch.operation === "renumber" && isShortLine(touch.becomes, 60) && (touch.after === undefined || isIdentity(touch.after))) {
+        touches.push({ operation: "renumber", identity, addressAtTheTime, becomes: touch.becomes, ...(touch.after === undefined ? {} : { after: touch.after }) });
+      }
       else if (touch.operation === "add" && isIdentity(touch.after)) touches.push({ operation: "add", identity, addressAtTheTime, after: touch.after });
-      else return `${law.law} has an entry in "touches" whose operation is not "replace", "renumber" with "becomes", or "add" with "after".`;
+      else return `${law.law} has an entry in "touches" whose operation is not "replace", "renumber" with "becomes" (and perhaps "after"), or "add" with "after".`;
     }
     laws.push({ law: law.law, link: law.link, includedInBaseText: included, touches });
   }

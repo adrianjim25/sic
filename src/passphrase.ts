@@ -174,7 +174,7 @@ async function approveRecordAt(input: PassphraseInput, recordPath: string, libra
           // The whole map is shown, since the approval covers the whole map.
           return [
             `  Renumbers, in ${operation.language}, ${operation.transcribedBy}, all at once:`,
-            ...operation.map.map((e) => `    ${e.addressAtTheTime} [${e.identity}] becomes ${e.becomes}`),
+            ...operation.map.map((e) => `    ${e.addressAtTheTime} [${e.identity}] becomes ${e.becomes}${e.after === undefined ? "" : `, placed after [${e.after}]`}`),
           ];
         }
         const paragraphs = operation.wording.map((p) => `    ${"  ".repeat(p.depth)}${p.inciso === undefined ? "" : `${p.inciso} `}${p.words}`);

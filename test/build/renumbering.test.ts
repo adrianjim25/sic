@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
@@ -346,4 +346,71 @@ test("a range that a renumbering left behind names each provision it covered tha
   const single = riego(build)?.provisions.find((p) => p.address.number === "4")?.crossReferences.find((r) => r.words === "Norma 3(b)");
   assert.ok(single?.kind === "refers");
   assert.equal(single.leftOut, undefined);
+});
+
+/** Writes and approves a riego record for a law, from Ley 7-2026's record with other operations. */
+async function approveRiegoRecord(library: string, law: string, operations: object[]): Promise<void> {
+  const record = await addLaw7Record(library);
+  const draft = await readJson(record);
+  draft.law = law;
+  draft.operations = operations;
+  const path = join(library, "amendments", "riego", `${law.toLowerCase().replace(/\s+/g, "-")}.json`);
+  await writeJson(path, draft);
+  if (path !== record) await rm(record);
+  await approve(library, path);
+}
+
+test("a renumbering that moves a provision out of its rule group places it where the law says, and a range no longer covers it", async () => {
+  // Ley 8-2026 makes Norma 2.5 a Norma 7, placed after Norma 5: as a newer base text would print it.
+  const library = await copyOfFixture();
+  const entry = { identity: "riego 2.5 from reglamento-2025", addressAtTheTime: "riego 2.5", becomes: "riego 7", after: "riego 5 from reglamento-2025" };
+  await enterRiegoLaw(library, "Ley 8-2026", [{ operation: "renumber", ...entry }]);
+  await approveRiegoRecord(library, "Ley 8-2026", [{ operation: "renumber", language: "es", transcribedBy: "typed", map: [entry] }]);
+
+  const build = await buildLibrary(library);
+
+  assert.deepEqual(report(build)?.amendments?.problems, []);
+  assert.deepEqual(riego(build)?.provisions.map((p) => p.address.number).slice(-4), ["3", "4", "5", "7"]);
+  assert.ok(!riego(build)?.ruleGroups.find((g) => g.address.number === "2")?.members.includes("7"));
+  const range = riego(build)?.provisions.find((p) => p.address.number === "3")?.crossReferences.find((r) => r.words === "Normas 2.1 a 2.12");
+  assert.ok(range?.kind === "refers");
+  // The same as when a newer base text brings the change in.
+  assert.equal(range.targets.length, 11);
+  assert.deepEqual(range.leftOut, [{ law: "Ley 8-2026", identity: "riego 2.5 from reglamento-2025", from: "riego 2.5", now: { bodyOfLaw: "riego", number: "7" } }]);
+});
+
+test("a renumbering that moves a provision out of its rule group without saying where it goes is not applied", async () => {
+  const library = await copyOfFixture();
+  const entry = { identity: "riego 2.5 from reglamento-2025", addressAtTheTime: "riego 2.5", becomes: "riego 7" };
+  await enterRiegoLaw(library, "Ley 8-2026", [{ operation: "renumber", ...entry }]);
+  await approveRiegoRecord(library, "Ley 8-2026", [{ operation: "renumber", language: "es", transcribedBy: "typed", map: [entry] }]);
+
+  const build = await buildLibrary(library);
+
+  assert.ok(riego(build)?.provisions.some((p) => p.address.number === "2.5"), "Norma 2.5 keeps its number");
+  assert.match(report(build)?.amendments?.problems.join("\n") ?? "", /moves riego 2\.5 from reglamento-2025 out of the rule group 2 without saying, in "after", which provision it follows/);
+});
+
+test("provisions two laws add after the same provision are in the history's order", async () => {
+  // Ley 8-2026 adds a Norma 1-B after Norma 1; Ley 9-2026 then adds a Norma 1-A after Norma 1, which comes before 1-B.
+  const library = await copyOfFixture();
+  const add = (identity: string, number: string) => ({ operation: "add", identity, after: "riego 1 from reglamento-2025", addressAtTheTime: `riego ${number}` });
+  const wording = (identity: string, title: string) => ({
+    operation: "add",
+    identity,
+    after: "riego 1 from reglamento-2025",
+    language: "es",
+    transcribedBy: "typed",
+    title,
+    wording: [{ depth: 0, words: `${title} Texto de prueba.` }],
+  });
+  await enterRiegoLaw(library, "Ley 8-2026", [add("riego 1-B from ley-8-2026", "1-B")]);
+  await approveRiegoRecord(library, "Ley 8-2026", [wording("riego 1-B from ley-8-2026", "Segunda.")]);
+  await enterRiegoLaw(library, "Ley 9-2026", [add("riego 1-A from ley-9-2026", "1-A")]);
+  await approveRiegoRecord(library, "Ley 9-2026", [wording("riego 1-A from ley-9-2026", "Primera.")]);
+
+  const build = await buildLibrary(library);
+
+  assert.deepEqual(report(build)?.amendments?.problems, []);
+  assert.deepEqual(riego(build)?.provisions.map((p) => p.address.number).slice(0, 4), ["1", "1-A", "1-B", "2.1"]);
 });

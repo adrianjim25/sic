@@ -78,6 +78,8 @@ export interface RenumberEntry {
   identity: string;
   addressAtTheTime: string;
   becomes: string;
+  /** Where the law places it, when it moves it elsewhere in the text: the identity of the provision it then follows. Absent, it keeps its place. */
+  after?: string;
 }
 
 /** A law's whole renumbering, as one operation. */
@@ -169,7 +171,7 @@ export function fingerprintOf(record: AmendmentRecord, operation: Operation): st
       break;
     case "renumber": {
       // The whole map: an approval cannot be moved to a different renumbering.
-      const map = operation.map.map((e) => ({ identity: e.identity, addressAtTheTime: e.addressAtTheTime, becomes: e.becomes }));
+      const map = operation.map.map((e) => ({ identity: e.identity, addressAtTheTime: e.addressAtTheTime, becomes: e.becomes, ...(e.after === undefined ? {} : { after: e.after }) }));
       form = { ...law, identities: map.map((e) => e.identity), operation: { operation: "renumber", map }, ...how, wording: [] };
       break;
     }
@@ -370,7 +372,7 @@ export async function applyAmendments(
           continue;
         }
       } else {
-        const inRegister = entered.touches.flatMap((t) => (t.operation === "renumber" ? [{ identity: t.identity, addressAtTheTime: t.addressAtTheTime, becomes: t.becomes }] : []));
+        const inRegister = entered.touches.flatMap((t) => (t.operation === "renumber" ? [t] : []));
         if (!sameMap(operation.map, inRegister)) {
           notApplied(`renumbers by a map that is not the one the amendment register enters for ${record.law}`);
           continue;
@@ -378,6 +380,11 @@ export async function applyAmendments(
         const moved = operation.map.find((e) => held.addressOf(e.identity) !== e.addressAtTheTime);
         if (moved !== undefined) {
           notApplied(`moves ${moved.identity} from ${moved.addressAtTheTime}, and the Library holds it at ${held.addressOf(moved.identity) ?? "no address"}`);
+          continue;
+        }
+        const why = held.whyNotRenumbered(operation.map, member);
+        if (why !== undefined) {
+          notApplied(why);
           continue;
         }
       }
@@ -409,6 +416,7 @@ export async function applyAmendments(
     }
 
     // The law is applied as a whole: its renumbering at once, then what it adds.
+    held.startLaw();
     if (renumbering) held.renumber(renumbering.operation.map, member);
     for (const { operation } of additions) held.add(operation, member);
     const empty = held.ruleGroups.find((g) => g.members.length === 0);
@@ -441,7 +449,7 @@ export async function applyAmendments(
 function sameMap(a: RenumberEntry[], b: RenumberEntry[]): boolean {
   const key = (map: RenumberEntry[]) =>
     map
-      .map((e) => JSON.stringify([e.identity, e.addressAtTheTime, e.becomes]))
+      .map((e) => JSON.stringify([e.identity, e.addressAtTheTime, e.becomes, e.after ?? null]))
       .sort()
       .join("\n");
   return a.length === b.length && key(a) === key(b);
@@ -452,8 +460,17 @@ class BodyBeingAmended {
   provisions: NumberedText[];
   ruleGroups: RuleGroup[];
   private readonly shortName: string;
-  /** For each provision a law added after another, the last one added after it, so the next follows that one. */
+  /** For each provision the law being applied adds after another, the last one it added after it, so the next follows that one. */
   private readonly lastAddedAfter = new Map<string, string>();
+
+  /**
+   * Begins a law. A provision a later law adds after the same one comes
+   * straight after it, before those an earlier law added there, as the
+   * register's history orders them (history.ts, identitiesInOrder).
+   */
+  startLaw(): void {
+    this.lastAddedAfter.clear();
+  }
 
   constructor(body: BuiltBodyOfLaw) {
     this.shortName = body.shortName;
@@ -484,6 +501,38 @@ class BodyBeingAmended {
     return undefined;
   }
 
+  /**
+   * Why a renumbering cannot be applied as its map says, or undefined when it
+   * can. A provision it moves into another rule group, or out of its own,
+   * changes place in the text, so the map must say where it goes; and only a
+   * provision, not a rule group, is placed.
+   */
+  whyNotRenumbered(map: RenumberEntry[], member: RegExp | undefined): string | undefined {
+    const numberAfter = (n: NumberedText) => map.find((e) => e.identity === formatIdentity(n.identity))?.becomes.slice(this.shortName.length + 1) ?? n.address.number;
+    const groupOf = (number: string | undefined, renumbered: boolean) => {
+      const group = number === undefined ? undefined : groupNumberOf(number, member);
+      return group === undefined ? undefined : this.ruleGroups.find((g) => (renumbered ? numberAfter(g) : g.address.number) === group);
+    };
+    for (const entry of map) {
+      const numbered = this.find(entry.identity);
+      if (numbered === undefined) continue;
+      const isGroup = this.ruleGroups.some((g) => g === numbered);
+      if (entry.after !== undefined) {
+        if (isGroup) return `places the rule group ${entry.identity} elsewhere in the text, and only a provision can be placed`;
+        if (entry.after === entry.identity || this.find(entry.after) === undefined) return `places ${entry.identity} after ${entry.after}, which the Library does not hold`;
+        continue;
+      }
+      if (isGroup) continue;
+      const before = groupOf(numbered.address.number, false);
+      const after = groupOf(entry.becomes.slice(this.shortName.length + 1), true);
+      if (before !== after) {
+        const which = before ? `out of the rule group ${before.address.number}` : `into the rule group ${after?.address.number ?? ""}`;
+        return `moves ${entry.identity} ${which} without saying, in "after", which provision it follows`;
+      }
+    }
+    return undefined;
+  }
+
   /** Moves every provision in the map at once. A provision's rule group follows from its new number, as the base text's split reads it. */
   renumber(map: RenumberEntry[], member: RegExp | undefined): void {
     const numbers = new Map<string, string>();
@@ -495,6 +544,15 @@ class BodyBeingAmended {
       return { ...n, address: { ...n.address, number } };
     };
     this.provisions = this.provisions.map(moved);
+    // A provision the law places elsewhere goes just after the one the map names.
+    for (const entry of map) {
+      if (entry.after === undefined) continue;
+      const from = this.provisions.findIndex((p) => formatIdentity(p.identity) === entry.identity);
+      if (from === -1) continue;
+      const [placed] = this.provisions.splice(from, 1);
+      const at = this.provisions.findIndex((p) => formatIdentity(p.identity) === entry.after) + 1;
+      if (placed) this.provisions.splice(at === 0 ? from : at, 0, placed);
+    }
     this.ruleGroups = this.ruleGroups.map((g) => ({ ...(moved(g) as RuleGroup), members: g.members }));
     this.ruleGroups = this.ruleGroups.map((g) => ({ ...g, members: g.members.map((m) => numbers.get(m) ?? m) }));
     if (member === undefined) return;
@@ -671,7 +729,8 @@ function parseMap(value: unknown): RenumberEntry[] | undefined {
   for (const entry of value) {
     if (!isObject(entry) || !isIdentity(entry.identity) || !isShortLine(entry.addressAtTheTime, 60) || !isShortLine(entry.becomes, 60)) return undefined;
     if (map.some((e) => e.identity === entry.identity)) return undefined;
-    map.push({ identity: entry.identity, addressAtTheTime: entry.addressAtTheTime, becomes: entry.becomes });
+    if (entry.after !== undefined && !isIdentity(entry.after)) return undefined;
+    map.push({ identity: entry.identity, addressAtTheTime: entry.addressAtTheTime, becomes: entry.becomes, ...(entry.after === undefined ? {} : { after: entry.after }) });
   }
   return map;
 }
