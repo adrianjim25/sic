@@ -8,7 +8,11 @@ Working name. A private legal research tool for one Puerto Rico litigator's own 
 
 ## Running it
 
-You need Node 23.6 or later and poppler's `pdftotext` (on Arch, the `poppler` package; on Debian or Ubuntu, `poppler-utils`). The build reads the Rules' PDF through it at every start.
+You need Node 23.6 or later and poppler's `pdftotext` (on Arch, the `poppler` package; on Debian or Ubuntu, `poppler-utils`). The build reads the Rules' PDF through it at every start. Install the tool's packages once (agent access uses the official MCP SDK):
+
+```bash
+npm install
+```
 
 ### Before the first start: the passphrase
 
@@ -56,7 +60,7 @@ This builds the Library from [`library/`](library/) and serves the Reader at <ht
 npm run start:fixture
 ```
 
-To run every check (types, the ban on `any` and `!`, and the tests), install the development tools once with `npm install`, then:
+To run every check (types, the ban on `any` and `!`, and the tests):
 
 ```bash
 npm run check
@@ -64,9 +68,21 @@ npm run check
 
 GitHub runs the same command on every pull request. [`CODING_STANDARDS.md`](CODING_STANDARDS.md) holds the rules a review checks by judgement.
 
+### Connecting Claude Code
+
+The same process that serves the Reader serves agent access at <http://127.0.0.1:4317/mcp>, over the Model Context Protocol ([issue #18](https://github.com/adrianjim25/lex-workbench/issues/18)). Add it to Claude Code once, from this folder:
+
+```bash
+claude mcp add --transport http lex-workbench http://127.0.0.1:4317/mcp
+```
+
+Then, with the tool running (`npm start`), type `/mcp` in Claude Code: `lex-workbench` should show as connected, with five tools. An agent can fetch a provision by its address (`rpc 52.2`, `rpc 52.2(e)`), search by words, and list the bodies of law, their chapters and their provisions. Each answer has the exact words, the text status, the amendment register's number and signing date, and a link that opens the Reader at the provision. An unknown address or words not found return nothing, said plainly, and a provision whose amendment is not approved returns no wording, with the reason and a link to the law. No tool writes anything.
+
+Claude Code reaches the tool only while it is running; start it first. If you started it on another port with `--port`, use that port in the address. To remove it: `claude mcp remove lex-workbench`.
+
 ## Where things are
 
-- [`src/`](src/): the tool. `src/main.ts` starts it; `src/passphrase.ts` is the lawyer's passphrase command (setup, signing and approving); `src/library/` is the Library build; `src/reader/` is the Reader.
+- [`src/`](src/): the tool. `src/main.ts` starts it; `src/passphrase.ts` is the lawyer's passphrase command (setup, signing and approving); `src/library/` is the Library build; `src/reader/` is the Reader; `src/agent/` is agent access.
 - [`library/`](library/): the bodies of law the tool holds, and the record of the last build.
 - [`test/`](test/): tests of the Library build (`test/build/`), of the running tool over HTTP (`test/http/`) and of the passphrase command as the lawyer runs it (`test/commands/`). The fixture body of law is in `test/fixtures/library/`; its key is set up from a test passphrase in `test/fixtures/passphrase.ts`.
 - [`GLOSSARY.md`](GLOSSARY.md): the project's vocabulary. Use these terms.

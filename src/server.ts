@@ -1,19 +1,24 @@
-// The tool's one local process: it serves the Reader over HTTP, bound to the
-// local machine only (ADR 0001).
+// The tool's one local process: it serves the Reader, and agent access at
+// /mcp, over HTTP, bound to the local machine only (ADR 0001).
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 
+import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByNumber, searchWords } from "./library/query.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import type { Watch } from "./library/watch.ts";
-import { anchorOf, registersOf, supersededNoticesOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
+import { registersOf } from "./library/served.ts";
+import { anchorOf, supersededNoticesOf, renderJumpAnswer, renderReaderPage, renderSearchAnswer } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
+
+/** Where agents reach the Library over the Model Context Protocol. */
+export const AGENT_PATH = "/mcp";
 
 const STYLESHEET = new URL("./reader/reader.css", import.meta.url);
 const SCRIPT = new URL("./reader/reader.js", import.meta.url);
@@ -30,10 +35,15 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
   const notices = supersededNoticesOf(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
+  const answerAgentRequest = agentAccess(build, watch);
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (!fromThisMachine(request)) {
       send(response, 403, "text/plain; charset=utf-8", "This tool answers only on the local machine.\n");
+      return;
+    }
+    if (request.url === AGENT_PATH || request.url?.startsWith(`${AGENT_PATH}?`)) {
+      void toAgent(request, response);
       return;
     }
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -62,6 +72,31 @@ export async function serve(build: LibraryBuild, watch: Watch, port: number): Pr
       send(response, 200, "text/javascript; charset=utf-8", script);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
+    }
+  };
+
+  // Agent access takes JSON-RPC by POST and keeps no session, so it has no
+  // stream to open by GET and none to close by DELETE. A request a web page
+  // sends carries that page's origin, and is refused.
+  const toAgent = async (request: IncomingMessage, response: ServerResponse) => {
+    // The Reader links in agent answers start here. The Host header is safe to
+    // use only because fromThisMachine, run before this, allows just this
+    // machine's two names for the tool.
+    const origin = `http://${request.headers.host}`;
+    if (request.headers.origin !== undefined && request.headers.origin !== origin) {
+      send(response, 403, "text/plain; charset=utf-8", "Agent access answers only programs on the local machine, not web pages.\n");
+      return;
+    }
+    if (request.method !== "POST") {
+      response.writeHead(405, { allow: "POST" }).end();
+      return;
+    }
+    try {
+      await answerAgentRequest(request, response, origin);
+    } catch (error) {
+      console.error(`An agent's request failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The tool could not answer this request.\n");
+      else response.destroy();
     }
   };
 

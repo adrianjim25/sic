@@ -192,3 +192,25 @@ function fold(original: string): { text: string; starts: number[]; ends: number[
   }
   return { text, starts, ends };
 }
+
+/** A provision or rule group found by an address, with the inciso the address names, if it names one. */
+export interface FoundByAddress extends Found {
+  inciso?: string;
+}
+
+/**
+ * The provision or rule group an address names, as a lawyer writes it:
+ * "rpc 52.2", or "rpc 52.2(e)" for an inciso. The number must be the one
+ * currently printed, and an inciso must be one the provision's words mark.
+ * Spaces around the address do not matter; nothing else is forgiven.
+ */
+export function findByAddress(library: Library, typed: string): FoundByAddress | undefined {
+  const match = /^(\S+)\s+([^\s(]+)((?:\([^\s()]+\))*)$/u.exec(typed.trim());
+  if (!match) return undefined;
+  const [, shortName, number, inciso] = match;
+  const body = library.bodiesOfLaw.find((b) => b.shortName === shortName);
+  const numbered = body && [...body.ruleGroups, ...body.provisions].find((n) => n.address.number === number);
+  if (!body || !numbered) return undefined;
+  if (inciso === "") return { body, numbered };
+  return numbered.text.some((p) => p.inciso === inciso) ? { body, numbered, inciso } : undefined;
+}
