@@ -342,7 +342,7 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
   background: var(--paper);
   font-size: 0.9rem;
 }
-.provision p.superseded ~ .text { color: var(--muted); }
+.provision p.superseded[data-superseded="wording"] ~ .text { color: var(--muted); }
 details.status[data-status="superseded"] > summary { color: var(--attention); font-weight: 600; }
 details.status[data-status="superseded"] > summary::before { background: var(--attention); border-color: var(--attention); }
 .added-not-approved {

@@ -338,7 +338,9 @@ function renderSuperseded(body: BuiltBodyOfLaw, laws: LaterLaw[]): string {
     .filter((law) => law.state === "not approved")
     .map((law) => {
       const shown = law.touch.operation === "renumber" ? "The number shown is that" : "The words below are those";
-      return `<p class="superseded">Superseded. ${renderLawLink(law.law, law.link)} ${escapeHtml(supersededBy(law))}. ${shown} of the ${escapeHtml(body.baseText.compilation)} (“${escapeHtml(body.baseText.upToDate)}”), and ${law.touch.operation === "renumber" ? "is" : "are"} not current.</p>`;
+      // Only a notice that the words are superseded greys them; a renumbering leaves the words current.
+      const what = law.touch.operation === "renumber" ? "number" : "wording";
+      return `<p class="superseded" data-superseded="${what}">Superseded. ${renderLawLink(law.law, law.link)} ${escapeHtml(supersededBy(law))}. ${shown} of the ${escapeHtml(body.baseText.compilation)} (“${escapeHtml(body.baseText.upToDate)}”), and ${law.touch.operation === "renumber" ? "is" : "are"} not current.</p>`;
     })
     .join("\n");
 }

@@ -210,6 +210,7 @@ test("under the register of the five laws from issue #1, none yet approved, the 
   }
   for (const [address, becomes] of [["rpc 57.5", "rpc 57.6"], ["rpc 57.6", "rpc 57.7"], ["rpc 57.7", "rpc 57.8"]]) {
     assert.ok(notice(address).startsWith(`Superseded. Ley 132-2025 renumbers this provision as ${becomes}, and the renumbering is not approved here.`), `${address}: ${notice(address)}`);
+    assert.match(cardOf(page, address), /class="superseded" data-superseded="number"/, `${address}: its words are not marked as superseded`);
   }
   for (const [address, law] of [["rpc 57.5", "Ley 132-2025"], ["rpc 55.7", "Ley 94-2026"]]) {
     const added = new RegExp(`<article\\b[^>]*class="added-not-approved"[^>]*data-added-address="${address.replace(".", "\\.")}"[^>]*>([\\s\\S]*?)</article>`).exec(page);

@@ -21,7 +21,8 @@ import { setUpKeys, SHORTEST_PASSPHRASE, KEY_FILE } from "./library/keys.ts";
 import { fingerprintOf, signBaseText } from "./library/signed-base-text.ts";
 import { readBodyOfLawForRegister } from "./library/build.ts";
 import type { RegisterContents } from "./library/register.ts";
-import { checkAgainstIdentities, describeTouch, readRegisterDraft, signRegister, today } from "./library/register.ts";
+import { checkAgainstIdentities, describeTouch, readRegisterDraft, signRegister } from "./library/register.ts";
+import { calendarDate } from "./library/calendar.ts";
 
 const DEFAULT_LIBRARY = "library";
 
@@ -98,7 +99,7 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   const register: RegisterContents = {
     bodyOfLaw: shortName,
     number: (draft.number ?? 0) + 1,
-    signedOn: today(),
+    signedOn: calendarDate(new Date()),
     baseTexts: { es: { file: body.file, sha256: body.sha256 } },
     laws: draft.laws,
     identities,

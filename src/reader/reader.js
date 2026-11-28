@@ -147,7 +147,7 @@ function warnOfOlderRegisters() {
   let seen = {};
   try {
     const stored = JSON.parse(localStorage.getItem(REGISTERS_SEEN) ?? "{}");
-    if (stored && typeof stored === "object") seen = stored;
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) seen = stored;
   } catch {
     // Unreadable memory is replaced by what this page shows.
   }
@@ -155,8 +155,10 @@ function warnOfOlderRegisters() {
   for (const register of document.querySelectorAll(".register[data-body-of-law]")) {
     const { bodyOfLaw, signedOn, latestLaw, title } = register.dataset;
     const number = Number(register.dataset.number);
-    const newest = seen[bodyOfLaw];
-    if (newest && Number(newest.number) > number) {
+    // What the browser remembers is checked before use, like anything else the tool reads.
+    const remembered = seen[bodyOfLaw];
+    const newest = remembered && Number.isInteger(remembered.number) && typeof remembered.signedOn === "string" ? remembered : undefined;
+    if (newest && newest.number > number) {
       register.classList.add("older");
       warnings.push(
         `${title}: this page is built from amendment register no. ${number}, signed on ${signedOn}, but this browser was shown the newer register no. ${newest.number}, signed on ${newest.signedOn}${newest.latestLaw ? `, whose latest law is ${newest.latestLaw}` : ""}. Older files may have been put back. Check the register in git before relying on this text.`,

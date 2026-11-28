@@ -19,7 +19,7 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import { calendarDate, isCalendarDate } from "./calendar.ts";
+import { isCalendarDate } from "./calendar.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
 
@@ -154,9 +154,9 @@ export async function checkRegister(key: VerificationKeyOutcome, libraryDir: str
  * register (ADR 0004).
  */
 export function checkBaseTextNamed(register: RegisterContents, language: Language, file: string, sha256: string): string | undefined {
-  const named = register.baseTexts[language];
-  if (named.sha256 === sha256) return undefined;
-  return `${file} is not the base text that the amendment register (no. ${register.number}, signed on ${register.signedOn}) names for ${language}. The register names the file with SHA-256 fingerprint ${named.sha256}; this file's is ${sha256}.`;
+  const expected = register.baseTexts[language];
+  if (expected.sha256 === sha256) return undefined;
+  return `${file} is not the base text that the amendment register (no. ${register.number}, signed on ${register.signedOn}) names for ${language}. The register names the file with SHA-256 fingerprint ${expected.sha256}; this file's is ${sha256}.`;
 }
 
 /**
@@ -233,11 +233,6 @@ export async function signRegister(
   await mkdir(join(libraryDir, REGISTERS_FOLDER), { recursive: true });
   await writeFile(path, JSON.stringify({ ...register, signature }, null, 2) + "\n");
   return { kind: "signed", path };
-}
-
-/** The day a register signed now is signed on. */
-export function today(now = new Date()): string {
-  return calendarDate(now);
 }
 
 /** A touch as the lawyer reads it: "replaces rpc 9.3", "adds rpc 57.5 after rpc 57.4". */
