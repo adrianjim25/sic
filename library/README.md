@@ -8,7 +8,9 @@ library/
 │   └── <short name>/        one folder per body of law, named by its short name (rpc, lpau)
 │       └── definition.ts    everything the build needs to know about this body of law,
 │                            including the base text it names by a path relative to itself
-├── sources/                 the base PDFs, kept so the build can be repeated
+├── sources/                 the base PDFs, kept so the build can be repeated, each with
+│                            <file>.signature.json beside it: its fingerprint, signed by the lawyer
+├── verification-key.json    the lawyer's verification key, which every signature is checked against
 ├── library.json             the record of the last build, for git
 ├── check-report.md          what the last build did to each base text
 └── provisions/
@@ -16,6 +18,10 @@ library/
 ```
 
 It holds the Reglas de Procedimiento Civil (`rpc`), split from `sources/rpc/reglas-de-procedimiento-civil-marzo-2023.es.pdf`.
+
+## Signed base PDFs
+
+Before the build reads a base PDF, it checks the file's SHA-256 fingerprint against the signed record beside it, and the record's signature against `verification-key.json` (ADR 0004). A PDF with no record, a record that does not verify, or a fingerprint that does not match serves no text, and the tool says why; the other base PDFs are still served. The lawyer sets up the key and signs each PDF with `npm run passphrase` (see the [README](../README.md)). The passphrase and the signing key are never written anywhere.
 
 ## The check report and the list of provisions
 
