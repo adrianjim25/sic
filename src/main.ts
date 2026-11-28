@@ -12,6 +12,7 @@ import { buildLibrary } from "./library/build.ts";
 import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "./library/outputs.ts";
 import { describeRecordReport, reconcileRecord } from "./library/record.ts";
 import { readWatch } from "./library/watch.ts";
+import { Additions } from "./library/additions.ts";
 import { serve } from "./server.ts";
 
 const DEFAULT_LIBRARY = "library";
@@ -40,7 +41,13 @@ async function main(args: string[]) {
     for (const problem of body.problems) console.error(`${shortName}: ${problem}`);
   }
 
-  const { server, url } = await serve(libraryDir, build, watch, port);
+  const additions = await Additions.read(libraryDir, library);
+  for (const body of additions.problems()) {
+    if (body.unreadable !== undefined) console.error(`The additions file for ${body.shortName} could not be read: ${body.unreadable}`);
+    for (const problem of body.problems) console.error(`${body.shortName}: ${problem}`);
+  }
+
+  const { server, url } = await serve(libraryDir, build, watch, additions, port);
   console.log(`Reader: ${url}`);
 
   const stop = () => server.close(() => process.exit(0));
