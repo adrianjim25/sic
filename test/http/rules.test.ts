@@ -88,10 +88,10 @@ test("each card's text status names the Judiciary's compilation, its publisher, 
   assert.ok(status?.detail.includes("Page p. 88"));
 });
 
-test("the Rules show amendments checked through 26 November 2026 and the four bills awaiting signature listed in #1", async () => {
+test("the Rules show amendments checked through 28 November 2026 and the four bills awaiting signature listed in #1", async () => {
   const page = await (await fetch(tool.url)).text();
   const head = /<section\b[^>]*data-body-of-law="rpc"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "";
-  assert.match(visibleText(head), /Amendments checked through 2026-11-26 ?\./);
+  assert.match(visibleText(head), /Amendments checked through 2026-11-28 ?\./);
 
   const bills = (address: string) => statusOf(cardOf(page, address))?.detail.match(/Bill awaiting signature [^]*?(?= Bill awaiting signature|$)/g) ?? [];
   assert.deepEqual(bills("rpc 40.2"), ["Bill awaiting signature P. de la C. 887, sent to the Governor on 2026-11-17"]);

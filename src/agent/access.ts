@@ -9,7 +9,7 @@
 // provision whose amendment is known and not approved arrives with no wording,
 // the reason, and a link to the law. Every answer carries the amendment
 // register it is served under (ADR 0004). A fetched provision carries the
-// lawyer's additions, labelled as the lawyer's judgment (issues #21, #24). No tool
+// lawyer's additions, labelled as the lawyer's judgment (issues #21, #23 and #24). No tool
 // writes anything.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -37,7 +37,7 @@ Rules for every answer that uses it:
 - Check every quotation with check_quote before you give it, and give the quote link it returns with the quotation, so the lawyer can check the quote in one click. When check_quote says the words are not in the provision, do not give them as a quotation.
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
-- A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason or a pinned case's note as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
+- A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
 - You cannot write anything through this tool.`;
 
@@ -181,6 +181,10 @@ class AgentLibrary {
 
   keptCopyMatches(sha256: string): boolean {
     return this.additions.keptCopies.stateOf(sha256) === "matches";
+  }
+
+  noteOn(numbered: NumberedText): string | null {
+    return this.additions.noteOn(formatIdentity(numbered.identity))?.text ?? null;
   }
 
   withIdentity(identity: string): { body: BuiltBodyOfLaw; numbered: NumberedText } | undefined {
@@ -451,7 +455,7 @@ class Answers {
     });
   }
 
-  /** The lawyer's also-read links from a provision, each naming the provision it leads to as it is numbered today. */
+  /** The lawyer's also-read links from a provision, each naming the provision it leads to as it is numbered today, and the lawyer's note on it. */
   private lawyersAdditions(numbered: NumberedText) {
     return {
       statement: "These are the lawyer's additions: the lawyer's own judgment, not the text of the law. Present them as the lawyer's, and never quote a reason or a note as words of a provision.",
@@ -461,6 +465,7 @@ class Answers {
           ? { address: formatAddress(held.numbered.address), heading: headingOf(held.body, held.numbered), readerLink: this.linkTo(held.numbered), reason: link.reason }
           : { address: null, addressAtTheTime: link.to.addressAtTheTime, statement: "The provision this link leads to is no longer in the Library.", reason: link.reason };
       }),
+      note: this.library.noteOn(numbered),
       pinnedCases: this.library.pinnedTo(numbered).map(({ identity: _identity, addressAtTheTime: _address, keptCopy, noCopyBecause, ...details }) => ({
         ...details,
         keptCopy: keptCopy

@@ -53,7 +53,7 @@ import {
   textStatusOf,
 } from "../library/status.ts";
 import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
-import { CASE_LIMITS, LONGEST_REASON, NOT_VOUCHED_FOR, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
+import { CASE_LIMITS, LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -235,9 +235,11 @@ function renderHit({ body, numbered, sentence, matches }: Hit, notices: Supersed
 const backToReader = `<p><a href="/">Back to the Reader</a></p>`;
 
 /** The answer to a change to the lawyer's additions that was refused: why, and the way back to the card. */
-export function renderAdditionAnswer(message: string, back: Address | undefined, registers: RegisterLine[]): string {
+export function renderAdditionAnswer(message: string, back: Address | undefined, registers: RegisterLine[], draft?: string): string {
   const link = back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
-  return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>\n${link}`, registers);
+  // A note the lawyer typed is shown back, so a refused change never loses it.
+  const typed = draft === undefined || draft.trim() === "" ? "" : `\n<p>What you typed, to copy before you go back:</p>\n<pre class="draft">${escapeHtml(draft)}</pre>`;
+  return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>${typed}\n${link}`, registers);
 }
 
 function linkTo(body: BuiltBodyOfLaw, numbered: NumberedText): string {
@@ -389,6 +391,7 @@ function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, m
 ${renderHeading(body, group)}${renumbered}
 ${links.renderReferredToBy(group)}
 ${links.renderAlsoRead(group)}
+${links.renderNote(group)}
 ${links.renderPinnedCases(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
 <p class="label">Members</p>
 <ul class="members">
@@ -493,11 +496,13 @@ ${renderHeading(body, provision)}
 ${renderStatus(status, formatAddress(provision.address), formatIdentity(provision.identity))}
 <a class="copy-link" href="${escapeHtml(provisionLink(provision.identity, provision.address))}" title="Copy a link that opens this provision, even after a renumbering">Copy link</a>
 <button type="button" class="copy-text" title="Copy the words, with the address and the text status">Copy text</button>
+${renderCourtListenerLink(body, provision)}
 </div>
 </header>
 ${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 ${links.renderReferredToBy(provision)}
 ${links.renderAlsoRead(provision)}
+${links.renderNote(provision)}
 ${links.renderPinnedCases(provision)}
 ${links.noticeOf(provision)}
 ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
@@ -506,6 +511,21 @@ ${paragraphs}
 </div>
 ${hasPages && provision.pages.length > 0 ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
 </article>`;
+}
+
+/**
+ * A plain link that opens CourtListener's own opinion search in the browser,
+ * with search words for the provision: its heading word and number as a
+ * phrase, then the body of law's title (issue #23). The tool itself sends
+ * nothing: the lawyer's browser follows the link, in a new tab, and does not
+ * tell CourtListener the Reader's address. The lawyer can change the words on
+ * CourtListener's page.
+ */
+function renderCourtListenerLink(body: BuiltBodyOfLaw, provision: Provision): string {
+  const search = new URL("https://www.courtlistener.com/");
+  search.searchParams.set("q", `"${body.provisionWord} ${provision.address.number}" ${body.title}`);
+  search.searchParams.set("type", "o");
+  return `<a class="courtlistener" href="${escapeHtml(search.href)}" target="_blank" rel="noopener noreferrer" title="Opens CourtListener's own search for opinions, in your browser. The tool sends nothing.">Search CourtListener</a>`;
 }
 
 /**
@@ -747,6 +767,37 @@ ${items.join("\n")}
   }
 
   /**
+   * The lawyer's note on a provision, below its also-read links, with the
+   * forms to edit or remove it, or the one small form that adds one. Like the
+   * links, it is marked as the lawyer's and stands apart from the words, so
+   * copied text never carries it. Its line breaks are kept as written.
+   */
+  renderNote(provision: NumberedText): string {
+    const identity = formatIdentity(provision.identity);
+    const hidden = `<input type="hidden" name="identity" value="${escapeHtml(identity)}">`;
+    const textBox = (value: string) =>
+      `<label>Note <textarea name="text" rows="4" maxlength="${LONGEST_NOTE}" required autocomplete="off">${escapeHtml(value)}</textarea></label>`;
+    const note = this.additions.noteOn(identity);
+    if (!note) {
+      return `<div class="note addition" data-whose="lawyer" data-empty>
+<details class="add-note-form"><summary>Add a note</summary>
+<form class="add-note" method="post" action="/additions/note/add">${hidden}${textBox("")} <button type="submit">Add</button></form>
+</details>
+</div>`;
+    }
+    // The note as this page shows it, so a change sent from it after the note was changed elsewhere is refused.
+    const seen = `<input type="hidden" name="seen" value="${noteFingerprintOf(note.text)}">`;
+    return `<div class="note addition" data-whose="lawyer">
+<span class="label">Note <span class="whose">yours, not the text</span></span>
+<p class="note-text">${escapeHtml(note.text)}</p>
+<details class="change-note"><summary>Edit</summary>
+<form class="edit-note" method="post" action="/additions/note/edit">${hidden}${seen}${textBox(note.text)} <button type="submit">Save</button></form>
+<form class="remove-note" method="post" action="/additions/note/remove">${hidden}${seen}<button type="submit">Remove this note</button></form>
+</details>
+</div>`;
+  }
+
+  /**
    * The cases the lawyer pinned to a provision, below its also-read links:
    * each with its name, citation, court and date, its links, the lawyer's note
    * on what it holds, its kept copy of the opinion (or why none is kept), and
@@ -766,7 +817,7 @@ ${field("Case name", "name", `required maxlength="${CASE_LIMITS.name}"`)}
 ${field("Citation", "citation", `required maxlength="${CASE_LIMITS.citation}" placeholder="2026 TSPR 41"`)}
 ${field("Court", "court", `required maxlength="${CASE_LIMITS.court}"`)}
 ${field("Decided", "decided", 'type="date" required')}
-${field("CourtListener link", "courtListener", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="https://www.courtlistener.com/opinion/…"`)}
+${field("CourtListener link", "courtListener", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="The case's page on CourtListener"`)}
 ${field("The Judiciary's link", "judiciary", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="https://dts.poderjudicial.pr/ts/…pdf"`)}
 ${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}
 <div class="pin-explained">Pinning fetches the opinion's PDF from the Judiciary's link, or else the CourtListener link, and keeps it here with this case. Only the opinion's address is sent.</div>

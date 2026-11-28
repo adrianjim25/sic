@@ -1,0 +1,20 @@
+{
+  "approvals": [
+    {
+      "law": "Ley 132-2025",
+      "identity": "the renumbering",
+      "language": "es",
+      "fingerprint": "49d6e811959ff3920d8785abf6a24e7570babc6618634275cdbb39936f67eb50",
+      "approvedOn": "2026-11-28",
+      "signature": "8swvuW2ePN4AHcPF0Rq4xFMJeRvzSOknoKT9KoxdZ3l3EFWst4VhI6HysL8+51oB05u08l55WHiczpr335tHCg=="
+    },
+    {
+      "law": "Ley 132-2025",
+      "identity": "rpc 57.5 from ley-132-2025",
+      "language": "es",
+      "fingerprint": "0d8ec380c192aa02f0fc46e87fe70a51d37bfca71073a97bf164e625e8230306",
+      "approvedOn": "2026-11-28",
+      "signature": "77vazu23AKI6RoXN2sXI3wN7h14fBhx5d+Ss2ZfBBqXYvgeiFZeUIIixIQWl4YurECVniLe8TZ9zRl3hVbTrAQ=="
+    }
+  ]
+}

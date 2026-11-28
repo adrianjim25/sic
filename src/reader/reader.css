@@ -134,7 +134,7 @@ p.check + p.watch { margin-top: -1.25rem; }
 .card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-bottom: 0.5rem; }
 .card-head h3 { flex: 1 1 18rem; margin: 0; }
 .card-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; font: 0.75rem/1.4 system-ui, sans-serif; }
-.card-tools a.copy-link, .card-tools button.copy-text {
+.card-tools a.copy-link, .card-tools button.copy-text, .card-tools a.courtlistener {
   color: var(--muted);
   background: none;
   border: 1px solid var(--rule);
@@ -144,7 +144,7 @@ p.check + p.watch { margin-top: -1.25rem; }
   text-decoration: none;
   cursor: pointer;
 }
-.card-tools a.copy-link:hover, .card-tools button.copy-text:hover { color: var(--ink); border-color: var(--muted); }
+.card-tools a.copy-link:hover, .card-tools button.copy-text:hover, .card-tools a.courtlistener:hover { color: var(--ink); border-color: var(--muted); }
 
 /* The status mark: a dot and a word, which open to what is vouched for. */
 details.status { position: relative; }
@@ -423,8 +423,8 @@ mark.quote { background: color-mix(in srgb, var(--accent) 45%, transparent); }
   font: 0.85rem/1.5 system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) { .addition, .lawyers-own { --mine: #b9a0e0; } }
-.also-read .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
-.also-read .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
+.addition .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
+.addition .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
 .also-read ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
 .also-read a { color: var(--accent); }
 .also-read .reason::before { content: "— "; color: var(--muted); }
@@ -438,6 +438,15 @@ mark.quote { background: color-mix(in srgb, var(--accent) 45%, transparent); }
 .status .compared .earlier-words { color: var(--attention); }
 form.record-comparison { display: inline; margin: 0 0 0 0.4rem; }
 
+/* The lawyer's note (issue #23), set apart like the other additions. Its line
+   breaks are kept as the lawyer wrote them. */
+.note .note-text { margin: 0.2rem 0 0.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
+.note form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-end; margin: 0.3rem 0; }
+.note label { display: flex; flex: 1 1 100%; flex-direction: column; gap: 0.2rem; }
+.note textarea { font: inherit; width: 100%; resize: vertical; }
+/* A note the lawyer typed, shown back when a change to it is refused. */
+pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75rem; border: 1px solid var(--rule); background: var(--card); font: 0.9rem/1.5 system-ui, sans-serif; }
 /* Pinned cases (issue #24): the lawyer's choice, apart from the words, each with its kept copy and the notice that nothing is vouched for. */
 .pinned-cases .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
 .pinned-cases .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }

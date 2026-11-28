@@ -5,7 +5,7 @@ Review it once against the headings of the PDF.
 
 Headings found:
   Capítulo: 10
-  Regla: 74 (55 rule groups with 260 provisions beneath them, and 19 that stand alone)
+  Regla: 74 (55 rule groups with 262 provisions beneath them, and 19 that stand alone)
 
 Capítulo I. ALCANCE DE ESTAS REGLAS
   Regla 1. Alcance de estas reglas (p. 15)
@@ -275,6 +275,7 @@ Capítulo IX. REMEDIOS PROVISIONALES, RECURSOS EXTRAORDINARIOS Y PROCEDIMIENTOS 
     Regla 55.4. Notificación (pp. 100–101)
     Regla 55.5. Procedimiento (p. 101)
     Regla 55.6. Ejecución (p. 101)
+    Regla 55.7. Excepciones (p. undefined)
   Regla 56. Remedios Provisionales (p. 101), a rule group
     Regla 56.1. Principios generales (pp. 101–102)
     Regla 56.2. Notificación (p. 102)
@@ -289,9 +290,10 @@ Capítulo IX. REMEDIOS PROVISIONALES, RECURSOS EXTRAORDINARIOS Y PROCEDIMIENTOS 
     Regla 57.2. Injunction preliminar (p. 105)
     Regla 57.3. Criterios para expedir una orden de entredicho provisional o injunction preliminar (p. 105)
     Regla 57.4. Fianza (p. 106)
-    Regla 57.5. Forma y alcance de la orden de entredicho provisional y del injunction preliminar o permanente (p. 106)
-    Regla 57.6. Disputas obreras (p. 106)
-    Regla 57.7. Injunction pendiente la apelación, o certiorari (pp. 106–107)
+    Regla 57.5. Criterios para expedir un injunction permanente (p. undefined)
+    Regla 57.6. Forma y alcance de la orden de entredicho provisional y del injunction preliminar o permanente (p. 106)
+    Regla 57.7. Disputas obreras (p. 106)
+    Regla 57.8. Injunction pendiente la apelación, o certiorari (pp. 106–107)
   Regla 58. Expropiación forzosa de propiedad (p. 107), a rule group
     Regla 58.1. Aplicabilidad de otras reglas (p. 107)
     Regla 58.2. Acumulación de propiedades (p. 107)
