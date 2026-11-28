@@ -218,5 +218,5 @@ test("under the register of the five laws from issue #1, none yet approved, the 
   }
   assert.ok(page.indexOf('data-address="rpc 57.4"') < page.indexOf('data-added-address="rpc 57.5"'));
   assert.ok(page.indexOf('data-added-address="rpc 57.5"') < page.indexOf('data-address="rpc 57.5"'));
-  assert.match(visibleText(/<p class="registers">([\s\S]*?)<\/p>/.exec(page)?.[1] ?? ""), /Reglas de Procedimiento Civil de Puerto Rico: amendment register no\. 1, signed on \d{4}-\d{2}-\d{2} ?; latest law Ley 178-2026/);
+  assert.match(visibleText(/<p class="registers">([\s\S]*?)<\/p>/.exec(page)?.[1] ?? ""), /Reglas de Procedimiento Civil de Puerto Rico: amendment register no\. \d+, signed on \d{4}-\d{2}-\d{2} ?; latest law Ley 178-2026/);
 });

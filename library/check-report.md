@@ -6,6 +6,16 @@ What the last Library build did to each base text. The tool writes this file at 
 
 Signed fingerprint: SHA-256 1502b6ede6639914dbe2fafc696a09e12a4adeaef21c6c284cdd3e6493e2615a, signed on 2026-11-28; the file matches it.
 
+Amendment register: no. 1, signed on 2026-11-28. It names this base text's fingerprint, and its identity history holds 334 provision identities, which match the provisions found.
+
+Laws it enters, latest last. A law the base text does not include has no approved operation yet, so what it touches is served as superseded, or with no wording:
+
+- Ley 132-2025 (https://www.lexjuris.com/lexlex/Leyes2025/lexl2025132.htm), not in the es base text: adds rpc 57.5 [rpc 57.5 from ley-132-2025] after [rpc 57.4 from compilacion-2023]; renumbers rpc 57.5 [rpc 57.5 from compilacion-2023] as rpc 57.6; renumbers rpc 57.6 [rpc 57.6 from compilacion-2023] as rpc 57.7; renumbers rpc 57.7 [rpc 57.7 from compilacion-2023] as rpc 57.8
+- Ley 22-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026022.htm), not in the es base text: replaces rpc 9.3 [rpc 9.3 from compilacion-2023]
+- Ley 94-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026094.htm), not in the es base text: adds rpc 55.7 [rpc 55.7 from ley-94-2026] after [rpc 55.6 from compilacion-2023]
+- Ley 172-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026172.htm), not in the es base text: replaces rpc 23.1(c)(1) [rpc 23.1 from compilacion-2023]
+- Ley 178-2026 (https://www.lexjuris.com/lexlex/Leyes2026/lexl2026178.htm), not in the es base text: replaces rpc 25.2 [rpc 25.2 from compilacion-2023]; replaces rpc 40.6 [rpc 40.6 from compilacion-2023]
+
 Read with: poppler pdftotext 26.10.0, -layout -enc UTF-8
 
 Mechanical check: passed on 2026-11-28, against poppler pdftotext 26.10.0, -raw -remove-hyphens none -enc UTF-8.
