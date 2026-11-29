@@ -258,7 +258,7 @@ const backToReader = `<p><a href="/">Back to the Reader</a></p>`;
 
 /** The answer to a change to the lawyer's additions that was refused: why, and the way back to the card. */
 export function renderAdditionAnswer(message: string, back: Address | undefined, registers: RegisterLine[], draft?: string): string {
-  const link = back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
+  const link = backToCard(back);
   // A note the lawyer typed is shown back, so a refused change never loses it.
   const typed = draft === undefined || draft.trim() === "" ? "" : `\n<p>What you typed, to copy before you go back:</p>\n<pre class="draft">${escapeHtml(draft)}</pre>`;
   return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>${typed}\n${link}`, registers);
@@ -266,8 +266,12 @@ export function renderAdditionAnswer(message: string, back: Address | undefined,
 
 /** The page that answers opening a suggested case when it cannot be shown: why, and a link back to its card. */
 export function renderSuggestionAnswer(message: string, back: Address | undefined, registers: RegisterLine[]): string {
-  const link = back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
-  return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${link}`, registers);
+  return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${backToCard(back)}`, registers);
+}
+
+/** The link from an answer back to the card it came from, or to the Reader when there is none. */
+function backToCard(back: Address | undefined): string {
+  return back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
 }
 
 function linkTo(body: BuiltBodyOfLaw, numbered: NumberedText): string {
@@ -997,7 +1001,7 @@ ${copy}
    * try again; or, before it is opened, the button that opens it.
    */
   private renderOpening(suggested: SuggestedCase, identity: string): string {
-    if (suggested.keptCopy) return this.renderKeptCopy(suggested.keptCopy, suggested.name, "The link above still opens the opinion on its site.");
+    if (suggested.keptCopy) return this.renderKeptCopy(suggested.keptCopy, suggested.name, `The link above still opens the opinion on its site. ${CANNOT_BE_ACCEPTED_UNSEEN}`);
     const form = (label: string) =>
       `<form class="open-suggestion" method="post" action="/suggestions/open"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="citation" value="${escapeHtml(suggested.citation)}"><button type="submit">${label}</button></form>`;
     if (suggested.noCopyBecause !== undefined) {

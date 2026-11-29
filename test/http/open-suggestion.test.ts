@@ -261,7 +261,12 @@ test("a suggested case whose link leads to a web page and not to a PDF says plai
 
   assert.equal((await open(tool)).status, 502);
   const tray = trayOf(cardOf(await readerPage(tool), "huertos 6"));
-  assert.ok(tray.detail.includes(`The opinion's PDF could not be fetched: what the site sent is not a PDF. ${CANNOT_BE_ACCEPTED}`), tray.detail);
+  assert.ok(
+    tray.detail.includes(
+      `The opinion's PDF could not be fetched: what the site sent is not a PDF, so there is no opinion file at that address: it may be a page about the case, not the opinion itself. ${CANNOT_BE_ACCEPTED}`,
+    ),
+    tray.detail,
+  );
   await assert.rejects(readdir(join(library, "additions", "opinions")), "nothing is kept");
 });
 
@@ -308,6 +313,28 @@ test("a suggestion whose link is on any other host, written into the file by han
   assert.equal(site.requests.length, 0, "nothing was fetched");
 });
 
+test("a suggestion whose link is changed by hand to another host while the tool runs is not fetched", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+  const page = await readerPage(tool);
+  const file = join(library, "suggestions", "huertos.json");
+  await writeFile(file, (await readFile(file, "utf8")).replace(JUDICIARY_LINK, `https://evil.example${OPINION_PATH}`));
+
+  // The open button on the page shown before the change is pressed: the file is read again, and its link refused.
+  const form = openFormIn(trayOf(cardOf(page, "huertos 6")).html);
+  const response = await fetch(new URL(form.action, tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+    body: form.fields,
+    redirect: "manual",
+  });
+  assert.equal(response.status, 404);
+  assert.match(visibleText(await response.text()), /No suggestion of 2026 TSPR 41 waits on huertos 6\. Nothing was fetched\./);
+  assert.equal(site.requests.length, 0, "nothing was fetched");
+  assert.match(await readerPage(tool), /The agents' suggestions file for this body of law could not be read/);
+});
+
 test("a kept copy changed on disk is not shown, and the Reader says it no longer matches its fingerprint", async (t) => {
   const site = await standIn(t, { [OPINION_PATH]: OPINION });
   const { tool, library } = await toolWith(t, site);
@@ -317,7 +344,7 @@ test("a kept copy changed on disk is not shown, and the Reader says it no longer
   await writeFile(kept, Buffer.from("%PDF-1.4\n% otra opinión, puesta en su lugar\n%%EOF\n", "latin1"));
 
   const tray = trayOf(cardOf(await readerPage(tool, `/?shown=${OPINION_SHA256}`), "huertos 6"));
-  assert.ok(tray.detail.includes(NO_LONGER_MATCHES), tray.detail);
+  assert.ok(tray.detail.includes(`${NO_LONGER_MATCHES} Restore it from git. The link above still opens the opinion on its site. ${CANNOT_BE_ACCEPTED}`), tray.detail);
   assert.doesNotMatch(tray.html, /Open the kept copy|<iframe/);
   const opened = await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url));
   assert.equal(opened.status, 409);

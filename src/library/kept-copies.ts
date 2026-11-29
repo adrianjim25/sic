@@ -1,5 +1,7 @@
-// The kept copies of opinions (issue #24): each pinned case's PDF as it was
-// fetched, the copy the lawyer saw. They are files beside the additions,
+// The kept copies of opinions (issue #24): each pinned case's PDF, and each
+// opened suggested case's (issue #71), as it was fetched, the copy the lawyer
+// saw. A copy is named by its fingerprint, so a pinned case and a suggestion
+// of the same opinion share one file. They are files beside the additions,
 // <library>/additions/opinions/<fingerprint>.pdf, committed to the repository
 // with them, and are not part of the rebuild (issue #1, "Shape").
 //
@@ -7,9 +9,10 @@
 // tool reads, a kept copy may have been changed by anything on this computer
 // (ADR 0004), so the tool checks it again before showing it, and the Reader
 // says so when it no longer matches. A copy that matches is the one the
-// additions file names. That file is under the same accepted limit as every
-// addition (issue #1): a program that rewrote both it and the copy would pass
-// this check, and only git history would show it. Nothing here vouches for
+// additions file or the suggestions file names. Both files are under the
+// same accepted limit as every addition (issue #1): a program that rewrote
+// one of them and the copy would pass this check, and only git history would
+// show it. Nothing here vouches for
 // the opinion itself.
 //
 // One copy that cannot be read is reported and set aside; it never stops the

@@ -1,5 +1,6 @@
 // Opinion files (issue #1, "Shape"; issue #24): fetches an opinion's PDF when
-// the lawyer pins a case, from the Judiciary's site or CourtListener only. It
+// the lawyer pins a case or opens a suggested case (issue #71), from the
+// Judiciary's site or CourtListener only. It
 // is one of the tool's two kinds of outside call (ADR 0001). It runs here, on
 // the lawyer's computer, never in the browser, only at the lawyer's click, and
 // the request carries only the opinion's address: no cookie, no referrer, and
@@ -100,7 +101,7 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
       }
       const bytes = await bodyOf(response);
       if (bytes === undefined) return { kind: "not fetched", reason: `the file is larger than ${LARGEST_OPINION / 1024 / 1024} MB.` };
-      if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return { kind: "not fetched", reason: "what the site sent is not a PDF." };
+      if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return { kind: "not fetched", reason: "what the site sent is not a PDF, so there is no opinion file at that address: it may be a page about the case, not the opinion itself." };
       return { kind: "fetched", bytes, from: current };
     }
     return { kind: "not fetched", reason: `the site sent the tool on more than ${MOST_REDIRECTS} times.` };

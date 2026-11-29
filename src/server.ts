@@ -24,7 +24,8 @@ import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
 import { samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
 import { CANNOT_BE_ACCEPTED_UNSEEN, type Opened, type Suggestions } from "./library/suggestions.ts";
-import { caseDetailsOf } from "./library/case-details.ts";
+import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
+import { isLine } from "./library/attached.ts";
 import type { Change } from "./library/plain-files.ts";
 import { isFingerprint } from "./library/kept-copies.ts";
 import { fetchOpinion } from "./library/opinions.ts";
@@ -460,8 +461,11 @@ export async function serve(
       if (suggested.keptCopy) return shownAt(suggested.keptCopy.sha256);
       const fetched = await fetchOpinion(suggested.link, options.opinionStandIn);
       // The kept copy names the address its bytes came from, which a site may have moved from the link; the link stays the agent's.
-      const opened: Opened =
-        fetched.kind === "fetched" ? { keptCopy: { from: fetched.from, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) } } : { noCopyBecause: fetched.reason };
+      // An address longer than any link the tool keeps cannot be recorded, so nothing is kept from it.
+      let opened: Opened;
+      if (fetched.kind !== "fetched") opened = { noCopyBecause: fetched.reason };
+      else if (!isLine(fetched.from, CASE_LIMITS.link)) opened = { noCopyBecause: `the site sent the tool on to an address longer than ${CASE_LIMITS.link} characters, which it does not keep.` };
+      else opened = { keptCopy: { from: fetched.from, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) } };
       const change = await suggestions.recordOpened(on.body.shortName, identity, suggested.citation, opened);
       // A copy kept for a suggestion that is then gone stays where it is, served only while something names it.
       if (change.kind === "refused") return refuse(change.status, change.reason, on);
