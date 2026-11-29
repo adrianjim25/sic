@@ -604,6 +604,78 @@ test("a dismissal sent while an acceptance waits for the additions file's lock i
   assert.equal((await storedPinnedCases(library)).length, 1);
 });
 
+test("a second copy of the tool on the same Library does not dismiss a suggestion whose case the first pinned before it stopped", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool: first, library } = await toolWith(t, site);
+  await suggest(await connect(first, t));
+  await open(first);
+  const [left] = await storedSuggestions(library);
+  // The second copy starts now, so what it holds of the additions file says nothing is pinned.
+  const { tool: second } = await toolWith(t, site, library);
+
+  // The first copy pinned the case and stopped before it marked the suggestion: the additions file as it left it.
+  const pinned = {
+    identity: IDENTITY,
+    addressAtTheTime: "huertos 6",
+    name: A_CASE.case_name,
+    citation: A_CASE.citation,
+    court: A_CASE.court,
+    decided: A_CASE.decided,
+    judiciary: JUDICIARY_LINK,
+    holds: HOLDS,
+    pinnedOn: todayHere(),
+    keptCopy: left.keptCopy,
+    suggestedBy: { agent: left.agent, leftAt: left.leftAt },
+  };
+  await writeFile(join(library, "additions", "huertos.json"), JSON.stringify({ pinnedCases: [pinned] }));
+  const before = await written(library);
+
+  // Dismissed from the second copy, from a page it showed before: refused, as the file on disk says the case is pinned from it.
+  const dismissed = await post(second, "/suggestions/dismiss", new URLSearchParams({ identity: IDENTITY, citation: A_CASE.citation }));
+  assert.equal(dismissed.status, 409);
+  assert.match(visibleText(await dismissed.text()), /That suggestion was already accepted: its case is pinned from it\. Nothing was changed\./);
+  assert.deepEqual(await written(library), before, "nothing was written");
+
+  // Accepting it again from the second copy completes the decision.
+  assert.equal((await acceptByHand(second)).status, 303);
+  assert.deepEqual((await storedSuggestions(library))[0].decision, { made: "accepted", on: todayHere() });
+  assert.deepEqual(await storedPinnedCases(library), [pinned]);
+});
+
+test("a kept copy changed or removed while an acceptance waits for the locks is checked again, and neither file is written", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  for (const what of ["changed", "removed"] as const) {
+    const { tool, library } = await toolWith(t, site);
+    await suggest(await connect(tool, t));
+    await open(tool);
+    const form = await acceptForm(tool);
+    form.fields.set("holds", HOLDS);
+    const files = async () => ({ additions: (await written(library)).additions, suggestions: (await written(library)).suggestions });
+    const before = await files();
+
+    // Another copy of the tool, still running, holds the additions file's lock while the acceptance waits for it.
+    const additionsLock = join(library, "additions", "huertos.json.lock");
+    await writeFile(additionsLock, String(process.pid));
+    const accepting = post(tool, form.action, form.fields);
+    const suggestionsLock = join(library, "suggestions", "huertos.json.lock");
+    for (let tries = 0; await access(suggestionsLock).then(() => false, () => true); tries++) {
+      assert.ok(tries < 200, "the acceptance holds the suggestions file's lock");
+      await wait(10);
+    }
+    const kept = join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`);
+    if (what === "changed") await writeFile(kept, Buffer.from("%PDF-1.4\n% otra opinión, puesta en su lugar\n%%EOF\n", "latin1"));
+    else await rm(kept);
+    await rm(additionsLock);
+
+    const response = await accepting;
+    assert.equal(response.status, 409, what);
+    const reason = what === "changed" ? "no longer matches the fingerprint recorded when it was fetched" : "is missing from the additions folder";
+    assert.match(visibleText(await response.text()), new RegExp(`The kept copy of the opinion ${reason}, so it may not be the copy you saw\\. Restore it from git before you accept the suggestion\\. Nothing was accepted\\.`));
+    assert.deepEqual(await files(), before, `neither file is written when the copy was ${what}`);
+    await tool.stop();
+  }
+});
+
 test("a case pinned by hand does not settle a suggestion of the same case: it still waits, for the lawyer to dismiss", async (t) => {
   const site = await standIn(t, { [OPINION_PATH]: OPINION });
   const { tool } = await toolWith(t, site);

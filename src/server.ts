@@ -25,7 +25,7 @@ import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
-import { samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
+import { notTheCopySeen, samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
 import { CANNOT_BE_ACCEPTED_UNSEEN, type Opened, type Suggestions } from "./library/suggestions.ts";
 import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
 import { isLine } from "./library/attached.ts";
@@ -575,10 +575,8 @@ export async function serve(
       // The copy must still be the one the lawyer saw, byte for byte.
       const kept = await additions.keptCopies.read(keptCopy.sha256);
       await additions.keptCopies.check([keptCopy.sha256]);
-      if (kept.state !== "matches") {
-        const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[kept.state];
-        return refuse(409, `The kept copy of the opinion ${what}, so it may not be the copy you saw. Restore it from git before you accept the suggestion. Nothing was accepted.`, on);
-      }
+      // Checked again once both files' locks are held (Additions.pinAcceptedCase); checked here so nothing waits for a lock in vain.
+      if (kept.state !== "matches") return refuse(409, notTheCopySeen(kept.state), on);
       const acceptedOn = today();
       const change = await suggestions.acceptCase(shortName, identity, suggested.citation, keptCopy.sha256, acceptedOn, (inFile) =>
         // Built from the suggestion as its file holds it under the lock. Only the agent's name and the moment are

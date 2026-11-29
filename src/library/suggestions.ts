@@ -86,8 +86,13 @@ export interface Decision {
 /** What opening a suggested case came to: the copy of its opinion kept, or why none could be fetched. */
 export type Opened = { keptCopy: KeptCopy } | { noCopyBecause: string };
 
-/** Whether a case is pinned to a provision from the suggestion left on it by `agent` at `leftAt`, with the kept copy named `sha256`. */
-export type PinnedFrom = (identity: string, agent: string, leftAt: string, sha256: string) => boolean;
+/** The pinned cases, as far as a suggestion needs them: the lawyer's additions (Additions). */
+export interface PinnedFrom {
+  /** Whether a case is pinned to a provision from the suggestion left on it by `agent` at `leftAt`, with the kept copy named `sha256`. */
+  holdsCaseFrom(identity: string, agent: string, leftAt: string, sha256: string): boolean;
+  /** Reads the pinned cases again from their files, as another copy of the tool may have pinned one. */
+  refresh(): Promise<void>;
+}
 
 /** A suggested case as an agent sends it, before it is attached to a provision and timed. */
 export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt" | "keptCopy" | "noCopyBecause" | "decision">;
@@ -111,7 +116,7 @@ export class Suggestions {
   private readonly files: PlainFiles<SuggestionsFile>;
   /** The short name of every body of law the Library holds, each with a file. */
   private readonly shortNames: string[];
-  /** Whether a suggested case's case is pinned from it, with its kept copy, so that it counts as accepted. */
+  /** The pinned cases, to tell whether a suggested case's case is pinned from it, so that it counts as accepted. */
   private readonly pinnedFrom: PinnedFrom;
 
   private constructor(libraryDir: string, library: Library, pinnedFrom: PinnedFrom) {
@@ -130,8 +135,8 @@ export class Suggestions {
 
   /**
    * Reads the suggestions file of each body of law the Library holds. A
-   * missing file is a body of law with no suggestions. `pinnedFrom` says
-   * whether a case is pinned from a suggestion (Additions.holdsCaseFrom).
+   * missing file is a body of law with no suggestions. `pinnedFrom` gives the
+   * pinned cases (Additions), to tell whether a case is pinned from a suggestion.
    */
   static async read(libraryDir: string, library: Library, pinnedFrom: PinnedFrom): Promise<Suggestions> {
     const suggestions = new Suggestions(libraryDir, library, pinnedFrom);
@@ -175,7 +180,7 @@ export class Suggestions {
 
   /** Whether a suggested case's case is pinned to its provision from it, with its kept copy: then it counts as accepted. */
   private isPinnedFrom(suggested: SuggestedCase): boolean {
-    return suggested.keptCopy !== undefined && this.pinnedFrom(suggested.identity, suggested.agent, suggested.leftAt, suggested.keptCopy.sha256);
+    return suggested.keptCopy !== undefined && this.pinnedFrom.holdsCaseFrom(suggested.identity, suggested.agent, suggested.leftAt, suggested.keptCopy.sha256);
   }
 
   /** The suggested case with this citation, however it is written (sameCaseKey), waiting on a provision or rule group; undefined when none waits there or the lawyer has decided on it. */
@@ -251,7 +256,10 @@ export class Suggestions {
    * nothing.
    */
   dismissCase(shortName: string, identity: string, citation: string, on: string): Promise<Change> {
-    return this.files.change(shortName, (file) => {
+    return this.files.change(shortName, async (file) => {
+      // The additions file as it is now, read while this lock is held: another copy of the tool may have pinned the
+      // case from this suggestion and stopped before it marked it, and then it was accepted.
+      await this.pinnedFrom.refresh();
       const suggested = file.cases.find(sameCase(identity, citation));
       if (!suggested) return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
       if (suggested.decision) return refused(409, `That suggestion was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was changed.`);
@@ -278,6 +286,8 @@ export class Suggestions {
    */
   acceptCase(shortName: string, identity: string, citation: string, sha256: string, on: string, pin: (suggested: SuggestedCase) => Promise<Change>): Promise<Change> {
     return this.files.change(shortName, async (file) => {
+      // The additions file as it is now, read while this lock is held: another copy of the tool may have pinned the case.
+      await this.pinnedFrom.refresh();
       const suggested = file.cases.find(sameCase(identity, citation));
       if (!suggested || this.held.get(identity) !== shortName) return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was accepted.`);
       if (suggested.decision) return refused(409, `The suggestion of ${citation} was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was accepted.`);

@@ -27,7 +27,7 @@ import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
 import type { Library } from "./build.ts";
 import { caseDetailsOf, citationKey, type CaseDetails } from "./case-details.ts";
-import { isFingerprint, KEPT_COPY_FIELDS, KeptCopies, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
+import { isFingerprint, KEPT_COPY_FIELDS, KeptCopies, keptCopyOf, type KeptCopy, type KeptCopyState } from "./kept-copies.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
 import { isObject } from "./record.ts";
 import { SUGGESTION_LIMITS } from "./suggestions.ts";
@@ -102,11 +102,14 @@ export type AdditionsProblems = FileProblems;
 export class Additions {
   private readonly held: Set<string>;
   private readonly files: PlainFiles<AdditionsFile>;
+  /** The short name of every body of law the Library holds, each with a file. */
+  private readonly shortNames: string[];
   /** The pinned cases' kept copies of their opinions. */
   readonly keptCopies: KeptCopies;
 
   private constructor(libraryDir: string, library: Library) {
     this.keptCopies = new KeptCopies(join(libraryDir, ADDITIONS_FOLDER));
+    this.shortNames = library.bodiesOfLaw.map((body) => body.shortName);
     this.held = new Set(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => formatIdentity(n.identity))));
     this.files = new PlainFiles(libraryDir, {
       folder: ADDITIONS_FOLDER,
@@ -121,9 +124,18 @@ export class Additions {
   /** Reads the additions file of each body of law the Library holds. A missing file is a body of law with no additions. */
   static async read(libraryDir: string, library: Library): Promise<Additions> {
     const additions = new Additions(libraryDir, library);
-    await additions.files.read(library.bodiesOfLaw.map((body) => body.shortName));
+    await additions.files.read(additions.shortNames);
     await additions.keptCopies.check(additions.keptFingerprints());
     return additions;
+  }
+
+  /**
+   * Reads every file again, as another copy of the tool on the same Library
+   * may have changed one since: before the Reader shows them, and before a
+   * suggestion is decided on while its file's lock is held (issue #72).
+   */
+  refresh(): Promise<void> {
+    return this.files.refresh(this.shortNames);
   }
 
   /** Rises at every change, so a page rendered before it can be rendered again. */
@@ -280,15 +292,22 @@ export class Additions {
    * same suggestion, by an acceptance a stopped run did not finish, is left
    * as it is and counts as pinned, with nothing written: accepting again
    * completes the decision. Another case with the same citation, however it
-   * is written, is refused.
+   * is written, is refused; so is a kept copy that, checked again here with
+   * both files' locks held, is no longer the one fetched.
    */
   pinAcceptedCase(shortName: string, pinned: PinnedCase & { suggestedBy: SuggestedBy }): Promise<Change> {
     const problem = pinnedCaseOf(pinned);
     if (typeof problem === "string") return Promise.resolve(refused(500, `The pinned case could not be kept: it ${problem} Nothing was accepted.`));
-    return this.files.change(shortName, (file) => {
+    return this.files.change(shortName, async (file) => {
       if (file.pinnedCases.some(pinnedFrom(pinned.identity, pinned.suggestedBy, pinned.keptCopy?.sha256))) return { kind: "made" };
       if (file.pinnedCases.some(samePinnedCase(pinned.identity, pinned.citation))) {
         return refused(409, `${pinned.citation} is already pinned to ${pinned.addressAtTheTime}. Nothing was accepted.`);
+      }
+      // The copy may have been changed or removed while this waited for the locks.
+      if (pinned.keptCopy) {
+        const kept = await this.keptCopies.read(pinned.keptCopy.sha256);
+        await this.keptCopies.check([pinned.keptCopy.sha256]);
+        if (kept.state !== "matches") return refused(409, notTheCopySeen(kept.state));
       }
       file.pinnedCases.push(pinned);
       return undefined;
@@ -340,6 +359,12 @@ function sameLink(from: string, to: string): (link: AlsoReadLink) => boolean {
 export function samePinnedCase(identity: string, citation: string): (pinned: PinnedCase) => boolean {
   const key = citationKey(citation);
   return (pinned) => pinned.identity === identity && citationKey(pinned.citation) === key;
+}
+
+/** Why a suggested case is not accepted when its kept copy is no longer the one fetched, which the lawyer saw. */
+export function notTheCopySeen(state: Exclude<KeptCopyState, "matches">): string {
+  const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[state];
+  return `The kept copy of the opinion ${what}, so it may not be the copy you saw. Restore it from git before you accept the suggestion. Nothing was accepted.`;
 }
 
 /** Whether a pinned case is the one pinned to this provision from the suggestion left by this agent at this moment, with this kept copy. */
