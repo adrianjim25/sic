@@ -98,6 +98,10 @@ h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; 
   margin: 0 0 1.5rem;
 }
 .compilers-notes .label { font: 600 0.75rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
+/* A compiler's note kept with a provision, on its card below the text. */
+.compilers-note { color: var(--muted); font-size: 0.85rem; border-left: 3px solid var(--rule); padding-left: 0.75rem; margin: 0.75rem 0; }
+.compilers-note p { margin: 0.2rem 0; }
+.compilers-note .label { font: 600 0.7rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
 
 .empty { color: var(--muted); }
 
