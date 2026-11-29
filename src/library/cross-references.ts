@@ -458,7 +458,7 @@ function readMatch(definition: BodyOfLawDefinition, match: Match, range: RegExp 
 /** The items a group of a match lists, with ranges told apart. A label standing alone continues the number before it. */
 function itemsIn(definition: BodyOfLawDefinition, group: { text: string; start: number }, range: RegExp): Piece[] {
   const label = labelPattern(definition.incisos);
-  const token = new RegExp(`(?<number>${definition.provision.number.source})(?<labels>(?:\\s?${label})*)|(?<bare>${label}(?:\\s?${label})*)`, "gu");
+  const token = itemPattern(definition);
   const pieces: Piece[] = [];
   let previous: Item | undefined;
   let gapStart = 0;
@@ -482,6 +482,12 @@ function itemsIn(definition: BodyOfLawDefinition, group: { text: string; start: 
     previous = item;
   }
   return pieces;
+}
+
+/** One item a cross-reference lists: a provision's number, perhaps with labels, or labels standing alone. */
+export function itemPattern(definition: BodyOfLawDefinition): RegExp {
+  const label = labelPattern(definition.incisos);
+  return new RegExp(`(?<number>${definition.provision.number.source})(?<labels>(?:\\s?${label})*)|(?<bare>${label}(?:\\s?${label})*)`, "gu");
 }
 
 /** An inciso label as the definition prints it, with no groups: "\(\s*[0-9a-z]+\s*\)". A body of law without incisos has a pattern that matches nothing. */

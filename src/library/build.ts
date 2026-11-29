@@ -52,7 +52,7 @@ import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
-import { checkPatterns, linkCrossReferences } from "./cross-references.ts";
+import { checkPatterns, itemPattern, linkCrossReferences } from "./cross-references.ts";
 import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
 import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
@@ -406,6 +406,22 @@ export function serializeLibrary(library: Library): string {
  * the base text can be read.
  */
 function checkDefinition(folder: string, definition: BodyOfLawDefinition): ReturnType<typeof checkPatterns> {
+  // A pattern that compiles alone may not where the build puts it, as one that names a group the build's own pattern also names.
+  const compiles = (field: string, compose: () => void) => {
+    try {
+      compose();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new BuildError(`"${field}" is a pattern that does not compile where the build puts it: ${error.message}`);
+    }
+  };
+  compiles("provision.number", () => {
+    headingPattern(definition.provision);
+    itemPattern(definition);
+  });
+  definition.structure.forEach((level, i) => compiles(`structure[${i}].number`, () => headingPattern(level)));
+  const { ruleGroups } = definition;
+  if (ruleGroups) compiles("ruleGroups.member", () => memberPattern(ruleGroups.member));
   if (definition.shortName !== folder) {
     throw new BuildError(`The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`);
   }
@@ -863,7 +879,7 @@ function tellRuleGroupsApart(
   entries: Entry[],
 ): { ruleGroups: Entry[]; provisions: Entry[] } {
   if (!definition.ruleGroups) return { ruleGroups: [], provisions: entries };
-  const member = new RegExp(`^(?:${definition.ruleGroups.member.source})$`, "u");
+  const member = memberPattern(definition.ruleGroups.member);
 
   let head: Entry | undefined;
   for (const entry of entries) {
@@ -1073,6 +1089,11 @@ function readHeading(pattern: RegExp, line: string): { number: string; name: str
 }
 
 /** A whole heading line: word, number, separator, then an optional name. */
+/** A rule group member's whole number, in the form the definition gives. */
+function memberPattern(member: RegExp): RegExp {
+  return new RegExp(`^(?:${member.source})$`, "u");
+}
+
 function headingPattern(form: HeadingForm): RegExp {
   return new RegExp(
     `^${escapeRegExp(form.word)}\\s+(?<number>${form.number.source})${escapeRegExp(form.separator)}(?:\\s+(?<name>.*\\S))?\\s*$`,

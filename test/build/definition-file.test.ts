@@ -172,3 +172,16 @@ test("a definition the schema takes but the build's own checks do not is refused
   assert.match(await withHuertosRefused((d) => (objectIn(d.secondCite, "secondCite").styles = [])), /declares a second cite with no written style/u);
   assert.match(await withHuertosRefused((d) => (d.shortName = "otra")), /names the body of law "otra"; its folder must have the same name/u);
 });
+
+test("a pattern that compiles alone but not where the build puts it is refused, with the field named; the other body of law is still served", async () => {
+  // Codex review of #85, round 2: a number pattern naming its own "number" group compiled alone, then stopped the
+  // whole build where the build wraps it in a group of that name.
+  assert.match(
+    await withHuertosRefused((d) => (provisionOf(d).number = "(?<number>\\d+(?:-[A-Z])?)")),
+    /"provision\.number" is a pattern that does not compile where the build puts it: /u,
+  );
+  assert.match(
+    await withHuertosRefused((d) => (objectIn(listIn(d.structure, "structure")[0], "a level").number = "(?<name>[IVXLC]+)")),
+    /"structure\[0\]\.number" is a pattern that does not compile where the build puts it: /u,
+  );
+});
