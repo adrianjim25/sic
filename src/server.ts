@@ -14,7 +14,8 @@
 // dismisses a suggestion from its tray (issue #70), a write like any other.
 // Opening a suggested case (issue #71) is the other outside call for an
 // opinion: it fetches and keeps the opinion's PDF, so it is a writing request
-// too.
+// too. Accepting a suggested case (issue #72) writes both files: it pins the
+// case in the lawyer's additions and marks the suggestion as accepted.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -141,6 +142,14 @@ export async function serve(
         return;
       }
       void openSuggestion(request, response);
+      return;
+    }
+    if (target?.pathname === "/suggestions/accept") {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void acceptSuggestion(request, response);
       return;
     }
     if (target?.pathname === "/suggestions/dismiss") {
@@ -506,6 +515,90 @@ export async function serve(
       // The message names what failed, never what was sent.
       console.error(`Opening a suggested case failed: ${error instanceof Error ? error.message : error}`);
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggested case could not be opened.\n");
+      else response.destroy();
+    }
+  };
+
+  /**
+   * Accepts a suggested case as a pinned case (issue #72), from the form in
+   * its tray: the pin-a-case form, filled with the agent's details for the
+   * lawyer to correct, and with the note on what the case holds left for the
+   * lawyer to write. Nothing is fetched: the pinned case keeps the copy fetched
+   * when the suggestion was opened, the one the page showed, checked here
+   * again against its fingerprint, and records which agent left the
+   * suggestion and when. The case is pinned first and the suggestion marked
+   * as accepted after, so a run stopped between the two leaves both in sight:
+   * the pinned case, and the suggestion still waiting, to dismiss. If the
+   * mark is refused, because the suggestion was decided meanwhile in another
+   * tab or another copy of the tool, the case just pinned is removed again,
+   * so a refusal leaves nothing written.
+   */
+  const acceptSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was accepted.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, "The request to accept did not come from a form on the Reader's page. Nothing was accepted.");
+      }
+      const form = await formOf(request);
+      if (form === undefined) return refuse(413, "The request to accept sent more than a form on the Reader's page holds. Nothing was accepted.");
+      const on = heldWithIdentity(build, form.get("identity") ?? "");
+      if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was accepted.");
+      const shortName = on.body.shortName;
+      const identity = formatIdentity(on.numbered.identity);
+      const address = formatAddress(on.numbered.address);
+      // Another copy of the tool, or a hand edit, may have changed the suggestion since the page was shown.
+      await suggestions.refresh();
+      const named = (form.get("suggestedCitation") ?? "").trim();
+      const suggested = suggestions.pendingCase(identity, named);
+      if (!suggested) return refuse(404, `No suggestion of ${named} waits on ${address}. Nothing was accepted.`, on);
+      const keptCopy = suggested.keptCopy;
+      if (!keptCopy) return refuse(409, `${CANNOT_BE_ACCEPTED_UNSEEN} Open it from its card first. Nothing was accepted.`, on);
+      // The copy the pinned case keeps is the one the page showed, never one put in its place since.
+      if (form.get("keptCopy") !== keptCopy.sha256) {
+        return refuse(409, `The kept copy of ${suggested.citation} has changed since this page showed it. Read it again before you accept the suggestion. Nothing was accepted.`, on);
+      }
+      // The details as the lawyer left them in the form, checked as a case pinned by hand is.
+      const details = caseDetailsOf((name) => form.get(name));
+      if (typeof details === "string") return refuse(400, `${details} Nothing was accepted.`, on);
+      // Checked again when the case is written; checked here so the lawyer is told in the same words as for a case pinned by hand.
+      if (additions.pinnedTo(identity).some(samePinnedCase(identity, details.citation))) return refuse(409, `${details.citation} is already pinned to ${address}. Nothing was accepted.`, on);
+      // The copy must still be the one the lawyer saw, byte for byte.
+      const kept = await additions.keptCopies.read(keptCopy.sha256);
+      await additions.keptCopies.check([keptCopy.sha256]);
+      if (kept.state !== "matches") {
+        const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[kept.state];
+        return refuse(409, `The kept copy of the opinion ${what}, so it may not be the copy you saw. Restore it from git before you accept the suggestion. Nothing was accepted.`, on);
+      }
+      const acceptedOn = today();
+      // Only the agent's name and the moment are carried over: never the agent's line on why the case matters.
+      const pinned: PinnedCase = { identity, addressAtTheTime: address, ...details, pinnedOn: acceptedOn, keptCopy, suggestedBy: { agent: suggested.agent, leftAt: suggested.leftAt } };
+      const change = await additions.addPinnedCase(shortName, pinned);
+      if (change.kind === "refused") return refuse(change.status, change.reason, on);
+      const unpinned = async () => {
+        const removed = await additions.removeAcceptedCase(shortName, pinned);
+        if (removed.kind === "made") return "The case was not pinned, and the suggestion still waits.";
+        console.error(`A suggested case was pinned, but the suggestion could not be marked as accepted and the pinned case could not be removed: ${removed.reason}`);
+        return `The case stays pinned, and could not be removed: ${removed.reason} Remove it from the additions file by hand, or dismiss the suggestion.`;
+      };
+      let accepted: Change;
+      try {
+        accepted = await suggestions.acceptCase(shortName, identity, suggested.citation, keptCopy.sha256, acceptedOn);
+      } catch (error) {
+        // The case is removed again if it can be; the failure to mark the suggestion is what is reported.
+        await unpinned().catch((failure: unknown) => console.error(`Removing a pinned case whose suggestion could not be marked as accepted failed: ${failure instanceof Error ? failure.message : failure}`));
+        throw error;
+      }
+      if (accepted.kind === "refused") return refuse(accepted.status, `${accepted.reason} ${await unpinned()}`, on);
+      response.writeHead(303, { location: `/?shown=${keptCopy.sha256}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Accepting a suggested case failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggested case could not be accepted.\n");
       else response.destroy();
     }
   };

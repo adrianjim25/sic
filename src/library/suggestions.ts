@@ -16,7 +16,9 @@
 // The lawyer decides on each in the Reader, and the decision is written on the
 // suggestion, which stays in the file: a dismissed one (issue #70) is kept,
 // marked with the date, so git keeps it and the same suggestion is not shown
-// again. Only the Reader shows them: no agent answer ever carries one. The
+// again. An accepted one (issue #72) is kept the same way, marked with the
+// date, while the pinned case made from it goes to the lawyer's additions.
+// Only the Reader shows them: no agent answer ever carries one. The
 // Reader also writes what opening a suggested case came to (issue #71): the
 // kept copy of its opinion or why none could be fetched. The copy itself is
 // kept beside the pinned cases' copies (kept-copies.ts), named by its
@@ -71,11 +73,10 @@ export type SuggestedCase = Attached & {
 
 /**
  * What the lawyer decided on a suggestion, on which day, written as
- * 2026-11-29. Dismissing is the one decision so far; accepting (#72, #73)
- * joins as another.
+ * 2026-11-29: dismissed (issue #70), or accepted as a pinned case (issue #72).
  */
 export interface Decision {
-  made: "dismissed";
+  made: "dismissed" | "accepted";
   on: string;
 }
 
@@ -239,6 +240,26 @@ export class Suggestions {
   }
 
   /**
+   * Marks the case suggested with this citation for this provision as
+   * accepted on `on`, at the lawyer's click in the Reader (issue #72), so it
+   * leaves the tray and is not shown again. Refused when it is no longer in
+   * its body of law's file, when the lawyer has already decided on it, or when
+   * its kept copy is no longer the one named `sha256`, the copy shown on the
+   * page the lawyer accepted it from: the pinned case keeps that copy. The
+   * caller pins the case first, and removes it again if this is refused.
+   */
+  acceptCase(shortName: string, identity: string, citation: string, sha256: string, on: string): Promise<Change> {
+    return this.files.change(shortName, (file) => {
+      const suggested = file.cases.find(sameCase(identity, citation));
+      if (!suggested || this.held.get(identity) !== shortName) return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was accepted.`);
+      if (suggested.decision) return refused(409, `The suggestion of ${citation} was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was accepted.`);
+      if (suggested.keptCopy?.sha256 !== sha256) return refused(409, `The kept copy of ${citation} has changed since this page showed it. Read it again before you accept the suggestion. Nothing was accepted.`);
+      suggested.decision = { made: "accepted", on };
+      return undefined;
+    });
+  }
+
+  /**
    * A waiting entry that names a provision the Library does not hold, or one
    * of another body of law, as a problem: it is kept in the file and not
    * shown. One the lawyer has decided on is never shown, so it is no problem.
@@ -394,7 +415,7 @@ function suggestedCaseOf(value: unknown): SuggestedCase | string {
   }
   if (value.decision !== undefined) {
     const decision = decisionOf(value.decision);
-    if (!decision) return `has a "decision" the tool does not know: it is not "dismissed" with the date it was made, written as 2026-11-29.`;
+    if (!decision) return `has a "decision" the tool does not know: it is not "dismissed" or "accepted" with the date it was made, written as 2026-11-29.`;
     suggested.decision = decision;
   }
   return suggested;
@@ -403,6 +424,6 @@ function suggestedCaseOf(value: unknown): SuggestedCase | string {
 /** A decision as the file holds it, or undefined when it is not one the tool knows. */
 function decisionOf(value: unknown): Decision | undefined {
   if (!isObject(value) || unknownFieldOf(value, ["made", "on"]) !== undefined) return undefined;
-  if (value.made !== "dismissed" || !isCalendarDate(value.on)) return undefined;
+  if ((value.made !== "dismissed" && value.made !== "accepted") || !isCalendarDate(value.on)) return undefined;
   return { made: value.made, on: value.on };
 }

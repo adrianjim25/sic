@@ -57,7 +57,7 @@ import {
 } from "../library/status.ts";
 import type { BodyOfLawWatch, MeasureNotice, Watch } from "../library/watch.ts";
 import { LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type PageComparison, type PinnedCase } from "../library/additions.ts";
-import { CASE_LIMITS } from "../library/case-details.ts";
+import { CASE_LIMITS, type CaseDetails } from "../library/case-details.ts";
 import { siteOf } from "../library/opinions.ts";
 import type { FileProblems } from "../library/plain-files.ts";
 import { CANNOT_BE_ACCEPTED_UNSEEN, type SuggestedCase, type Suggestions } from "../library/suggestions.ts";
@@ -770,6 +770,46 @@ ${opening}
 </li>`;
 }
 
+/**
+ * The fields of the pin-a-case form, each filled with `values` where one is
+ * given: the lawyer's own form (issue #24), empty, and the form that accepts
+ * a suggested case (issue #72), filled with the agent's details.
+ */
+function renderCaseFields(values: Partial<Record<keyof CaseDetails, string>>): string {
+  const field = (label: string, name: keyof CaseDetails, attributes: string) => {
+    const value = values[name];
+    return `<label>${label} <input name="${name}" ${attributes}${value === undefined ? "" : ` value="${escapeHtml(value)}"`} autocomplete="off"></label>`;
+  };
+  return `${field("Case name", "name", `required maxlength="${CASE_LIMITS.name}"`)}
+${field("Citation", "citation", `required maxlength="${CASE_LIMITS.citation}" placeholder="2026 TSPR 41"`)}
+${field("Court", "court", `required maxlength="${CASE_LIMITS.court}"`)}
+${field("Decided", "decided", 'type="date" required')}
+${field("CourtListener link", "courtListener", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="The case's page on CourtListener"`)}
+${field("The Judiciary's link", "judiciary", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="https://dts.poderjudicial.pr/ts/…pdf"`)}
+${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}`;
+}
+
+/**
+ * The form that accepts a suggested case as a pinned case (issue #72): the
+ * pin-a-case form, filled with the agent's details for the lawyer to correct,
+ * the opinion's link in its own site's field. The note on what the case holds
+ * is left empty: it is the lawyer's own, and never the agent's line on why
+ * the case matters. It names the suggestion as the file does, by its
+ * provision and its citation as the agent gave it, so the lawyer may correct
+ * the citation the pinned case keeps, and carries the fingerprint of the kept
+ * copy shown, so the case is pinned only with the copy the lawyer saw.
+ */
+function renderAcceptForm(suggested: SuggestedCase, identity: string): string {
+  const site = siteOf(suggested.link) === "judiciary" ? "judiciary" : "courtListener";
+  const fields = renderCaseFields({ name: suggested.name, citation: suggested.citation, court: suggested.court, decided: suggested.decided, [site]: suggested.link });
+  return `<details class="accept-suggestion-form"><summary>Accept as a pinned case</summary>
+<form class="accept-suggestion" method="post" action="/suggestions/accept"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="suggestedCitation" value="${escapeHtml(suggested.citation)}">${suggested.keptCopy ? `<input type="hidden" name="keptCopy" value="${suggested.keptCopy.sha256}">` : ""}
+${fields}
+<div class="accept-explained">Accepting pins this case to the provision with the copy kept above, and records that it began as this agent's suggestion. Correct anything the agent got wrong. Write what it holds yourself: the agent's line on why it matters is not carried over.</div>
+<button type="submit">Accept and pin</button></form>
+</details>`;
+}
+
 /** The id of an address's card, or of an inciso's first paragraph: "rpc-52.2", "rpc-52.2(e)". */
 function idOf(address: Address): string {
   return `${anchorOf(address)}${address.inciso ?? ""}`;
@@ -940,18 +980,11 @@ ${items.join("\n")}
     const identity = formatIdentity(provision.identity);
     const items = this.additions.pinnedTo(identity).map((pinned) => this.renderPinnedCase(pinned));
     const list = items.length === 0 ? "" : `\n<ul>\n${items.join("\n")}\n</ul>`;
-    const field = (label: string, name: string, attributes: string) => `<label>${label} <input name="${name}" ${attributes} autocomplete="off"></label>`;
     return `<div class="pinned-cases addition" data-whose="lawyer"${items.length === 0 ? " data-empty" : ""}>
 <span class="label">Pinned cases <span class="whose">your choice, not vouched for</span></span>${list}
 <details class="pin-case-form"><summary>Pin a case</summary>
 <form class="pin-case" method="post" action="/additions/pinned/add"><input type="hidden" name="identity" value="${escapeHtml(identity)}">
-${field("Case name", "name", `required maxlength="${CASE_LIMITS.name}"`)}
-${field("Citation", "citation", `required maxlength="${CASE_LIMITS.citation}" placeholder="2026 TSPR 41"`)}
-${field("Court", "court", `required maxlength="${CASE_LIMITS.court}"`)}
-${field("Decided", "decided", 'type="date" required')}
-${field("CourtListener link", "courtListener", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="The case's page on CourtListener"`)}
-${field("The Judiciary's link", "judiciary", `type="url" maxlength="${CASE_LIMITS.link}" placeholder="https://dts.poderjudicial.pr/ts/…pdf"`)}
-${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}
+${renderCaseFields({})}
 <div class="pin-explained">Pinning fetches the opinion's PDF from the Judiciary's link, or else the CourtListener link, and keeps it here with this case. Only the opinion's address is sent.</div>
 <button type="submit">Pin and fetch the opinion</button></form>
 </details>
@@ -971,8 +1004,12 @@ ${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}
     } else {
       copy = this.renderKeptCopy(pinned.keptCopy, pinned.name, "The links above still open the opinion on its site.");
     }
+    // A case that began as an agent's suggestion says so, with the agent's name and when it was left (issue #72).
+    const origin = pinned.suggestedBy
+      ? `\n<div class="suggested-by">Began as a suggestion left by <span class="agent">${escapeHtml(pinned.suggestedBy.agent)}</span> at ${renderMoment(pinned.suggestedBy.leftAt)}; you accepted it on ${escapeHtml(pinned.pinnedOn)}.</div>`
+      : "";
     return `<li class="pinned-case"><span class="case-name">${escapeHtml(pinned.name)}</span>, <span class="citation">${escapeHtml(pinned.citation)}</span> (<span class="court">${escapeHtml(pinned.court)}</span>, <time datetime="${escapeHtml(pinned.decided)}">${escapeHtml(pinned.decided)}</time>)
-<span class="holds">${escapeHtml(pinned.holds)}</span>
+<span class="holds">${escapeHtml(pinned.holds)}</span>${origin}
 <span class="case-links">${caseLinks.join(" · ")}</span>
 ${copy}
 <div class="not-vouched">${NOT_VOUCHED_FOR}</div></li>`;
@@ -999,12 +1036,16 @@ ${copy}
 
   /**
    * What opening a suggested case shows in its tray (issue #71): its kept
-   * copy once one is kept; why the opinion could not be fetched, and that the
-   * suggestion cannot be accepted until it has been seen, with the button to
-   * try again; or, before it is opened, the button that opens it.
+   * copy once one is kept, with the form that accepts it (issue #72) while the
+   * copy still matches its fingerprint; why the opinion could not be fetched,
+   * and that the suggestion cannot be accepted until it has been seen, with
+   * the button to try again; or, before it is opened, the button that opens it.
    */
   private renderOpening(suggested: SuggestedCase, identity: string): string {
-    if (suggested.keptCopy) return this.renderKeptCopy(suggested.keptCopy, suggested.name, `The link above still opens the opinion on its site. ${CANNOT_BE_ACCEPTED_UNSEEN}`);
+    if (suggested.keptCopy) {
+      const copy = this.renderKeptCopy(suggested.keptCopy, suggested.name, `The link above still opens the opinion on its site. ${CANNOT_BE_ACCEPTED_UNSEEN}`);
+      return this.additions.keptCopies.stateOf(suggested.keptCopy.sha256) === "matches" ? `${copy}\n${renderAcceptForm(suggested, identity)}` : copy;
+    }
     const form = (label: string) =>
       `<form class="open-suggestion" method="post" action="/suggestions/open"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="citation" value="${escapeHtml(suggested.citation)}"><button type="submit">${label}</button></form>`;
     if (suggested.noCopyBecause !== undefined) {

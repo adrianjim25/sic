@@ -7,7 +7,9 @@
 // also-read link is kept in the file of the body of law it starts from, and a
 // pinned case in the file of the provision it is pinned to.
 // A pinned case's kept copy of the opinion is a file beside them
-// (kept-copies.ts).
+// (kept-copies.ts). A pinned case may begin as an agent's suggested case the
+// lawyer accepts (issue #72); it then records the agent's name and when the
+// suggestion was left, and nothing else of the suggestion.
 //
 // Each addition attaches to provision identities, never to addresses
 // (ADR 0003), and also records the address at the time it was made, so the
@@ -28,7 +30,8 @@ import { caseDetailsOf, type CaseDetails } from "./case-details.ts";
 import { isFingerprint, KEPT_COPY_FIELDS, KeptCopies, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
 import { isObject } from "./record.ts";
-import { isCalendarDate } from "./watch.ts";
+import { SUGGESTION_LIMITS } from "./suggestions.ts";
+import { isCalendarDate, isTimestamp } from "./watch.ts";
 
 export const ADDITIONS_FOLDER = "additions";
 
@@ -70,7 +73,15 @@ export type PinnedCase = Attached &
     keptCopy: KeptCopy | null;
     /** Why no copy is kept, when none is. */
     noCopyBecause?: string;
+    /** The suggestion the case began as, when the lawyer accepted an agent's suggested case (issue #72). A case pinned by hand has none. */
+    suggestedBy?: SuggestedBy;
   };
+
+/** Which agent left the suggestion a pinned case began as, by the name it gave, and when, written as 2026-11-28T14:05:00.000Z. */
+export interface SuggestedBy {
+  agent: string;
+  leftAt: string;
+}
 
 /** What one body of law's file holds. */
 interface AdditionsFile {
@@ -252,6 +263,29 @@ export class Additions {
     });
   }
 
+  /**
+   * Removes a pinned case just made from a suggested case, when the
+   * suggestion could not then be marked as accepted (issue #72), so accepting
+   * that is refused leaves no pinned case. Only that case is removed: the same
+   * provision and citation, pinned on the same day, from the same suggestion
+   * and with the same kept copy. Any other case is left as it is.
+   */
+  removeAcceptedCase(shortName: string, pinned: PinnedCase): Promise<Change> {
+    const ours = (other: PinnedCase) =>
+      samePinnedCase(pinned.identity, pinned.citation)(other) &&
+      other.pinnedOn === pinned.pinnedOn &&
+      other.keptCopy?.sha256 === pinned.keptCopy?.sha256 &&
+      other.suggestedBy !== undefined &&
+      other.suggestedBy.agent === pinned.suggestedBy?.agent &&
+      other.suggestedBy.leftAt === pinned.suggestedBy.leftAt;
+    return this.files.change(shortName, (file) => {
+      const at = file.pinnedCases.findIndex(ours);
+      if (at < 0) return refused(409, `${pinned.citation} is no longer pinned to ${pinned.addressAtTheTime} as it was just pinned, so it was not removed.`);
+      file.pinnedCases.splice(at, 1);
+      return undefined;
+    });
+  }
+
   /** Records that the lawyer compared a provision with its page on the given day. A later record replaces an earlier one; git keeps the history. */
   recordComparison(shortName: string, comparison: PageComparison): Promise<Change> {
     return this.files.change(shortName, (file) => {
@@ -391,7 +425,7 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
   return file;
 }
 
-const PINNED_CASE_FIELDS = ["identity", "addressAtTheTime", "name", "citation", "court", "decided", "courtListener", "judiciary", "holds", "pinnedOn", "keptCopy", "noCopyBecause"];
+const PINNED_CASE_FIELDS = ["identity", "addressAtTheTime", "name", "citation", "court", "decided", "courtListener", "judiciary", "holds", "pinnedOn", "keptCopy", "noCopyBecause", "suggestedBy"];
 
 /** A pinned case as the file holds it, or what is wrong with it, said after "case 1 in "pinnedCases"". */
 function pinnedCaseOf(value: unknown): PinnedCase | string {
@@ -404,15 +438,28 @@ function pinnedCaseOf(value: unknown): PinnedCase | string {
   const details = caseDetailsOf((name) => value[name]);
   if (typeof details === "string") return `cannot be read: ${details}`;
   if (!isCalendarDate(value.pinnedOn)) return `does not have the date it was pinned, "pinnedOn", written as 2026-11-28.`;
+  // A case pinned before suggestions could be accepted has no "suggestedBy", and reads as it always did.
+  const suggestedBy = value.suggestedBy === undefined ? undefined : suggestedByOf(value.suggestedBy);
+  if (suggestedBy === null) {
+    return `has a "suggestedBy" that is not the name of the agent that left the suggestion, "agent", and the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z.`;
+  }
+  const origin = suggestedBy ? { suggestedBy } : {};
   const kept = value.keptCopy;
   if (kept === null) {
     if (value.noCopyBecause !== undefined && !isLine(value.noCopyBecause, 500)) return `has a "noCopyBecause" that is not one line.`;
-    return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}) };
+    return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}), ...origin };
   }
   const keptCopy = keptCopyOf(kept);
   if (!keptCopy) {
     return `has a "keptCopy" that is neither null nor the address on the Judiciary's site or CourtListener it was fetched "from", the date "fetchedOn" and its "sha256".`;
   }
   if (value.noCopyBecause !== undefined) return `has a "keptCopy" and says why there is none.`;
-  return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy };
+  return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy, ...origin };
+}
+
+/** The suggestion a pinned case began as, as the file holds it, or null when it is not one the tool knows. */
+function suggestedByOf(value: unknown): SuggestedBy | null {
+  if (!isObject(value) || unknownFieldOf(value, ["agent", "leftAt"]) !== undefined) return null;
+  if (!isLine(value.agent, SUGGESTION_LIMITS.agent) || !isTimestamp(value.leftAt)) return null;
+  return { agent: value.agent, leftAt: value.leftAt };
 }
