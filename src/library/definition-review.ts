@@ -19,6 +19,7 @@ import { join } from "node:path";
 
 import { addressesOf, BODIES_FOLDER } from "./build.ts";
 import { calendarDate } from "./calendar.ts";
+import { nameKey } from "./cross-references.ts";
 import { readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { RegisterContents } from "./register.ts";
@@ -79,8 +80,8 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
 
   const counts = new Map<string, { body: string; count: number }>();
   for (const { body } of report?.crossReferences?.outside ?? []) {
-    // The same body named with other capitals or spacing is the same body.
-    const key = body.toLocaleLowerCase("es").replace(/\s+/g, " ").trim();
+    // The same body named with other capitals or spacing is the same body, as cross-references compare names.
+    const key = nameKey(body);
     const counted = counts.get(key) ?? { body, count: 0 };
     counted.count++;
     counts.set(key, counted);

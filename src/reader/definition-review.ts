@@ -50,6 +50,12 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, regist
   return renderPage(`Review the definition of ${shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers);
 }
 
+/** A list under its heading, each item in full, or "None." */
+function list(heading: string, items: string[]): string {
+  const shown = items.length === 0 ? `<p class="nothing-found">None.</p>` : `<ul>\n${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("\n")}\n</ul>`;
+  return `<h3>${heading}</h3>\n${shown}`;
+}
+
 function renderTrial({ shortName, trial, offeredBecause }: DefinitionUnderReview): string {
   const failures =
     trial.failures.length === 0 ? "" : `\n<ul class="failures">\n${trial.failures.map((failure) => `<li>${escapeHtml(describeFailure(failure))}</li>`).join("\n")}\n</ul>`;
@@ -109,8 +115,6 @@ ${rules.length === 0 ? `<p class="nothing-found">No declared rule sets lines asi
 function renderNotes({ trial }: DefinitionUnderReview): string {
   const body = trial.body;
   const inText = trial.report?.compilersNotesInText ?? [];
-  const list = (heading: string, items: string[]) =>
-    `<h3>${heading}</h3>\n${items.length === 0 ? `<p class="nothing-found">None.</p>` : `<ul>\n${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("\n")}\n</ul>`}`;
   const whole = body
     ? `${list("Front matter", body.frontMatter)}\n${list("Compiler's notes set aside by whole lines", body.compilersNotes)}`
     : `<p class="problem">The front matter and the compiler's notes set aside by whole lines are shown once the trial build passes. Their lines are under "Lines set aside".</p>`;
@@ -123,8 +127,6 @@ ${list("Compiler's notes found inside provisions", inText.map(({ address, page, 
 }
 
 function renderToCheck(report: BaseTextReport | undefined): string {
-  const list = (heading: string, items: string[]) =>
-    `<h3>${heading}</h3>\n${items.length === 0 ? `<p class="nothing-found">None.</p>` : `<ul>\n${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("\n")}\n</ul>`}`;
   return `<section class="to-check">
 <h2>To check against the PDF</h2>
 ${list("Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`))}

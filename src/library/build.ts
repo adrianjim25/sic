@@ -230,7 +230,7 @@ export interface HeadingFound {
   kind: "structure" | "rule group" | "provision";
   /** How deep it stands: a structure heading at its level, a provision under the structure it is in, a rule group's member one further in. */
   depth: number;
-  /** The structure level's name, or the word that heads a provision: "Capítulo", "Regla". */
+  /** The structure level's name, or the word that heads a provision, each as its definition gives it. */
   level: string;
   number: string;
   /** Its name or title as the split read it, a second cite taken out. */

@@ -26,9 +26,10 @@
 // definition.json is beside it: the read says it was set aside, and a folder
 // with no definition.json serves no text.
 
-import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
+
+import { sha256Of } from "./signed-base-text.ts";
 
 import type {
   BaseTextSource,
@@ -63,11 +64,6 @@ const PATTERN_FLAGS = "u";
 export type DefinitionRead =
   | { kind: "read"; definition: BodyOfLawDefinition; file: string; sha256: string; setAside?: string }
   | { kind: "refused"; problem: string; file: string; setAside?: string };
-
-/** The SHA-256 fingerprint of a definition file's bytes, as hexadecimal. */
-function sha256Of(bytes: Uint8Array): string {
-  return createHash("sha256").update(bytes).digest("hex");
-}
 
 /** Reads the definition in a body of law's folder, or says why it is refused. */
 export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {

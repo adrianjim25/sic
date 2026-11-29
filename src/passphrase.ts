@@ -103,7 +103,6 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
 
   const register = registerToSign(draft, shortName, body, calendarDate(new Date()));
-  const identities = register.identities;
   const history = readThroughHistory(register, body.language, body.addresses, body.source);
   if (history.kind === "problem") return refuse(`${history.problem} Nothing was signed.`);
 
@@ -116,7 +115,7 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
       `Signing the amendment register of ${shortName} (${body.title})`,
       `  Register number: ${register.number}, signed on ${register.signedOn}`,
       `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}`,
-      `  Provision identities: ${identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
+      `  Provision identities: ${register.identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
       laws.length === 0 ? "  Laws: none" : `  Laws (${laws.length}), latest last:\n${laws.join("\n")}`,
     ]
       .join("\n")

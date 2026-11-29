@@ -115,6 +115,24 @@ function listedUnder(html: string, className: string, heading: string): string[]
   return [...list.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => visibleText(m[1]));
 }
 
+test("a rule group's heading is listed as one, just before its first member, which stands a step further in", async (t) => {
+  const tool = await startTool(await copyOfFixture());
+  t.after(() => tool.stop());
+
+  const html = await (await fetch(new URL(REVIEW("riego"), tool.url))).text();
+
+  const items = [...sectionOf(html, "headings").matchAll(/<li\b[^>]*class="heading depth-(\d)"[^>]*data-kind="([^"]*)"[^>]*>[\s\S]*?<span class="name">([\s\S]*?)<\/span>/g)].map(
+    ([, depth, kind, name]) => [visibleText(name), kind, depth],
+  );
+  assert.deepEqual(items.slice(0, 5), [
+    ["Capítulo I. DISPOSICIONES GENERALES", "structure", "0"],
+    ["Norma 1. Alcance.", "provision", "1"],
+    ["Norma 2. Turnos de riego., a rule group", "rule group", "1"],
+    ["Norma 2.1. Primer turno.", "provision", "2"],
+    ["Norma 2.2. Segundo turno.", "provision", "2"],
+  ]);
+});
+
 test("the compiler's notes and the front matter are shown in full, and so are the headings read as a sentence's next line and the inciso labels that skip ahead", async (t) => {
   const library = await copyWithUnregisteredMercados({
     firstLines: ["EXPOSICIÓN DE MOTIVOS", "La Villa quiere mercados ordenados.", ""],
@@ -122,10 +140,11 @@ test("the compiler's notes and the front matter are shown in full, and so are th
       "Sección 1.4.- Puestos.",
       "(a) Los puestos se asignan según el apartado Núm.",
       "Sección 1.2.- de esta Ordenanza.",
-      "(c) Nadie tiene más de un puesto.",
+      "(c) Nadie tiene más de un puesto. [Nota: Véase la Ley 9-2025.]",
       "[Nota: La Sección 1.4 se añadió en 2025.]",
     ],
     definition: (definition) => {
+      definition.markedCompilersNotes = [{ name: "Nota entre corchetes", opens: "[Nota:", closes: "]" }];
       definition.frontMatter = [{ name: "Exposición de Motivos", pages: { first: 1, last: 1 }, line: "^(EXPOSICIÓN DE MOTIVOS|La Villa quiere mercados ordenados\\.)$" }];
       definition.compilersNotes = [{ name: "Nota del compilador", line: "^\\[Nota:.*\\]$" }];
     },
@@ -138,6 +157,7 @@ test("the compiler's notes and the front matter are shown in full, and so are th
   assert.match(visibleText(sectionOf(html, "trial")), /Trial build: passed\./);
   assert.deepEqual(listedUnder(html, "notes", "Front matter"), ["EXPOSICIÓN DE MOTIVOS La Villa quiere mercados ordenados."]);
   assert.deepEqual(listedUnder(html, "notes", "Compiler's notes set aside by whole lines"), ["[Nota: La Sección 1.4 se añadió en 2025.]"]);
+  assert.deepEqual(listedUnder(html, "notes", "Compiler's notes found inside provisions"), ["mercados 1.4, page 2 (Nota entre corchetes): [Nota: Véase la Ley 9-2025.]"]);
   assert.deepEqual(listedUnder(html, "to-check", "Headings read as a sentence's next line"), ["Page 2, line 16: Sección 1.2.- de esta Ordenanza."]);
   assert.deepEqual(listedUnder(html, "to-check", "Inciso labels that skip ahead"), ["1.4 (c) follows (a)"]);
 });

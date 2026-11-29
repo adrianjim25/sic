@@ -40,7 +40,7 @@ import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
 import { basePdfPage, bodiesToReview, readForDefinitionReview } from "./library/definition-review.ts";
-import { renderDefinitionList, renderDefinitionReviewPage } from "./reader/definition-review.ts";
+import { renderDefinitionReviewPage } from "./reader/definition-review.ts";
 import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
@@ -211,7 +211,7 @@ export async function serve(
     const reviewingDefinition = /^\/definition-review\/([^/]+)(?:\/page\/([1-9]\d{0,4})\.png)?$/.exec(path);
     if (path === "/review") {
       void answerOrReportFailure(response, "the list of things to review", async () =>
-        send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), registers, renderDefinitionList(await bodiesToReview(libraryDir)))),
+        send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), await bodiesToReview(libraryDir), registers)),
       );
     } else if (reviewingDefinition) {
       const shortName = reviewingDefinition[1];

@@ -244,20 +244,24 @@ export async function readRegisterDraft(libraryDir: string, shortName: string): 
  * the base text's fingerprint, the identity history and the next number. The
  * register command and the review page (issue #88) both show it.
  */
-export function registerToSign(
-  draft: RegisterDraft,
-  shortName: string,
-  baseText: { language: Language; file: string; sha256: string; addresses: string[]; source: string },
-  signedOn: string,
-): RegisterContents {
+/** A body of law's base text as a register is signed over it: its file and fingerprint, and the provisions found in it, in order, with the source that brought them in. */
+export interface SplitBaseText {
+  language: Language;
+  file: string;
+  sha256: string;
+  addresses: string[];
+  source: string;
+}
+
+export function registerToSign(draft: RegisterDraft, shortName: string, split: SplitBaseText, signedOn: string): RegisterContents {
   return {
     bodyOfLaw: shortName,
     number: (draft.number ?? 0) + 1,
     signedOn,
-    baseTexts: perLanguage(() => ({ file: baseText.file, sha256: baseText.sha256 })),
+    baseTexts: perLanguage(() => ({ file: split.file, sha256: split.sha256 })),
     laws: draft.laws,
     // The identity history is kept for good once written (issue #1, "Addresses and provision identity").
-    identities: draft.identities ?? baseText.addresses.map((address) => `${address} from ${baseText.source}`),
+    identities: draft.identities ?? split.addresses.map((address) => `${address} from ${split.source}`),
   };
 }
 
