@@ -407,7 +407,7 @@ test("agent access offers no tool to accept, dismiss, read or remove a suggestio
   const leave = tools.find((tool) => tool.name === "leave_suggestion");
   assert.deepEqual(
     Object.keys(leave?.inputSchema.properties ?? {}).sort(),
-    ["address", "agent", "case_name", "citation", "citation_check", "court", "decided", "kind", "opinion_link", "why_it_matters"],
+    ["address", "agent", "case_name", "citation", "citation_check", "court", "decided", "kind", "opinion_link", "reason", "to", "why_it_matters"],
     "it takes no decision",
   );
 

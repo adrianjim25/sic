@@ -14,7 +14,8 @@
 // dismisses a suggestion from its tray (issue #70), a write like any other.
 // Opening a suggested case (issue #71) is the other outside call for an
 // opinion: it fetches and keeps the opinion's PDF, so it is a writing request
-// too.
+// too. A suggested also-read link (issue #73) is accepted from its tray as the
+// lawyer's own also-read link, made as any other is, or dismissed.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -149,6 +150,15 @@ export async function serve(
         return;
       }
       void dismissSuggestion(request, response);
+      return;
+    }
+    const decidingLink = target === undefined ? undefined : /^\/suggestions\/also-read\/(accept|dismiss)$/.exec(target.pathname);
+    if (decidingLink) {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void decideSuggestedLink(request, response, decidingLink[1] === "accept" ? "accept" : "dismiss");
       return;
     }
     if (target?.pathname === "/watch/check") {
@@ -538,6 +548,69 @@ export async function serve(
       // The message names what failed, never what was sent.
       console.error(`Dismissing a suggestion failed: ${error instanceof Error ? error.message : error}`);
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggestion could not be dismissed.\n");
+      else response.destroy();
+    }
+  };
+
+  /**
+   * Accepts or dismisses a suggested also-read link (issue #73), from its
+   * tray. Accepting makes the lawyer's own also-read link, with the reason as
+   * the lawyer submitted it, the same way as the also-read form does: the
+   * Reader's own pages only, and refused when the numbering the page showed
+   * has changed since. The link is written first, then the suggestion is
+   * marked as accepted; while the lawyer has the link, the tray does not show
+   * the suggestion, so a mark that fails leaves nothing shown twice.
+   * Dismissing marks it as dismissed. Either is refused, changing nothing,
+   * unless it comes from the Reader's own pages; agent access has no way to
+   * do either.
+   */
+  const decideSuggestedLink = async (request: IncomingMessage, response: ServerResponse, what: "accept" | "dismiss") => {
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    const decision = what === "accept" ? "acceptance" : "dismissal";
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was changed.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, `The ${decision} did not come from a button on the Reader's page. Nothing was changed.`);
+      }
+      const form = await formOf(request);
+      if (form === undefined) return refuse(413, `The ${decision} sent more than a button on the Reader's page holds. Nothing was changed.`);
+      const from = heldWithIdentity(build, form.get("from") ?? "");
+      if (!from) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was changed.");
+      const fromIdentity = formatIdentity(from.numbered.identity);
+      const toIdentity = form.get("to") ?? "";
+      if (what === "accept") {
+        // As for the also-read form: a page shown before a renumbering makes no link from what it showed.
+        if (form.get("numbering") !== numbering) {
+          return refuse(409, "The Library's numbering has changed since this page showed it: a law renumbered provisions. Read the page again and accept the link from there. Nothing was changed.", from);
+        }
+        const to = heldWithIdentity(build, toIdentity);
+        if (!to) return refuse(404, "The provision the suggested link leads to is not in the Library. Nothing was changed.", from);
+        // Another copy of the tool, or a hand edit, may have decided on the suggestion since the page was shown.
+        await suggestions.refresh();
+        if (!suggestions.pendingLink(fromIdentity, toIdentity)) {
+          return refuse(404, `No suggested also-read link from ${formatAddress(from.numbered.address)} to ${formatAddress(to.numbered.address)} waits any longer. Nothing was changed.`, from);
+        }
+        const added = await additions.addAlsoRead(from.body.shortName, {
+          from: { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address) },
+          to: { identity: toIdentity, addressAtTheTime: formatAddress(to.numbered.address) },
+          reason: form.get("reason") ?? "",
+        });
+        if (added.kind === "refused") return refuse(added.status, added.reason, from);
+      }
+      const change = await suggestions.decideLink(from.body.shortName, fromIdentity, toIdentity, { made: what === "accept" ? "accepted" : "dismissed", on: today() });
+      if (change.kind === "refused") {
+        if (what === "dismiss") return refuse(change.status, change.reason, from);
+        return refuse(change.status, `The also-read link was added, but the suggestion could not be marked as accepted: ${change.reason.replace(/ Nothing was changed\.$/, "")} It is not shown while you have the link.`, from);
+      }
+      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(from.numbered.address))}`, "cache-control": "no-store" }).end();
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Deciding on a suggested also-read link (${what}) failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggestion could not be decided on.\n");
       else response.destroy();
     }
   };

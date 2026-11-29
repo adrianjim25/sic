@@ -518,6 +518,11 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75
 .suggestions .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--muted); margin-top: 0.3rem; }
 .suggestions form.open-suggestion { margin: 0.3rem 0; }
 .suggestions form.dismiss-suggestion { margin: 0.2rem 0 0; }
+/* A suggested also-read link (issue #73): accepting opens the also-read form, with the agent's reason to edit. */
+.suggestions .named-then, .suggestions .accept-explained { color: var(--muted); }
+.suggestions .accept-suggested-link-form > summary { cursor: pointer; }
+.suggestions form.accept-suggested-link { margin: 0.2rem 0; }
+.suggestions form.accept-suggested-link input[name="reason"] { width: min(32rem, 100%); }
 main > p.suggestions-waiting { margin: 0 0 0.75rem; padding: 0.3rem 0.7rem; border-left: 3px dashed var(--agents); color: var(--agents); }
 main > p.suggestions-waiting a { color: var(--accent); }
 
