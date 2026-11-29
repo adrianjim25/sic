@@ -183,17 +183,35 @@ export function isCiteIn(styles: readonly string[], typed: string, numbers: Cite
 }
 
 /**
- * A cite written in a style: first as the style writes it, then with each
- * other spacing the cite matcher forgives, between every two characters of
- * its words and around its parts.
+ * A cite written in a style: first as the style writes it; then with each
+ * other spacing the cite matcher forgives the same between every two
+ * characters of its words and around its parts; then as the style writes it
+ * with the spacing changed at one place only, each place in turn: a space
+ * taken out where the style has one, or put in where it has none.
  */
 export function spacedCites(style: string, numbers: CiteNumbers): string[] {
-  const spaced = SPACINGS.map((gap) =>
-    piecesOf(style)
-      .map((piece) => ("words" in piece ? [...piece.words].join(gap) : numbers[piece.part]))
-      .join(gap),
-  );
-  return [...new Set([written(style, numbers), ...spaced])];
+  // Each character of the style's words, and each number, with whether the style puts a space before it.
+  const units: { text: string; spaced: boolean }[] = [];
+  let spaced = false;
+  for (const piece of style.split(/(\{title\}|\{section\})/u)) {
+    if (piece === "{title}" || piece === "{section}") {
+      units.push({ text: numbers[piece === "{title}" ? "title" : "section"], spaced });
+      spaced = false;
+      continue;
+    }
+    for (const c of piece) {
+      if (/\s/u.test(c)) spaced = true;
+      else {
+        units.push({ text: c, spaced });
+        spaced = false;
+      }
+    }
+  }
+  const joined = (gap: (unit: { spaced: boolean }, i: number) => string) => units.map((unit, i) => (i === 0 ? "" : gap(unit, i)) + unit.text).join("");
+  const asWritten = (unit: { spaced: boolean }) => (unit.spaced ? " " : "");
+  const evenly = SPACINGS.map((space) => joined(() => space));
+  const changedAtOnePlace = units.slice(1).map((_, at) => joined((unit, i) => (i === at + 1 ? (unit.spaced ? "" : " ") : asWritten(unit))));
+  return [...new Set([joined(asWritten), ...evenly, ...changedAtOnePlace])];
 }
 
 /** A written style in pieces. Its words keep no spaces: spacing is forgiven between any two of their characters. */

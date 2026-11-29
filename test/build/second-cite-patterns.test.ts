@@ -31,11 +31,12 @@ const SOUND = `${START}(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}`;
 const IN_EACH_STYLE = ["99 L.P.R.A. § 103", "99 L.P.R.A. sec. 103", "99 LPRA sec. 103"];
 
 /** A copy of the fixture with huertos' cites, whose huertos definition adds a pattern that reads a second cite, with these examples. */
-async function huertosReading(pattern: string, examples: string[] = IN_EACH_STYLE, change?: (text: string) => string): Promise<string> {
+async function huertosReading(pattern: string, examples: (string | { phrase: string; cite: string })[] = IN_EACH_STYLE, change?: (text: string) => string): Promise<string> {
   const library = await copyOfFixtureWithCites(change);
   await changeDefinition(library, "huertos", (definition) => {
     const patterns = listIn(objectIn(definition.crossReferences, "crossReferences").patterns, "patterns");
-    patterns.push({ name: NAME, reads: "second cite", pattern, examples: examples.map((cite) => ({ phrase: cite, names: [cite] })) });
+    const written = examples.map((e) => (typeof e === "string" ? { phrase: e, names: [e] } : { phrase: e.phrase, names: [e.cite] }));
+    patterns.push({ name: NAME, reads: "second cite", pattern, examples: written });
   });
   return library;
 }
@@ -78,6 +79,13 @@ test("a pattern that misses a spacing the cite matcher forgives is refused, nami
   // Spaces, tabs and no-break spaces, but no line break: a line break is missed.
   const noLineBreak = SOUND.replaceAll(String.raw`\s*`, "[ \\t\\u00a0]*");
   assertRefused(await buildLibrary(await huertosReading(noLineBreak)), "huertos", refusedFor(`does not read "99 \\t\\u00a0\\nL`));
+  // The same spacing on both sides of "§" or "sec.": a space taken out on one side only is missed.
+  const sameOnBothSides = String.raw`${START}(?<cite>\d+\s*(?:L\s*\.\s*P\s*\.\s*R\s*\.\s*A\s*\.(?<gap>\s*)(?:§|s\s*e\s*c\s*\.)\k<gap>|L\s*P\s*R\s*A\s*s\s*e\s*c\s*\.\s*)\d+[a-z]?)${END}`;
+  assertRefused(
+    await buildLibrary(await huertosReading(sameOnBothSides)),
+    "huertos",
+    refusedFor(`does not read "99 L.P.R.A.§ 103" as a whole cite: it is its example's cite, "99 L.P.R.A. § 103", in the written style "{title} L.P.R.A. § {section}" with other spacing, which the cite matcher forgives.`),
+  );
   // At most one space in each place: a run of spaces is missed.
   const oneSpaceAtMost = SOUND.replaceAll(String.raw`\s*`, String.raw`\s?`);
   assertRefused(await buildLibrary(await huertosReading(oneSpaceAtMost)), "huertos", refusedFor(`does not read "99 \\t\\u00a0\\nL`));
@@ -121,6 +129,21 @@ test("a pattern that takes more than the cite, as a sentence's period, is refuse
     "huertos",
     refusedFor(`takes "99 L.P.R.A. § 103." as a cite from "99 L.P.R.A. § 103.", which the cite matcher does not read as title 99, section 103, the cite written there.`),
   );
+});
+
+test("a pattern that takes a sentence's period into the cite is refused, though its example has words after the cite", async () => {
+  const withThePeriodAndWords = `${START}(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?\\.?)${END}(?:\\s+según\\s+la\\s+ley)?`;
+  assertRefused(
+    await buildLibrary(await huertosReading(withThePeriodAndWords, [{ phrase: "99 L.P.R.A. sec. 103 según la ley", cite: "99 L.P.R.A. sec. 103" }])),
+    "huertos",
+    refusedFor(`takes "99 L.P.R.A. § 103." as a cite from "99 L.P.R.A. § 103. según la ley", which the cite matcher does not read as title 99, section 103, the cite written there.`),
+  );
+});
+
+test("a sound pattern that needs words after the cite passes, though those words do not follow a sentence's period", async () => {
+  const withWordsAfter = `${START}(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}\\s+según\\s+la\\s+ley`;
+  const { checkReport } = await buildLibrary(await huertosReading(withWordsAfter, [{ phrase: "99 L.P.R.A. sec. 103 según la ley", cite: "99 L.P.R.A. sec. 103" }]));
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem, undefined);
 });
 
 test("a pattern whose example names a cite in no written style its definition declares is refused", async () => {

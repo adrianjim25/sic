@@ -261,11 +261,14 @@ function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferen
     const before = example.phrase.slice(0, cite.start);
     const after = example.phrase.slice(cite.start + cite.text.length);
 
-    /** The pattern reads the cite written between the words before and after it as a whole cite, with its numbers. */
-    const readsWhole = (written: string, following: string, said: string): void => {
+    /**
+     * The pattern reads the cite written between the example's words before it and `following` as a whole cite, with
+     * its numbers; or, with nothing `said`, takes nothing else there if it takes anything.
+     */
+    const readsWhole = (written: string, following: string, said?: string): void => {
       const phrase = `${before}${written}${following}`;
       const taken = citesTaken(pattern, phrase, before.length, before.length + written.length);
-      if (taken.length === 0) fail(`${named} does not read ${shown(written)} as a whole cite: ${said}`);
+      if (taken.length === 0 && said !== undefined) fail(`${named} does not read ${shown(written)} as a whole cite: ${said}`);
       for (const text of taken) {
         if (!isCiteIn(styles, text, numbers)) {
           fail(`${named} takes ${shown(text)} as a cite from ${shown(phrase)}, which the cite matcher does not read as title ${numbers.title}, section ${numbers.section}, the cite written there.`);
@@ -290,8 +293,12 @@ function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferen
       const said = `it is its example's cite, ${shown(cite.text)}, in the written style "${style}"`;
       readsWhole(asWritten, after, `${said}.`);
       for (const written of respaced) readsWhole(written, after, `${said} with other spacing, which the cite matcher forgives.`);
-      // A sentence's punctuation after a cite that ends its example is no part of the cite.
-      if (after === "") for (const mark of AFTER_A_CITE) readsWhole(asWritten, mark, `${said}, before a sentence's "${mark}".`);
+      // A sentence's punctuation after a cite is no part of it. A cite that ends its example is read before each mark;
+      // one the example has words after need not be, where the pattern needs those words, but nothing else is taken.
+      for (const mark of AFTER_A_CITE) {
+        if (after === "") readsWhole(asWritten, mark, `${said}, before a sentence's "${mark}".`);
+        else for (const following of [`${mark}${after}`, mark]) readsWhole(asWritten, following);
+      }
       for (const runsInto of RUNS_INTO_A_TITLE) takesNoCut(`${runsInto}${asWritten}`);
       for (const runsOn of RUNS_ON_FROM_A_SECTION) takesNoCut(`${asWritten}${runsOn}`);
     }
