@@ -46,10 +46,12 @@ import {
   cardHref,
   firstBodyOf,
   holdsBody,
+  notServedReason,
   quoteOnPage,
   renderAdditionAnswer,
   renderJumpAnswer,
   renderNoSuchBody,
+  renderNotServedAnswer,
   renderOpenedNotice,
   renderReaderPage,
   renderSearchAnswer,
@@ -219,6 +221,7 @@ export async function serve(
       const scope = target.searchParams.get("in") ?? "all";
       const only = scope === "all" ? undefined : scope;
       if (only !== undefined && !holdsBody(build, only)) send(response, 404, "text/html; charset=utf-8", renderNoSuchBody(build, only));
+      else if (only !== undefined && notServedReason(build, only) !== undefined) send(response, 404, "text/html; charset=utf-8", renderNotServedAnswer(build, "Search", only));
       else {
         // The body of law the search was typed on, which the answer's boxes stay on; one the Library does not hold is left out.
         const from = target.searchParams.get("from") ?? undefined;
@@ -788,8 +791,14 @@ export async function serve(
   const jump = (response: ServerResponse, typed: string, reading: string | undefined) => {
     // A number is looked for in the body of law being read: the one the jump box names, or the first held.
     if (reading !== undefined && !holdsBody(build, reading)) return send(response, 404, "text/html; charset=utf-8", renderNoSuchBody(build, reading));
-    const body = build.library.bodiesOfLaw.find((b) => b.shortName === (reading ?? first)) ?? build.library.bodiesOfLaw[0];
-    const jumped: Jump = body ? jumpTarget(build.library, typed, body) : { kind: "nothing typed" };
+    // A body of law whose text is set aside is never stood in for by another: the answer says why it serves none.
+    const shortName = reading ?? first;
+    const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
+    if (!body) return send(response, 404, "text/html; charset=utf-8", renderNotServedAnswer(build, "Jump", shortName));
+    const jumped: Jump = jumpTarget(build.library, typed, body);
+    if (jumped.kind === "no such body" && notServedReason(build, jumped.shortName) !== undefined) {
+      return send(response, 404, "text/html; charset=utf-8", renderNotServedAnswer(build, "Jump", jumped.shortName));
+    }
     if (jumped.kind === "found") {
       const { numbered } = jumped.found;
       response.writeHead(303, { location: openingAt(build, { address: formatAddress(numbered.address) }, numbered.address) }).end();

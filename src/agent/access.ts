@@ -429,6 +429,9 @@ class Answers {
   search(typed: string, only?: string): CallToolResult {
     const shortName = only?.trim();
     if (shortName !== undefined && !this.library.held.bodiesOfLaw.some((body) => body.shortName === shortName)) {
+      // A body of law whose text is set aside says why; nothing from another body of law stands in for it.
+      const setAside = this.library.notServed().find((body) => body.shortName === shortName);
+      if (setAside) return this.nothing(`No text of ${setAside.title} is served: ${setAside.problem} Nothing was searched.`);
       return this.nothing(`The Library holds no body of law with the short name “${shortName}”. Nothing was searched, and no nearest body of law is offered.`);
     }
     const { words, hits } = searchWords(this.library.held, typed, shortName);

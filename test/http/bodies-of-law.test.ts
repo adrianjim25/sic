@@ -303,3 +303,51 @@ test("a link to a card in the other body of law opens that body's page: also-rea
   assert.equal(dismissed.headers.get("location"), "/?body=riego#riego-1");
   assert.doesNotMatch(await pageAt("/?body=riego", other), /class="suggestions-waiting"/, "a dismissed suggestion stays dismissed");
 });
+
+test("a jump or a search in a body of law whose text is set aside says so and why, and never lands in another body", async (t) => {
+  // riego's register is missing, so its text is set aside; huertos also has a 3 and the word "cinco".
+  const library = await copyOfFixture();
+  await rm(join(library, "registers", "riego.json"));
+  const other = await startTool(library);
+  t.after(() => other.stop());
+  const notServed = `No text of ${RIEGO} is served. There is no amendment register (registers/riego.json).`;
+
+  for (const path of ["/jump?to=3&in=riego", "/jump?to=" + encodeURIComponent("riego 3") + "&in=huertos"]) {
+    const response = await ask(path, other);
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get("location"), null, `${path} redirects nowhere`);
+    const text = visibleText(await response.text());
+    assert.ok(text.includes(`${notServed}`) && text.includes("The Reader has not moved."), `${path}: ${text}`);
+  }
+
+  const searched = await ask("/search?q=cinco&in=riego", other);
+  assert.equal(searched.status, 404);
+  const page = await searched.text();
+  assert.ok(visibleText(page).includes(notServed) && visibleText(page).includes("Nothing was searched."), visibleText(page));
+  assert.deepEqual(hitsOf(page), [], "no hit from huertos");
+
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", other.url)));
+  t.after(() => agent.close());
+  const result = await agent.callTool({ name: "search", arguments: { words: "cinco", body_of_law: "riego" } });
+  const content = Array.isArray(result.content) ? result.content : [];
+  const text = String(content[0]?.text);
+  assert.match(text, /^No text of Reglamento de Riego de los Huertos de Villa Inventada is served: There is no amendment register \(registers\/riego\.json\)\./);
+  assert.ok(!text.includes("huertos 4"), text);
+});
+
+test("when the first body of law's text is set aside, a jump with no body named says so, and never lands in the second", async (t) => {
+  const library = await copyOfFixture();
+  await rm(join(library, "registers", "huertos.json"));
+  const other = await startTool(library);
+  t.after(() => other.stop());
+
+  // riego also has a 3.
+  const response = await ask("/jump?to=3", other);
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get("location"), null);
+  assert.ok(visibleText(await response.text()).includes(`No text of ${HUERTOS} is served. There is no amendment register (registers/huertos.json).`));
+  // Its page says why, and riego is still read on its own page.
+  assert.match(visibleText(await pageAt("/", other)), /No text of this body of law is served\. There is no amendment register \(registers\/huertos\.json\)/);
+  assert.equal((await ask("/jump?to=3&in=riego", other)).headers.get("location"), "/?body=riego#riego-3");
+});

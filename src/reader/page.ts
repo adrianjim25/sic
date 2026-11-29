@@ -171,6 +171,27 @@ export function renderNoSuchBody(build: LibraryBuild, shortName: string): string
   return renderPage("Reader", `<p class="nothing-found">${noSuchBody(build, shortName)}</p>\n${backToReader}`, registersOf(build), "", "", mastheadOf(build));
 }
 
+/**
+ * Why a body of law the Library holds serves no text, from its check report;
+ * undefined when its text is served or the Library does not hold it.
+ */
+export function notServedReason(build: LibraryBuild, shortName: string): string | undefined {
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
+  if (!report || servedBodiesOf(build).some((body) => body.shortName === shortName)) return undefined;
+  return `No text of ${report.title} is served. ${report.problem ?? "Its base text was not checked."}`;
+}
+
+/**
+ * The answer to a jump or a search asked of a body of law whose text is set
+ * aside, or of none when the Library holds none: why, and nothing from any
+ * other body of law in its place.
+ */
+export function renderNotServedAnswer(build: LibraryBuild, place: "Jump" | "Search", shortName: string | undefined): string {
+  const why = (shortName === undefined ? undefined : notServedReason(build, shortName)) ?? "The Library holds no body of law yet.";
+  const outcome = place === "Jump" ? "The Reader has not moved." : "Nothing was searched.";
+  return renderPage(place, `<p class="nothing-found">${escapeHtml(why)} ${outcome}</p>\n${backToReader}`, registersOf(build), "", "", mastheadOf(build, shortName));
+}
+
 /** That the Library holds no body of law with a short name, and which it holds. */
 function noSuchBody(build: LibraryBuild, shortName: string): string {
   const held = build.checkReport.bodiesOfLaw.map((report) => report.shortName);
