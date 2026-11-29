@@ -232,7 +232,7 @@ function placePanel() {
   follow(follower.cardToShow(cardInFocus(), onScreen));
 }
 
-/** The lawyer went to a provision (a link, the chapter rail, j or k): the card at the reading line is shown again. */
+/** The lawyer went to a provision (a link, the chapter rail, j or k, Back or Forward): the card at the reading line is shown again. */
 function wentTo() {
   follower.navigated();
   placeSoon();
@@ -250,6 +250,13 @@ function placeSoon() {
 addEventListener("scroll", placeSoon, { passive: true });
 addEventListener("resize", placeSoon);
 addEventListener("hashchange", wentTo);
+// Back and Forward: j and k replace the current entry's #, so two entries in a row can share one, and going
+// between them changes no #. The browser restores the scroll after this, and that scroll places the panel.
+addEventListener("popstate", wentTo);
+// A page the browser kept whole, as when Back returns from a word search, comes back as it was left.
+addEventListener("pageshow", (event) => {
+  if (event.persisted) wentTo();
+});
 // A link in the page, such as the chapter rail or a cross-reference, is a choice of where to read. One to
 // the place the page is already at changes no #, so the panel is placed again here. A click that opens the
 // link elsewhere, with a key held or another button, leaves this page where it is.

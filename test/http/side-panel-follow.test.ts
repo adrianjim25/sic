@@ -21,6 +21,11 @@ const rule421 = { address: "rpc 42.1" };
 const rule422 = { address: "rpc 42.2" };
 const onScreen = () => true;
 
+// One running tool serves the Reader's script to the tests that read it.
+const tool = await startTool(await copyOfFixture());
+test.after(() => tool.stop());
+const script = await (await fetch(new URL("/reader.js", tool.url))).text();
+
 test("after a term in a card is clicked, the panel stays on that card while it is on screen", () => {
   const follower = panelFollower();
   follower.choose(rule422);
@@ -42,10 +47,7 @@ test("going to a provision after clicking a term moves the panel to it, even whi
   assert.equal(follower.cardToShow(rule421, onScreen), rule421, "the panel follows the provision gone to");
 });
 
-test("the Reader's script loads the module and tells it of each way the lawyer goes to a provision", async (t) => {
-  const tool = await startTool(await copyOfFixture());
-  t.after(() => tool.stop());
-  const script = await (await fetch(new URL("/reader.js", tool.url))).text();
+test("the Reader's script loads the module and tells it of each way the lawyer goes to a provision", async () => {
   const module = await fetch(new URL("/side-panel.js", tool.url));
   assert.equal(module.status, 200);
   assert.match(module.headers.get("content-type") ?? "", /^text\/javascript/);
@@ -60,4 +62,11 @@ test("the Reader's script loads the module and tells it of each way the lawyer g
   assert.match(script, /addEventListener\("hashchange", wentTo\);/);
   assert.match(script, /function move\(step\) \{[^}]*if \(!target\) return;\s*wentTo\(\);/);
   assert.match(script, /closest\("a\[href\^='#'\]"\)\) wentTo\(\);/);
+});
+
+test("going back or forward through the browser's history moves the panel, even between two entries with the same #", () => {
+  // j and k replace the current entry's #, so Back can land on an entry with the # the page already has: no hashchange, only popstate.
+  assert.match(script, /addEventListener\("popstate", wentTo\);/);
+  // A page the browser kept whole, as when Back returns from a word search, comes back with its old state: it is placed again.
+  assert.match(script, /addEventListener\("pageshow", \(event\) => \{\s*if \(event\.persisted\) wentTo\(\);/);
 });

@@ -3,7 +3,7 @@
 // coloured term: then it shows that term's card while the card is on
 // screen, so the definition just opened does not vanish at the next scroll.
 // As soon as the lawyer goes to a provision (a link, the chapter rail, j or
-// k), the reading line decides again.
+// k, Back or Forward), the reading line decides again.
 //
 // The Reader's script loads this module from /side-panel.js. It touches no
 // page of its own, so the tests can hand it cards.
