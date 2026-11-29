@@ -50,7 +50,7 @@ Rules for every answer that uses it:
 - A fetched provision lists the defined terms its words use: words the body of law itself gives a meaning to, each with its definition in the defining provision's own words. Read the provision's words in that sense. A definition is the words of the provision that defines it: quote it as that provision's, with its own address.
 - A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
-- You may leave a suggestion with leave_suggestion: a case for the lawyer to consider on a provision or rule group, or an also-read link from one provision or rule group to another. Before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion. Suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener. Say in one line why it matters to that provision. For an also-read link, say in one line why the lawyer should read the two together. A suggestion is not an addition: the lawyer decides on it in the Reader, and you will not see it again.
+- You may leave a suggestion with leave_suggestion: a case for the lawyer to consider on a provision or rule group, or an also-read link from one provision or rule group to another. Before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion. Suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener. Say in one line why it matters to that provision. For an also-read link, say in one line why the lawyer should read the two together. A suggestion is not an addition: the lawyer decides on it in the Reader, and you will not see it again. What the lawyer accepts comes back only as one of the lawyer's own additions: a pinned case, or an also-read link.
 - The only thing you can write through this tool is a suggestion.`;
 
 /** One request to /mcp, answered by a fresh server over the given build. Nothing is kept between requests. */
@@ -227,8 +227,9 @@ class AgentLibrary {
     return this.suggestions.leaveAlsoRead(shortName, suggested);
   }
 
-  /** Whether the lawyer already has an also-read link from one provision to another. */
-  hasAlsoRead(from: string, to: string): boolean {
+  /** Whether the lawyer already has an also-read link from one provision to another, read again from the files, as another copy of the tool may have added it. */
+  async hasAlsoRead(from: string, to: string): Promise<boolean> {
+    await this.additions.refresh();
     return this.additions.alsoReadFrom(from).some((link) => link.to.identity === to);
   }
 
@@ -361,7 +362,7 @@ class Answers {
     const fromIdentity = formatIdentity(from.numbered.identity);
     const toIdentity = formatIdentity(to.numbered.identity);
     if (fromIdentity === toIdentity) return refusedSuggestion("A provision or rule group cannot be linked to itself.");
-    if (this.library.hasAlsoRead(fromIdentity, toIdentity)) return RECEIVED;
+    if (await this.library.hasAlsoRead(fromIdentity, toIdentity)) return RECEIVED;
     const change = await this.library.leaveAlsoRead(from.body.shortName, {
       from: { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address) },
       to: { identity: toIdentity, addressAtTheTime: formatAddress(to.numbered.address) },
@@ -670,7 +671,9 @@ class Answers {
           : { address: null, addressAtTheTime: link.to.addressAtTheTime, statement: "The provision this link leads to is no longer in the Library.", reason: link.reason };
       }),
       note: this.library.noteOn(numbered),
-      pinnedCases: this.library.pinnedTo(numbered).map(({ identity: _identity, addressAtTheTime: _address, keptCopy, noCopyBecause, ...details }) => ({
+      // A case the lawyer accepted from an agent's suggestion (issue #72) is given like any other pinned case: the lawyer's
+      // judgment, with nothing of the suggestion it began as.
+      pinnedCases: this.library.pinnedTo(numbered).map(({ identity: _identity, addressAtTheTime: _address, keptCopy, noCopyBecause, suggestedBy: _suggestedBy, ...details }) => ({
         ...details,
         keptCopy: keptCopy
           ? { ...keptCopy, matchesFingerprint: this.library.keptCopyMatches(keptCopy.sha256), readerLink: `${this.origin}/opinion/${keptCopy.sha256}.pdf` }

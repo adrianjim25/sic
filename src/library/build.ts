@@ -64,8 +64,8 @@ import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
 import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./register.ts";
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
-import type { Line, SetAsideKind } from "./lines.ts";
-import { linesOf, setAsideRules, takes } from "./lines.ts";
+import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
+import { CompilersNoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -80,7 +80,7 @@ export interface BuiltBodyOfLaw {
   baseText: { language: "es" } & BaseTextSource;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
   frontMatter: string[];
-  /** Compiler's notes set aside by the definition's rules, one string per paragraph. They are never a provision's words. */
+  /** Compiler's notes set aside by the definition's whole-line rules, one string per paragraph. They are never a provision's words. */
   compilersNotes: string[];
   /** The words the body of law gives a meaning to, each with the provision that defines it (issue #26). */
   definedTerms: DefinedTerm[];
@@ -127,6 +127,13 @@ export interface NumberedText {
   pages: number[];
   /** Its words, one entry per paragraph. */
   text: Paragraph[];
+  /**
+   * The compiler's notes found by their marks inside it, its heading
+   * included, in order, each as printed with its opening and closing words.
+   * They are the publisher's words, never its title or text. Absent when it
+   * has none.
+   */
+  compilersNotes?: string[];
   /** Each place its words name a provision, an inciso or a body of law, in the order of the text. */
   crossReferences: CrossReference[];
 }
@@ -168,6 +175,8 @@ export interface BaseTextReport {
   skippedLabels: { number: string; label: string; follows: string }[];
   /** Each place the definition declares a word printed with a gap inside, read whole. */
   spacingFixes: SpacingFix[];
+  /** Each compiler's note found by its marks, with the provision it is kept with and the page it opens on. Absent when there are none. */
+  compilersNotesInText?: { markName: string; address: string; page: number; words: string }[];
   /** The mechanical check, when the base text could be read and split. */
   check?: MechanicalCheck;
   /** The cross-reference patterns and their examples, checked; and, for a body of law in the Library, what the references found need checked. */
@@ -242,6 +251,11 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
       throw new BuildError(
         `The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`,
       );
+    }
+    for (const marks of definition.markedCompilersNotes ?? []) {
+      if (marks.opens.trim() === "" || marks.closes.trim() === "") {
+        throw new BuildError(`The definition of ${definition.shortName} declares compiler's notes "${marks.name}" with no words to open or close them.`);
+      }
     }
     for (const fix of definition.spacingFixes) {
       if (!closesGapsOnly(fix)) {
@@ -478,6 +492,8 @@ interface Entry {
   firstPage: number;
   lastPage: number;
   paragraphs: { indent: number; lines: string[] }[];
+  /** The compiler's notes found by their marks inside it, in order. */
+  compilersNotes: MarkedCompilersNote[];
   where: string;
   members: Entry[];
 }
@@ -517,7 +533,7 @@ function splitBodyOfLaw(
   const layout = layoutOf(definition);
   const file = basename(definition.baseText.file);
 
-  const where = (line: Line) => `${definition.shortName}, ${file} page ${line.page} line ${line.lineOnPage}`;
+  const where = (line: Pick<Line, "page" | "lineOnPage">) => `${definition.shortName}, ${file} page ${line.page} line ${line.lineOnPage}`;
 
   const frontMatter = new SetAsideParagraphs();
   const compilersNotes = new SetAsideParagraphs();
@@ -540,15 +556,45 @@ function splitBodyOfLaw(
   let previous: string | undefined;
   let previousWasHeading = false;
 
-  for (const line of withSpacingFixed(linesOf(rawText), definition)) {
-    const taker = setAside.find((r) => takes(r.rule, line, takingFrom));
+  const cutter = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
+  // The notes in the line just read. Each goes with the provision that line
+  // leaves current, so a note on a heading's line goes with that heading's
+  // provision.
+  let opened: MarkedCompilersNote[] = [];
+  // The last page of the line just read, when it was put together around a
+  // note. The provision it goes with came from that page too, though none of
+  // the words left may show it. A line still being put together, while a note
+  // runs on, gives no page until it is read, since until then the provision
+  // it goes with is not known.
+  let notePage: number | undefined;
+  const keepOpenedNotes = () => {
+    for (const note of opened) {
+      if (!current) throw new BuildError(`${where(note)}: a compiler's note outside any provision: "${note.words}"`);
+      current.compilersNotes.push(note);
+    }
+    if (current && notePage !== undefined) current.lastPage = Math.max(current.lastPage, notePage);
+    opened = [];
+    notePage = undefined;
+  };
+
+  for (const read of withSpacingFixed(linesOf(rawText), definition)) {
+    keepOpenedNotes();
+    const taker = setAside.find((r) => takes(r.rule, read, takingFrom));
     if (taker) {
-      if (line.words !== "") taker.lines++;
-      taker.into?.add(line);
+      if (read.words !== "") taker.lines++;
+      taker.into?.add(read);
       continue;
     }
     frontMatter.close();
     compilersNotes.close();
+
+    // A line whose words are all a note's is left out, as if it were not there: it is no blank line.
+    // Its page is still one the provision came from, since the note is kept with the provision.
+    const cut = cutter.cut(read);
+    opened = cut.opened;
+    notePage = cut.lastPage;
+    if (!cut.line) continue;
+    const line = cut.line;
 
     if (line.words === "") {
       runOn = undefined;
@@ -593,6 +639,7 @@ function splitBodyOfLaw(
         firstPage: line.page,
         lastPage: line.page,
         paragraphs: [],
+        compilersNotes: [],
         where: where(line),
         members: [],
       };
@@ -627,8 +674,11 @@ function splitBodyOfLaw(
     if (starts || !last) current.paragraphs.push({ indent: line.indent, lines: [line.words] });
     else last.lines.push(line.words);
   }
+  keepOpenedNotes();
   frontMatter.close();
   compilersNotes.close();
+  const unclosed = cutter.unclosed;
+  if (unclosed) throw new BuildError(`${where(unclosed)}: a compiler's note opens here and never closes: "${unclosed.words}"`);
 
   const { ruleGroups, provisions } = tellRuleGroupsApart(definition, entries);
   const seen = new Set<string>();
@@ -647,12 +697,22 @@ function splitBodyOfLaw(
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
       text: paragraphsOf(entry, definition, skippedLabels),
+      ...(entry.compilersNotes.length > 0 ? { compilersNotes: entry.compilersNotes.map((note) => note.words) } : {}),
       // Found once every body of law is built, so that a reference to another can be resolved.
       crossReferences: [],
     };
   };
   const builtGroups = ruleGroups.map((group) => ({ ...build(group), members: group.members.map((m) => m.number) }));
   const builtProvisions = provisions.map(build);
+
+  // In the order of the text: a rule group's notes come before its first member's.
+  const groupStartingAt = new Map(ruleGroups.map((group) => [group.members[0], group]));
+  const compilersNotesInText = provisions.flatMap((provision) => {
+    const group = groupStartingAt.get(provision);
+    return (group ? [group, provision] : [provision]).flatMap((entry) =>
+      entry.compilersNotes.map(({ markName, page, words }) => ({ markName, address: formatAddress({ bodyOfLaw: definition.shortName, number: entry.number }), page, words })),
+    );
+  });
 
   if (builtProvisions.length === 0) {
     throw new BuildError(`${definition.shortName}: no provision found in ${file}.`);
@@ -678,6 +738,7 @@ function splitBodyOfLaw(
       readAsText,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
+      ...(compilersNotesInText.length > 0 ? { compilersNotesInText } : {}),
     },
   };
 }

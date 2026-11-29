@@ -87,6 +87,14 @@ export interface SetAsideRule {
   from?: RegExp;
 }
 
+/** The words that open and close a compiler's note, exactly as printed: "[Nota:" and "]". */
+export interface CompilersNoteMarks {
+  /** What the marks find, as the check report names it. */
+  name: string;
+  opens: string;
+  closes: string;
+}
+
 export interface BodyOfLawDefinition {
   /** The short name used in every address: "rpc", "lpau". */
   shortName: string;
@@ -132,6 +140,17 @@ export interface BodyOfLawDefinition {
   exclusions: readonly SetAsideRule[];
   /** Lines that are compiler's notes: the compilation's publisher's own words, kept and shown apart, never a provision's words. */
   compilersNotes: readonly SetAsideRule[];
+  /**
+   * Compiler's notes found by the words that open and close them, such as
+   * OGP's "[Nota: … ]". Unlike a whole line that `compilersNotes` takes, such
+   * a note may open anywhere in a line, after a heading's title for one, and
+   * run on across line breaks; it ends at the first closing words after it
+   * opens. A note inside a provision, its heading included, is kept with that
+   * provision; a note outside any provision, or one that never closes, sets
+   * the base text aside. Lines a set-aside rule takes are not searched for
+   * notes. Left out, there are none.
+   */
+  markedCompilersNotes?: readonly CompilersNoteMarks[];
   /** Lines that are front matter: kept and shown apart, with no address. */
   frontMatter: readonly SetAsideRule[];
   /**
