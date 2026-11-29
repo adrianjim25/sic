@@ -6,7 +6,8 @@ This folder holds what the tool builds the Library from, plus the record of the 
 library/
 ├── bodies/
 │   └── <short name>/        one folder per body of law, named by its short name (rpc, lpau)
-│       └── definition.ts    everything the build needs to know about this body of law,
+│       └── definition.json  everything the build needs to know about this body of law, as data
+│                            the build checks against a fixed schema and never runs (ADR 0007),
 │                            including the base text it names by a path relative to itself
 ├── sources/                 the base PDFs, kept so the build can be repeated, each with
 │                            <file>.signature.json beside it: its fingerprint, signed by the lawyer

@@ -181,6 +181,8 @@ export interface BaseTextReport {
   file: string;
   /** Why no text from this base text is in the Library, when it could not be read or split. */
   problem?: string;
+  /** That a definition.ts in the body of law's folder was set aside and never loaded, when there is one (issue #86). */
+  definitionSetAside?: string;
   /** The fingerprint the lawyer signed, which the base text's bytes matched. */
   signed?: SignedOn;
   /** How its text was read: the poppler version and options for a PDF. */
@@ -263,11 +265,13 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   const bodiesOfLaw: BuiltBodyOfLaw[] = [];
   const reports: BaseTextReport[] = [];
   const definitions = new Map<string, BodyOfLawDefinition>();
+  const setAside = new Map<string, string>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
     // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
     // says why; every other body of law is still built (ADR 0007).
     const read = await readDefinition(dir);
+    if (read.setAside !== undefined) setAside.set(folder, read.setAside);
     if (read.kind === "refused") {
       reports.push(notBuilt({ shortName: folder, title: folder, file: read.file }, read.problem));
       continue;
@@ -348,6 +352,9 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   for (const report of reports) {
     const listed = found.get(report.shortName);
     if (listed && report.crossReferences) report.crossReferences = { ...report.crossReferences, ...listed };
+    // Every report on a folder's body of law bears the folder's name, as its definition must.
+    const definitionSetAside = setAside.get(report.shortName);
+    if (definitionSetAside !== undefined) report.definitionSetAside = definitionSetAside;
   }
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }

@@ -21,12 +21,13 @@
 // - Any object may carry a `note`: an explanation for the people who read the
 //   file. The build keeps notes out of every rule.
 //
-// While the Rules still have only a TypeScript definition, a folder with no
-// definition.json is read from its definition.ts (issue #86 removes that).
+// No definition is ever run (issue #86). A definition.ts, as definitions were
+// written before they were data, is never loaded, whether or not a
+// definition.json is beside it: the read says it was set aside, and a folder
+// with no definition.json serves no text.
 
-import { access, readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import type {
   BaseTextSource,
@@ -48,46 +49,45 @@ import type {
 
 /** The file that holds a body of law's definition, in its folder. */
 export const DEFINITION_FILE = "definition.json";
-/** The file a body of law's definition was a program in, before definitions were data. */
-const OLD_DEFINITION_FILE = "definition.ts";
+/** The file a body of law's definition was a program in, before definitions were data. It is never loaded. */
+const PROGRAM_FILE = "definition.ts";
 /** The flags every pattern of a definition is compiled with. */
 const PATTERN_FLAGS = "u";
 
-/** A definition read, or why it is refused; either way, with the name of the file it was read from. */
-export type DefinitionRead = { kind: "read"; definition: BodyOfLawDefinition; file: string } | { kind: "refused"; problem: string; file: string };
+/**
+ * A definition read, or why it is refused; either way, with the name of the
+ * file it was read from, and, when a definition.ts was in the folder, the
+ * sentence that says it was set aside.
+ */
+export type DefinitionRead =
+  | { kind: "read"; definition: BodyOfLawDefinition; file: string; setAside?: string }
+  | { kind: "refused"; problem: string; file: string; setAside?: string };
 
 /** Reads the definition in a body of law's folder, or says why it is refused. */
 export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
+  const setAside = (await programIn(bodyDir)) ? { setAside: `${PROGRAM_FILE} in its folder was set aside and never loaded: a definition is data, read only from ${DEFINITION_FILE}.` } : {};
   let bytes: Buffer;
   try {
     bytes = await readFile(join(bodyDir, DEFINITION_FILE));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      return { kind: "refused", problem: `${DEFINITION_FILE} could not be read: ${messageOf(error)}`, file: DEFINITION_FILE };
-    }
-    return readOldDefinition(bodyDir);
+    const problem = (error as NodeJS.ErrnoException).code === "ENOENT" ? `There is no ${DEFINITION_FILE} in its folder.` : `${DEFINITION_FILE} could not be read: ${messageOf(error)}`;
+    return { kind: "refused", problem, file: DEFINITION_FILE, ...setAside };
   }
   try {
-    return { kind: "read", definition: parseDefinition(bytes), file: DEFINITION_FILE };
+    return { kind: "read", definition: parseDefinition(bytes), file: DEFINITION_FILE, ...setAside };
   } catch (error) {
-    if (error instanceof Refusal) return { kind: "refused", problem: `${DEFINITION_FILE} is refused: ${error.message}`, file: DEFINITION_FILE };
+    if (error instanceof Refusal) return { kind: "refused", problem: `${DEFINITION_FILE} is refused: ${error.message}`, file: DEFINITION_FILE, ...setAside };
     throw error;
   }
 }
 
-/** A definition still written as TypeScript, as the Rules' is until issue #86. */
-async function readOldDefinition(bodyDir: string): Promise<DefinitionRead> {
-  const path = join(bodyDir, OLD_DEFINITION_FILE);
+/** Whether a body of law's folder holds a definition.ts. Only its name is looked at: it is never read. */
+async function programIn(bodyDir: string): Promise<boolean> {
   try {
-    await access(path);
+    await lstat(join(bodyDir, PROGRAM_FILE));
+    return true;
   } catch {
-    return { kind: "refused", problem: `There is no ${DEFINITION_FILE} in its folder.`, file: DEFINITION_FILE };
-  }
-  try {
-    const module = await import(pathToFileURL(path).href);
-    return { kind: "read", definition: module.default as BodyOfLawDefinition, file: OLD_DEFINITION_FILE };
-  } catch (error) {
-    return { kind: "refused", problem: `${OLD_DEFINITION_FILE} could not be loaded: ${messageOf(error)}`, file: OLD_DEFINITION_FILE };
+    return false;
   }
 }
 

@@ -8,9 +8,9 @@
 // <library>/bodies/<shortName>/definition.json, and the one reader,
 // definition-file.ts, checks it against a fixed schema that produces the
 // BodyOfLawDefinition below. There every pattern is a string the build
-// compiles with flags of its own, and any object may carry a note. While the
-// Rules still have only a definition.ts, which default-exports a
-// BodyOfLawDefinition, the reader loads that where no definition.json exists.
+// compiles with flags of its own, and any object may carry a note. No
+// definition is ever run: a definition.ts in a body of law's folder is never
+// loaded (issue #86).
 
 /** How a heading line is printed: a word, a number, a separator, then a name. */
 export interface HeadingForm {

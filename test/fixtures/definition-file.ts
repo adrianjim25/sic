@@ -62,3 +62,28 @@ export function assertRefused(build: LibraryBuild, shortName: string, problem: R
   assert.match(report?.problem ?? "", /^definition\.json is refused: /u);
   assert.match(report?.problem ?? "", problem);
 }
+
+/** The file a test finds beside a definition.ts it left, if anything ever ran that definition.ts. */
+export const RAN_MARKER = "definition-ts-was-run.txt";
+
+/**
+ * Leaves a definition.ts in a body of law's folder, as a definition was
+ * written before definitions were data: a program that default-exports the
+ * definition. Run, it would write RAN_MARKER beside itself and give the body
+ * of law another title, so a test can tell whether anything ran it.
+ */
+export async function leaveDefinitionTs(library: string, shortName: string, definition: JsonObject): Promise<string> {
+  const path = join(library, "bodies", shortName, "definition.ts");
+  await writeFile(
+    path,
+    [
+      `import { writeFileSync } from "node:fs";`,
+      ``,
+      `writeFileSync(new URL("./${RAN_MARKER}", import.meta.url), "definition.ts was run\\n");`,
+      ``,
+      `export default ${JSON.stringify({ ...definition, title: "Cargada desde definition.ts" }, null, 2)};`,
+      ``,
+    ].join("\n"),
+  );
+  return path;
+}
