@@ -123,6 +123,23 @@ p.watch {
   color: var(--muted);
 }
 p.check + p.watch { margin-top: -1.25rem; }
+/* The amendment watch at work: checking now, when it last checked, "check now", and the notices of new measures (issue #27). */
+p.watch-running,
+p.watch-last {
+  margin: -1rem 0 0.5rem;
+  font: 0.8rem/1.4 system-ui, sans-serif;
+  color: var(--muted);
+}
+form.check-now { margin: 0 0 1.5rem; font: 0.8rem/1.4 system-ui, sans-serif; }
+details.watch-notices {
+  margin: 0 0 1.5rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--attention);
+  background: var(--card);
+  font: 0.85rem/1.5 system-ui, sans-serif;
+}
+details.watch-notices > summary { color: var(--attention); font-weight: 600; cursor: pointer; }
+details.watch-notices li { margin: 0.35rem 0; }
 .body-of-law > p.problem {
   padding: 0.5rem 0.75rem;
   border-left: 3px solid var(--attention);
@@ -365,6 +382,8 @@ mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: in
 .provision p.superseded[data-superseded="wording"] ~ .text { color: var(--muted); }
 details.status[data-status="superseded"] > summary { color: var(--attention); font-weight: 600; }
 details.status[data-status="superseded"] > summary::before { background: var(--attention); border-color: var(--attention); }
+details.status[data-status="new-law"] > summary { color: var(--attention); font-weight: 600; }
+details.status[data-status="new-law"] > summary::before { background: var(--attention); border-color: var(--attention); }
 .added-not-approved {
   margin: 1rem 0;
   padding: 0.75rem 1rem;

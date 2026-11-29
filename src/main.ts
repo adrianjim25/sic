@@ -12,6 +12,8 @@ import { buildLibrary } from "./library/build.ts";
 import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "./library/outputs.ts";
 import { describeRecordReport, reconcileRecord } from "./library/record.ts";
 import { readWatch } from "./library/watch.ts";
+import { AmendmentWatch } from "./library/amendment-watch.ts";
+import { Legislature, LEGISLATURE_OFF, LEGISLATURE_STAND_IN_VARIABLE } from "./library/legislature.ts";
 import { Additions } from "./library/additions.ts";
 import { STAND_IN_VARIABLE, standInOf } from "./library/opinions.ts";
 import { serve } from "./server.ts";
@@ -60,7 +62,16 @@ async function main(args: string[]) {
   if (typeof opinionStandIn === "string") usage(opinionStandIn);
   if (opinionStandIn) console.log(`Opinions are fetched from the stand-in at ${opinionStandIn.origin}, not from the Judiciary's site or CourtListener.`);
 
-  const { server, url } = await serve(libraryDir, build, watch, additions, port, { opinionStandIn });
+  // Only tests set this too: a stand-in on this machine answers for the legislature's site, or "off" reads nothing.
+  const legislatureValue = process.env[LEGISLATURE_STAND_IN_VARIABLE];
+  const legislatureStandIn =
+    legislatureValue === undefined || legislatureValue === "" ? undefined : legislatureValue === LEGISLATURE_OFF ? LEGISLATURE_OFF : standInOf(legislatureValue, LEGISLATURE_STAND_IN_VARIABLE);
+  if (typeof legislatureStandIn === "string" && legislatureStandIn !== LEGISLATURE_OFF) usage(legislatureStandIn);
+  if (legislatureStandIn === LEGISLATURE_OFF) console.log("The amendment watch reads nothing from the legislature's site in this run.");
+  else if (legislatureStandIn) console.log(`The amendment watch reads the stand-in at ${legislatureStandIn.origin}, not the legislature's site.`);
+  const amendmentWatch = new AmendmentWatch(libraryDir, library, watch, new Legislature(legislatureStandIn));
+
+  const { server, url } = await serve(libraryDir, build, amendmentWatch, additions, port, { opinionStandIn });
   console.log(`Reader: ${url}`);
 
   const stop = () => server.close(() => process.exit(0));

@@ -1,0 +1,377 @@
+// Test place two: the amendment watch (issue #27), on the running tool with
+// the invented fixture bodies of law. The watch reads the legislature's site;
+// here a stand-in on this machine answers for it (test/fixtures/legislature.ts),
+// as the tool is told by LEX_WORKBENCH_LEGISLATURE_STAND_IN. Expected values
+// are written by hand from the stand-in's measures, the fixture and the spec.
+
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
+
+import { copyOfFixture } from "../fixtures/copy.ts";
+import { legislatureStandIn, type LegislatureStandIn, type StandInMeasure } from "../fixtures/legislature.ts";
+import { cardOf, statusOf, visibleText } from "./cards.ts";
+import { startTool, type RunningTool } from "./tool.ts";
+
+const FROM_THE_READER = (url: string) => ({ origin: new URL(url).origin, "sec-fetch-site": "same-origin" });
+const HOUR = 60 * 60 * 1000;
+
+/** A bill the stand-in holds that would amend huertos 5, still in the House. */
+function bill300(): StandInMeasure {
+  return {
+    id: 9300,
+    code: "PC0300",
+    kind: "Proyecto de la Cámara",
+    title: "Para enmendar el Artículo 5 de la Ley de Huertos Comunitarios de Villa Inventada, a fin de aclarar quién otorga los permisos.",
+    filed: "02/03/2026",
+    events: [
+      { name: "Radicado", date: "02/03/2026" },
+      { name: "Aprobado por Cámara en Votación Final", date: "06/17/2026" },
+    ],
+  };
+}
+
+/** A watch file for huertos that follows P. de la C. 300, last checked `checkedAgo` before now. */
+function watchFileFollowing300(checkedAgo: number): object {
+  return {
+    amendmentsCheckedThrough: "2026-11-20",
+    lastCheck: { at: new Date(Date.now() - checkedAgo).toISOString() },
+    pendingBills: [
+      {
+        bill: "P. de la C. 300",
+        page: "https://sutra.oslpr.org/medidas/9300",
+        stage: "in the legislature",
+        touches: [{ identity: "huertos 5 from compilacion-2025", addressAtTheTime: "huertos 5" }],
+      },
+    ],
+  };
+}
+
+/** The tool on a copy of the fixture, reading the stand-in, with these watch files for huertos and riego. Riego has none in the fixture: it was never checked. */
+async function toolWith(t: TestContext, site: LegislatureStandIn, watchFile?: object, riegoWatchFile?: object): Promise<{ tool: RunningTool; library: string }> {
+  const library = await copyOfFixture();
+  if (watchFile) await writeFile(join(library, "watch", "huertos.json"), JSON.stringify(watchFile, null, 2));
+  if (riegoWatchFile) await writeFile(join(library, "watch", "riego.json"), JSON.stringify(riegoWatchFile, null, 2));
+  const tool = await startTool(library, { env: { LEX_WORKBENCH_LEGISLATURE_STAND_IN: site.origin } });
+  t.after(() => tool.stop());
+  return { tool, library };
+}
+
+async function readerPage(tool: RunningTool): Promise<string> {
+  return (await fetch(tool.url)).text();
+}
+
+/** Presses "check now" on the Reader's page, as the lawyer does. */
+async function checkNow(tool: RunningTool): Promise<Response> {
+  const page = await readerPage(tool);
+  const form = /<form\b[^>]*class="check-now"[^>]*>/.exec(page)?.[0];
+  assert.ok(form, "the Reader has a check now button");
+  const action = /action="([^"]*)"/.exec(form)?.[1];
+  assert.ok(action);
+  return fetch(new URL(action, tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+    body: "",
+    redirect: "manual",
+  });
+}
+
+test("a bill that reaches the Governor flags each provision it touches, and becoming law flags it again", async (t) => {
+  const measure = bill300();
+  const site = await legislatureStandIn(t, [measure]);
+  const { tool } = await toolWith(t, site, watchFileFollowing300(HOUR));
+
+  const before = statusOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.ok(!before?.detail.includes("P. de la C. 300"), "a bill still in the House flags nothing");
+
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" });
+  assert.equal((await checkNow(tool)).status, 303);
+  const sent = statusOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.equal(sent?.mark, "attention");
+  assert.ok(sent?.detail.includes("Bill awaiting signature P. de la C. 300, sent to the Governor on 2026-11-20"), sent?.detail);
+  assert.equal(statusOf(cardOf(await readerPage(tool), "huertos 4"))?.mark, "clear", "a provision the bill does not touch is not flagged");
+
+  measure.events.push({ name: "Ley 7-2026", date: "11/27/2026" });
+  assert.equal((await checkNow(tool)).status, 303);
+  const enacted = statusOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.equal(enacted?.mark, "new-law");
+  assert.equal(enacted?.summary, "New law not yet in the register");
+  assert.ok(enacted?.detail.includes("New law not yet in the register P. de la C. 300 became Ley 7-2026 on 2026-11-27; the amendment register does not hold it yet"), enacted?.detail);
+});
+
+test("a new measure whose title names a body of law the Library holds appears as a notice, and one whose title does not is passed over", async (t) => {
+  const site = await legislatureStandIn(t, [
+    bill300(),
+    {
+      id: 9410,
+      code: "PS0410",
+      kind: "Proyecto del Senado",
+      title: "Para añadir un nuevo Artículo 6-A a la Ley de Huertos   Comunitarios de Villa Inventada, sobre el riego en verano.",
+      filed: "11/24/2026",
+      events: [{ name: "Radicado", date: "11/24/2026" }],
+    },
+    {
+      // The legislature's search lists this one for the word "Comunitarios", but its title names no body of law the Library holds.
+      id: 9411,
+      code: "PC0411",
+      kind: "Proyecto de la Cámara",
+      title: "Para crear la Ley de Centros Comunitarios de Villa Inventada.",
+      filed: "11/25/2026",
+      events: [{ name: "Radicado", date: "11/25/2026" }],
+    },
+    {
+      // Riego's definition gives no words of its own, so the watch searches for its title and the names it is cited by.
+      id: 9412,
+      code: "RCS0012",
+      kind: "Resolución Conjunta del Senado",
+      title: "Para ordenar que se revise el Reglamento de Riego antes del verano.",
+      filed: "11/26/2026",
+      events: [
+        { name: "Radicado", date: "11/26/2026" },
+        { name: "Enviado a la Gobernadora", date: "11/27/2026" },
+      ],
+    },
+  ]);
+  const { tool } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  assert.equal((await checkNow(tool)).status, 303);
+  const page = await readerPage(tool);
+
+  const huertos = /<section\b[^>]*data-body-of-law="huertos"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "";
+  const notices = /<details\b[^>]*class="watch-notices"[^>]*>([\s\S]*?)<\/details>/.exec(huertos)?.[1] ?? "";
+  assert.match(notices, /<a class="measure" href="https:\/\/sutra\.oslpr\.org\/medidas\/9410"[^>]*>P\. del S\. 410<\/a>/);
+  assert.ok(
+    visibleText(notices).includes("P. del S. 410 , filed on 2026-11-24 ; in the legislature. Para añadir un nuevo Artículo 6-A a la Ley de Huertos Comunitarios de Villa Inventada, sobre el riego en verano."),
+    visibleText(notices),
+  );
+  assert.ok(!notices.includes("PC0411") && !notices.includes("P. de la C. 411"), "a title that names no body of law held is not a notice");
+  assert.ok(!notices.includes("P. de la C. 300"), "a bill the watch already follows is not a notice");
+
+  const riego = /<section\b[^>]*data-body-of-law="riego"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "";
+  assert.ok(visibleText(riego).includes("R. C. del S. 12 , filed on 2026-11-26 ; sent to the Governor on 2026-11-27."), visibleText(riego));
+  assert.ok(site.requests.some((r) => r.includes(`frase_titulo=${encodeURIComponent("Reglamento de Riego").replace(/%20/g, "+")}`)), site.requests.join("\n"));
+
+  // A notice already found is not found again.
+  await checkNow(tool);
+  const again = await readerPage(tool);
+  assert.equal(again.match(/data-bill="P\. del S\. 410"/g)?.length, 1);
+});
+
+/** The huertos section's lines about the watch, as visible text. */
+function watchLinesOf(page: string): string {
+  return visibleText(/<section\b[^>]*data-body-of-law="huertos"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "");
+}
+
+async function watchFileOf(library: string): Promise<{ amendmentsCheckedThrough?: string; lastCheck?: { at: string; failed?: string } }> {
+  return JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+}
+
+function todayHere(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+test("a successful check advances the checked through date", async (t) => {
+  const site = await legislatureStandIn(t, [bill300()]);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  assert.match(watchLinesOf(await readerPage(tool)), /Amendments checked through 2026-11-20 ?\./);
+
+  await checkNow(tool);
+  const lines = watchLinesOf(await readerPage(tool));
+  assert.ok(lines.includes(`Amendments checked through ${todayHere()} .`), lines);
+  assert.ok(!lines.includes("failed"), lines);
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, todayHere());
+});
+
+test("a check whose read fails leaves the checked through date where it was, and the Reader says the check failed", async (t) => {
+  const site = await legislatureStandIn(t, [bill300()]);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+
+  site.failing = true;
+  await checkNow(tool);
+  const lines = watchLinesOf(await readerPage(tool));
+  assert.match(lines, /Amendments checked through 2026-11-20 ?\./);
+  assert.match(lines, /The last check of the legislature's record, at \d{4}-\d{2}-\d{2} \d{2}:\d{2} , failed: the search for “Huertos Comunitarios”: the site answered 500 Internal Server Error\. .*The “checked through” date was left where it was\./);
+  const file = await watchFileOf(library);
+  assert.equal(file.amendmentsCheckedThrough, "2026-11-20");
+  assert.ok(file.lastCheck?.failed);
+});
+
+test("a measure's page that does not have the shape the watch reads is a failed read, not a measure that has not moved", async (t) => {
+  const measure = bill300();
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" });
+  const site = await legislatureStandIn(t, [measure]);
+  site.garbled.add(measure.id);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+
+  await checkNow(tool);
+  const page = await readerPage(tool);
+  assert.match(watchLinesOf(page), /failed: https:\/\/sutra\.oslpr\.org\/medidas\/9300: the page has no measure's number where the watch reads it\./);
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
+  assert.ok(!statusOf(cardOf(page, "huertos 5"))?.detail.includes("P. de la C. 300"));
+});
+
+/** Waits until the watch's file records a check other than the one it recorded before. */
+async function nextCheckIn(library: string, before: string | undefined): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while ((await watchFileOf(library)).lastCheck?.at === before) {
+    assert.ok(Date.now() < deadline, "the watch recorded a check");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
+test("opening the Reader runs the watch when the last check is more than a day old", async (t) => {
+  const site = await legislatureStandIn(t, [bill300()]);
+  const stale = watchFileFollowing300(25 * HOUR) as { lastCheck: { at: string } };
+  const { tool, library } = await toolWith(t, site, stale);
+  assert.equal(site.requests.length, 0, "starting the tool reads nothing from the legislature");
+
+  const page = await readerPage(tool);
+  assert.match(watchLinesOf(page), /The amendment watch is checking the legislature's record now\./);
+  await nextCheckIn(library, stale.lastCheck.at);
+  assert.ok(site.requests.some((r) => r.startsWith("/medidas?frase_titulo=")), site.requests.join("\n"));
+  assert.ok(site.requests.includes("/medidas/9300"), site.requests.join("\n"));
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, todayHere());
+});
+
+test("opening the Reader does not run the watch when the last check is less than a day old, and check now runs it all the same", async (t) => {
+  const site = await legislatureStandIn(t, [bill300()]);
+  const recent = watchFileFollowing300(23 * HOUR) as { lastCheck: { at: string } };
+  const { tool, library } = await toolWith(t, site, recent, { lastCheck: recent.lastCheck });
+
+  const page = await readerPage(tool);
+  assert.doesNotMatch(watchLinesOf(page), /checking the legislature's record now/);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  assert.equal(site.requests.length, 0, site.requests.join("\n"));
+  assert.equal((await watchFileOf(library)).lastCheck?.at, recent.lastCheck.at);
+
+  assert.equal((await checkNow(tool)).status, 303);
+  assert.ok(site.requests.length > 0);
+  assert.notEqual((await watchFileOf(library)).lastCheck?.at, recent.lastCheck.at);
+});
+
+test("check now is refused unless it comes from the Reader's own pages", async (t) => {
+  const site = await legislatureStandIn(t, [bill300()]);
+  const { tool } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  const refused = await fetch(new URL("/watch/check", tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://elsewhere.example", "sec-fetch-site": "cross-site" },
+    body: "",
+    redirect: "manual",
+  });
+  assert.equal(refused.status, 403);
+  assert.equal(site.requests.length, 0, site.requests.join("\n"));
+});
+
+test("the watch changes no provision's words and writes nothing but its own file", async (t) => {
+  const measure = bill300();
+  const site = await legislatureStandIn(t, [measure]);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  const wordsOf = (page: string) => {
+    const card = cardOf(page, "huertos 5");
+    return [/<h3>[\s\S]*?<\/h3>/.exec(card)?.[0], /<div class="text">[\s\S]*?<\/div>/.exec(card)?.[0]].join("\n");
+  };
+  const before = { words: wordsOf(await readerPage(tool)), files: await filesUnder(library) };
+
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" }, { name: "Ley 7-2026", date: "11/27/2026" });
+  await checkNow(tool);
+  const after = { words: wordsOf(await readerPage(tool)), files: await filesUnder(library) };
+
+  assert.equal(after.words, before.words);
+  const changed = [...new Set([...before.files.keys(), ...after.files.keys()])].filter((f) => before.files.get(f) !== after.files.get(f));
+  assert.deepEqual(changed, ["watch/huertos.json", "watch/riego.json"]);
+  assert.match(Buffer.from(after.files.get("watch/huertos.json") ?? "", "base64").toString("utf8"), /"becameLaw"/);
+});
+
+/** Every file under a folder, by its path inside it, with its contents. */
+async function filesUnder(root: string): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    files.set(relative(root, path), (await readFile(path)).toString("base64"));
+  }
+  return files;
+}
+
+test("a bill entered by hand is found by its number, a veto clears its flag, and what the watch does not read is kept", async (t) => {
+  // The fixture's watch file names P. de la C. 101 and P. del S. 202 with no page; their titles name the Ley de Huertos Comunitarios.
+  const site = await legislatureStandIn(t, [
+    {
+      id: 9101,
+      code: "PC0101",
+      kind: "Proyecto de la Cámara",
+      title: "Para enmendar el Artículo 4-A de la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "01/12/2026",
+      events: [
+        { name: "Radicado", date: "01/12/2026" },
+        { name: "Enviado a la Gobernadora", date: "11/10/2026" },
+        { name: "Ley 3-2026", date: "11/26/2026" },
+      ],
+    },
+    {
+      id: 9202,
+      code: "PS0202",
+      kind: "Proyecto del Senado",
+      title: "Para enmendar los Artículos 4-A y 5 de la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "02/02/2026",
+      events: [
+        { name: "Radicado", date: "02/02/2026" },
+        { name: "Enviado a la Gobernadora", date: "10/01/2026" },
+        { name: "Veto de Bolsillo", date: "10/31/2026" },
+      ],
+    },
+  ]);
+  const { tool, library } = await toolWith(t, site);
+  const before = await readerPage(tool);
+  assert.equal(statusOf(cardOf(before, "huertos 5"))?.mark, "attention", "the hand-entered bill flags huertos 5 before the check");
+
+  await checkNow(tool);
+  const page = await readerPage(tool);
+  const quorum = statusOf(cardOf(page, "huertos 4-A"));
+  assert.equal(quorum?.mark, "new-law");
+  assert.ok(quorum?.detail.includes("P. de la C. 101 became Ley 3-2026 on 2026-11-26"), quorum?.detail);
+  assert.ok(!quorum?.detail.includes("P. del S. 202"), quorum?.detail);
+  assert.equal(statusOf(cardOf(page, "huertos 5"))?.mark, "clear");
+
+  const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.equal(file.pendingBills[0].page, "https://sutra.oslpr.org/medidas/9101");
+  assert.equal(file.pendingBills[0].wording, "TEXTO DEL PROYECTO QUE EL READER NUNCA MUESTRA", "a field the watch does not read is kept");
+  assert.equal(file.pendingBills[1].stage, "vetoed");
+  assert.ok(!page.includes("TEXTO DEL PROYECTO"));
+});
+
+test("a notice the lawyer dismissed is not shown and is not found again", async (t) => {
+  const site = await legislatureStandIn(t, [
+    bill300(),
+    {
+      id: 9410,
+      code: "PS0410",
+      kind: "Proyecto del Senado",
+      title: "Para declarar la semana de la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "11/24/2026",
+      events: [{ name: "Radicado", date: "11/24/2026" }],
+    },
+  ]);
+  const dismissed = watchFileFollowing300(HOUR) as Record<string, unknown>;
+  dismissed.notices = [
+    { bill: "P. del S. 410", page: "https://sutra.oslpr.org/medidas/9410", title: "Para declarar la semana de la Ley de Huertos Comunitarios de Villa Inventada.", foundOn: "2026-11-25", dismissed: true },
+  ];
+  const { tool, library } = await toolWith(t, site, dismissed);
+  await checkNow(tool);
+  assert.ok(!(await readerPage(tool)).includes("P. del S. 410"));
+  const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.equal(file.notices.length, 1);
+  assert.equal(file.notices[0].dismissed, true);
+  assert.ok(!site.requests.includes("/medidas/9410"), "a dismissed measure's page is not read");
+});
+
+test("a law the lawyer has signed into the amendment register no longer carries the watch's flag", async (t) => {
+  const site = await legislatureStandIn(t, []);
+  const enacted = watchFileFollowing300(HOUR) as { pendingBills: Record<string, unknown>[] };
+  // Ley 12-2024 is in the fixture's signed register for huertos.
+  Object.assign(enacted.pendingBills[0], { stage: "law", sentToGovernor: "2024-03-01", becameLaw: { law: "Ley 12-2024", on: "2024-03-20" } });
+  const { tool } = await toolWith(t, site, enacted);
+  const status = statusOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.ok(!status?.detail.includes("P. de la C. 300"), status?.detail);
+});

@@ -15,6 +15,8 @@ library/
 ├── amendments/
 │   └── <short name>/        one amendment record per later law (<name>.json), the law's scan
 │                            beside it, and <name>.json.approval.json once the lawyer approves it
+├── watch/
+│   └── <short name>.json    the amendment watch's file: the bills it follows, its notices and its last check
 ├── verification-key.json    the lawyer's verification key, which every signature is checked against
 ├── library.json             the record of the last build, for git
 ├── check-report.md          what the last build did to each base text
@@ -52,6 +54,19 @@ A record starts as a draft, and the build never puts a draft's wording into the 
 - the approval's fingerprint is that of the operation as the record now holds it.
 
 A provision so changed shows the law's wording, and its text status says it was applied by hand: the law, the link to its PDF, how it was transcribed and the day the lawyer approved it. Anything else is not applied, and the tool says why at start and in `check-report.md`: an approval that does not verify, one whose record has changed since (a stale approval), one copied from another provision, law or language, or a record for a law not in the register. The tool also says so when the scan beside a record is missing or is not the one the record names; the approval still counts, since it covers the fingerprint the record names. Any edit to a record withdraws its approvals, even one that changes only spacing. A record holding a character that a terminal or page could act on instead of showing (an escape sequence, a carriage return, a bidirectional override, an invisible character) is refused, by the approve command before it asks for the passphrase and by the build, so the lawyer always signs what was on the screen. Deleting a record and its approval leaves the provision known but not approved, as the register still enters the law; the old wording is never served as current.
+
+## The amendment watch
+
+The amendment watch (issue #27) checks the legislature's site, SUTRA, for measures that touch a body of law the Library holds. It runs when the Reader is opened and its last check is more than a day old, and when the lawyer presses "check now" on the Reader. There is no schedule. No model is in it (ADR 0002), and it sends nothing about a matter (ADR 0001): only the address of a measure's page, or the words a body of law is named by for the search by title.
+
+It writes `watch/<short name>.json` and nothing else. It never changes a provision's words and never writes the amendment register: a law it sees enacted enters the register only when the lawyer signs it in. The file holds:
+
+- `amendmentsCheckedThrough`: the day of the last check in which every read succeeded. A check with a failed read leaves it where it was.
+- `lastCheck`: when the watch last checked (`at`), and why that check failed (`failed`), if it did. The Reader shows both.
+- `pendingBills`: the bills the watch follows, each with its number as printed (`bill`, such as `P. de la C. 887`), its page on SUTRA (`page`, found by its number when it is left out), where it stands (`stage`: `in the legislature`, `sent to the Governor`, `law` or `vetoed`), the day it went to the Governor (`sentToGovernor`), the law it became (`becameLaw`), and the provisions it would amend (`touches`, each by provision identity and address at the time). A bill flags its provisions once it is sent to the Governor, and again once it becomes law, until the law is in the signed register. A bill still in the legislature, or vetoed, flags nothing; one entered by hand with no `stage` is taken to be awaiting signature.
+- `notices`: measures the watch found whose title names the body of law, in the words its definition gives (`measureTitles`, or else its title and `citedAs`), that the file did not already know. The legislature's "amends" field is not always filled in, so the watch does not rely on it. A notice shows its number, title, filing date and where it stands; the watch does not know which provisions it touches. To follow one, the lawyer moves it to `pendingBills` with the provisions it touches, or adds `"dismissed": true` to a notice that touches none: the notice stays in the file, so it is not found again, and the Reader no longer shows it.
+
+The watch keeps any field in the file it does not read. A file it cannot read is reported and never overwritten.
 
 ## The check report and the list of provisions
 

@@ -11,7 +11,7 @@ import type { AppliedOperation } from "./amendments.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import type { BaseTextSource } from "./definition.ts";
 import type { RegisterContents, Touch } from "./register.ts";
-import type { BodyOfLawWatch, PendingBillFlag } from "./watch.ts";
+import type { BodyOfLawWatch, Notice, PendingBillFlag } from "./watch.ts";
 
 export interface TextStatus {
   language: "es";
@@ -30,7 +30,11 @@ export interface TextStatus {
   laterLaws: LaterLaw[];
   /** The date the legislature's record was last checked for amendments to the body of law, when it has been. */
   amendmentsCheckedThrough: string | undefined;
-  /** Each bill awaiting the Governor's signature that would amend it. Never the bill's wording. */
+  /**
+   * Each bill awaiting the Governor's signature that would amend it, and each
+   * one that became a law the amendment register does not hold yet. Never the
+   * bill's wording.
+   */
   pendingBills: PendingBillFlag[];
   /**
    * The date the lawyer last recorded comparing the provision with its PDF
@@ -62,12 +66,14 @@ export interface LaterLaw {
  * What a card's status mark says at a glance:
  * - "superseded": a law the register knows changed the provision, and its
  *   change is not approved, so what is shown is not current;
+ * - "new-law": a bill that touches it became a law, and the amendment
+ *   register does not hold the law yet, so the words shown may not be current;
  * - "attention": a bill awaiting signature would amend it;
  * - "hand-applied": its words are a law's wording the lawyer approved, and
  *   neither of the above holds;
  * - "clear": no law in the register is unapproved for it, and no bill flags it.
  */
-export type StatusMark = "superseded" | "attention" | "hand-applied" | "clear";
+export type StatusMark = "superseded" | "new-law" | "attention" | "hand-applied" | "clear";
 
 export function textStatusOf(
   body: BuiltBodyOfLaw,
@@ -107,7 +113,8 @@ export function textStatusOf(
     handApplied,
     register: { number: register.number, signedOn: register.signedOn },
     laterLaws,
-    pendingBills: watch?.flags.get(identity) ?? [],
+    // A law the lawyer has signed into the register is the register's to show from then on (issue #27).
+    pendingBills: (watch?.flags.get(identity) ?? []).filter((flag) => flag.becameLaw === undefined || !register.laws.some((law) => law.law === flag.becameLaw?.law)),
     comparedWithPage: comparison && { on: comparison.on, ofTheseWords: comparison.wordingFingerprint === wordingFingerprint },
     wordingFingerprint,
   };
@@ -131,6 +138,7 @@ function wordingFingerprintOf(provision: NumberedText, source: string): string {
 
 export function markOf(status: TextStatus): StatusMark {
   if (status.laterLaws.some((law) => law.state === "not approved")) return "superseded";
+  if (status.pendingBills.some((flag) => flag.becameLaw !== undefined)) return "new-law";
   if (status.pendingBills.length > 0) return "attention";
   return status.handApplied !== undefined ? "hand-applied" : "clear";
 }
@@ -171,9 +179,35 @@ export function describeTranscription(applied: AppliedOperation): string {
   return `${how} and approved by the lawyer against it`;
 }
 
-/** A pending bill as one line: "P. de la C. 887, sent to the Governor on 2026-11-17". */
+/**
+ * A flagging bill as one line: "P. de la C. 887, sent to the Governor on
+ * 2026-11-17"; or, once it became law, "P. de la C. 887 became Ley 7-2026 on
+ * 2026-11-27; the amendment register does not hold it yet".
+ */
 export function describeBill(flag: PendingBillFlag): string {
+  if (flag.becameLaw !== undefined) return `${flag.bill} became ${flag.becameLaw.law} on ${flag.becameLaw.on}; the amendment register does not hold it yet`;
   return `${flag.bill}, sent to the Governor on ${flag.sentToGovernor ?? "a date not recorded"}`;
+}
+
+/** What a flag is, as a heading for it: a bill awaiting signature, or a new law. */
+export function billHeading(flag: PendingBillFlag): string {
+  return flag.becameLaw === undefined ? "Bill awaiting signature" : "New law not yet in the register";
+}
+
+/** Where a measure the watch found stands, as words: "sent to the Governor on 2026-11-20". */
+export function describeStage(notice: Notice): string {
+  switch (notice.stage) {
+    case undefined:
+      return "where it stands has not been read";
+    case "in the legislature":
+      return "in the legislature";
+    case "sent to the Governor":
+      return `sent to the Governor on ${notice.sentToGovernor ?? "a date not recorded"}`;
+    case "law":
+      return notice.becameLaw === undefined ? "became law" : `became ${notice.becameLaw.law} on ${notice.becameLaw.on}`;
+    case "vetoed":
+      return "vetoed";
+  }
 }
 
 /** Pages as a lawyer writes them: "p. 88", "pp. 71–72". */
@@ -223,7 +257,7 @@ export function describeStatus(status: TextStatus): string {
               ? `${law.law} amended it; its wording is applied by hand.`
               : `Superseded: ${law.law} (${law.link}) ${supersededBy(law)}; ${law.touch.operation === "renumber" ? "this number is" : "these words are"} not current.`,
         )),
-    ...status.pendingBills.map((flag) => `Bill awaiting signature: ${describeBill(flag)}.`),
+    ...status.pendingBills.map((flag) => `${billHeading(flag)}: ${describeBill(flag)}.`),
   ];
   return parts.join(" ");
 }

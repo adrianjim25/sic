@@ -172,6 +172,9 @@ const definition: BodyOfLawDefinition = {
     // "Estas reglas" means the Rules as a whole; "esta regla" and "este inciso" the words' own provision and inciso.
     notCrossReferences: ["estas reglas", "Estas reglas", "esta regla", "este inciso"],
   },
+  // The words a measure's title on SUTRA names the Rules by: titles say "Reglas de Procedimiento Civil" and
+  // also "la Regla 23.1 de las de Procedimiento Civil de 2009", which no name in `citedAs` holds.
+  measureTitles: ["Procedimiento Civil"],
 };
 
 export default definition;
