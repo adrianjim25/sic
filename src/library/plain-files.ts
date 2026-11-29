@@ -30,6 +30,18 @@ import { join } from "node:path";
 
 import { isObject } from "./record.ts";
 
+/**
+ * The most a plain file of the tool may hold: 8 MiB. One body of law's
+ * additions or suggestions are far smaller. Even every provision of the Rules
+ * carrying a note of the longest kind, 5,000 characters, comes to some 4 MB
+ * with accented letters taking two bytes, so this leaves room twice over. A
+ * larger file is no file the tool wrote: it is reported as unreadable and not
+ * read, since every page of the Reader and every agent request reads these
+ * files again (#77), and an oversized one must not exhaust the memory of the
+ * one process that serves every body of law.
+ */
+export const LARGEST_PLAIN_FILE = 8 * 1024 * 1024;
+
 /** The outcome of a change asked for: made, or refused with the reason. */
 export type Change = { kind: "made" } | { kind: "refused"; status: number; reason: string };
 
@@ -228,8 +240,22 @@ export class PlainFiles<T> {
     }
     try {
       // What was opened is checked, not the name, so the file cannot be swapped between the check and the read.
-      if (!(await file.stat()).isFile()) return notRead("it is not a plain file, so it was not read");
-      const text = await file.readFile("utf8");
+      const opened = await file.stat();
+      if (!opened.isFile()) return notRead("it is not a plain file, so it was not read");
+      if (opened.size > LARGEST_PLAIN_FILE) return notRead(TOO_LARGE);
+      // Read in pieces, and no further than one byte past the limit, so a file that grows after the check cannot
+      // pass it either, and a small file takes no more memory than it needs.
+      const pieces: Buffer[] = [];
+      let length = 0;
+      while (length <= LARGEST_PLAIN_FILE) {
+        const piece = Buffer.alloc(Math.min(READ_PIECE, LARGEST_PLAIN_FILE + 1 - length));
+        const { bytesRead } = await file.read(piece, 0, piece.length, length);
+        if (bytesRead === 0) break;
+        pieces.push(piece.subarray(0, bytesRead));
+        length += bytesRead;
+      }
+      if (length > LARGEST_PLAIN_FILE) return notRead(TOO_LARGE);
+      const text = Buffer.concat(pieces, length).toString("utf8");
       return { kind: "text", text, seen: textSeen(text) };
     } catch (error) {
       return notRead(error);
@@ -253,6 +279,12 @@ export class PlainFiles<T> {
 
 /** What a file says, read from the disk and not yet parsed. */
 type FileText = { seen: string } & ({ kind: "text"; text: string } | { kind: "missing" } | { kind: "not read"; reason: string });
+
+/** How much of a plain file is read at a time. */
+const READ_PIECE = 64 * 1024;
+
+/** Why a file over the limit is not read. */
+const TOO_LARGE = `it is larger than ${LARGEST_PLAIN_FILE / 1024 / 1024} MB, the most a plain file of the tool may hold, so it was not read`;
 
 /** A file that could not be read, with why: an error's message, or the tool's own words. */
 function notRead(why: unknown): FileText {

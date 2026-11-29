@@ -17,7 +17,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
-import { rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -247,4 +247,35 @@ test("an additions file replaced by a named pipe after start is reported as unre
   const refused = await fetch(new URL(add.action, first.url), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(first.url) }, body: add.fields, redirect: "manual", ...quickly });
   assert.equal(refused.status, 409);
   assert.match(visibleText(await refused.text()), /The additions file for huertos could not be read: it is not a plain file, so it was not read\. It is left as it is, and nothing was changed\./);
+});
+
+test("an additions file and a suggestions file larger than the most a plain file may hold are reported, not read, and everything else is still served", async (t) => {
+  const { library, first, second } = await twoCopies(t);
+  await submit(second, "huertos 6", "add-note", { text: NOTE });
+  await submit(second, "riego 3", "add-note", { text: RIEGO_NOTE });
+  const agent = await connect(first, t);
+  assert.ok(visibleText(cardOf(await readerPage(first), "huertos 6")).includes(NOTE));
+
+  // One byte over the limit of 8 MiB, written by hand: the size alone decides, so what the file holds does not matter.
+  const overLimit = Buffer.alloc(8 * 1024 * 1024 + 1, " ");
+  await writeFile(join(library, "additions", "huertos.json"), overLimit);
+  await mkdir(join(library, "suggestions"), { recursive: true });
+  await writeFile(join(library, "suggestions", "riego.json"), overLimit);
+  const quickly = { signal: AbortSignal.timeout(10_000) };
+
+  const response = await fetch(first.url, quickly);
+  assert.equal(response.status, 200);
+  const page = visibleText(await response.text());
+  assert.match(page, /Your additions file for this body of law could not be read: it is larger than 8 MB, the most a plain file of the tool may hold, so it was not read\. None of its additions are shown/);
+  assert.match(page, /The agents' suggestions file for this body of law could not be read: it is larger than 8 MB, the most a plain file of the tool may hold, so it was not read\. None of its suggestions are shown/);
+  const html = await (await fetch(first.url, quickly)).text();
+  assert.ok(!visibleText(cardOf(html, "huertos 6")).includes(NOTE), "nothing from the oversized additions file is shown");
+  assert.ok(visibleText(cardOf(html, "riego 3")).includes(RIEGO_NOTE), "the other body of law's additions are still shown");
+  assert.ok(visibleText(cardOf(html, "huertos 6")).includes("La Junta podrá revocar un permiso por voto unánime de sus miembros"), "the provision's words are still served");
+
+  const huertos = await agent.callTool({ name: "get_provision", arguments: { address: "huertos 6" } }, undefined, { timeout: 5_000 });
+  const riego = await agent.callTool({ name: "get_provision", arguments: { address: "riego 3" } }, undefined, { timeout: 5_000 });
+  const noteIn = (result: typeof huertos) => (JSON.parse(String((Array.isArray(result.content) ? result.content : [])[0]?.text)) as ProvisionAnswer).lawyersAdditions.note;
+  assert.equal(noteIn(huertos), null);
+  assert.equal(noteIn(riego), RIEGO_NOTE);
 });
