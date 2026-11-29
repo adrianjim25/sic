@@ -51,6 +51,8 @@ const definition: BodyOfLawDefinition = {
     ],
     notCrossReferences: ["esta Ley"],
   },
+  // The words a measure's title names this law by, for the amendment watch.
+  measureTitles: ["Huertos Comunitarios"],
 };
 
 export default definition;

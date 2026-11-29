@@ -50,17 +50,17 @@ export function siteOf(address: string): OpinionSite | undefined {
   return undefined;
 }
 
-/** A stand-in's address, if it is a plain http address on this machine; otherwise what is wrong with it. */
-export function standInOf(value: string): URL | string {
+/** A stand-in's address, if it is a plain http address on this machine; otherwise what is wrong with it, naming the variable that gave it. */
+export function standInOf(value: string, variable = STAND_IN_VARIABLE): URL | string {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    return `${STAND_IN_VARIABLE} is not an address: ${value}`;
+    return `${variable} is not an address: ${value}`;
   }
   const onThisMachine = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
   if (url.protocol !== "http:" || !onThisMachine || url.pathname !== "/" || url.search !== "" || url.username !== "" || url.password !== "") {
-    return `${STAND_IN_VARIABLE} must be an http address on this machine, such as http://127.0.0.1:8080, and nothing more: ${value}`;
+    return `${variable} must be an http address on this machine, such as http://127.0.0.1:8080, and nothing more: ${value}`;
   }
   return url;
 }

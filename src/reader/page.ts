@@ -43,16 +43,18 @@ import { checkQuote, type QuotedPlace } from "../library/quote.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
 import {
+  billHeading,
   describeBill,
   describeLaterLaw,
   describeOfficial,
+  describeStage,
   describeStatus,
   formatPages,
   markOf,
   supersededBy,
   textStatusOf,
 } from "../library/status.ts";
-import type { BodyOfLawWatch, Watch } from "../library/watch.ts";
+import type { BodyOfLawWatch, MeasureNotice, Watch } from "../library/watch.ts";
 import { CASE_LIMITS, LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
 
 /**
@@ -102,7 +104,7 @@ export function quoteOnPage(build: LibraryBuild, link: ProvisionLink): QuoteOnPa
  * shown just after pinning a case opens the kept copy it names, `shown`,
  * beside its provision.
  */
-export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions, quote?: QuoteOnPage, shown?: string): string {
+export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions, quote?: QuoteOnPage, shown?: string, watchRunning = false): string {
   const { library, checkReport } = build;
   const notices = supersededNoticesOf(build);
   const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, numberingFingerprintOf(build), quote, shown);
@@ -113,7 +115,7 @@ export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: A
       if (!body || !report.check?.passed || !report.register) return renderNotServed(report);
       served.push(body);
       const problems = additions.problems().find((p) => p.shortName === body.shortName);
-      return renderBodyOfLaw(body, report.check, report.register, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName), problems);
+      return renderBodyOfLaw(body, report.check, report.register, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName), problems, watchRunning);
     })
     .join("\n");
   const empty = `<p class="empty">The Library holds no body of law yet.</p>`;
@@ -314,13 +316,14 @@ function renderBodyOfLaw(
   hasPages: boolean,
   watch: BodyOfLawWatch | undefined,
   additionsProblems: AdditionsProblems | undefined,
+  watchRunning: boolean,
 ): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
   parts.push(
     `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
   );
-  parts.push(renderWatch(watch));
+  parts.push(renderWatch(watch, watchRunning));
   parts.push(renderAdditionsProblems(additionsProblems));
   // Front matter and compiler's notes are shown apart from the provisions and have no address.
   if (body.frontMatter.length > 0) parts.push(renderAside("front-matter", body.frontMatter));
@@ -565,23 +568,70 @@ function renderAdditionsProblems(problems: AdditionsProblems | undefined): strin
   return lines.join("\n");
 }
 
-/** The body of law's "amendments checked through" date, and anything in the watch's file that could not be used. */
-function renderWatch(watch: BodyOfLawWatch | undefined): string {
+/**
+ * The body of law's "amendments checked through" date; whether the amendment
+ * watch is checking now, or its last check failed; the "check now" button;
+ * the notices of new measures whose title names the body of law; and anything
+ * in the watch's file that could not be used (issue #27).
+ */
+function renderWatch(watch: BodyOfLawWatch | undefined, running: boolean): string {
   const checked = watch?.amendmentsCheckedThrough;
   const lines = [
     checked === undefined
       ? `<p class="watch">No check of the legislature's record for amendments is recorded.</p>`
       : `<p class="watch">Amendments checked through <time datetime="${escapeHtml(checked)}">${escapeHtml(checked)}</time>.</p>`,
   ];
+  const last = watch?.lastCheck;
+  if (running) {
+    lines.push(`<p class="watch-running">The amendment watch is checking the legislature's record now. Reload the page in a moment to see what it found.</p>`);
+  } else if (last?.failed !== undefined) {
+    lines.push(
+      `<p class="problem watch-failed">The last check of the legislature's record, at ${renderMoment(last.at)}, failed: ${escapeHtml(last.failed)} The “checked through” date was left where it was.</p>`,
+    );
+  } else if (last !== undefined) {
+    lines.push(`<p class="watch-last">Last checked at ${renderMoment(last.at)}.</p>`);
+  }
+  lines.push(`<form class="check-now" method="post" action="/watch/check"><button type="submit">Check now</button></form>`);
   if (watch?.unreadable !== undefined) {
     lines.push(`<p class="problem">The amendment watch's file for this body of law could not be read: ${escapeHtml(watch.unreadable)} No bill awaiting signature is shown.</p>`);
   }
   for (const problem of watch?.problems ?? []) lines.push(`<p class="problem">${escapeHtml(problem)}</p>`);
+  if ((watch?.notices.length ?? 0) > 0) lines.push(renderNotices(watch?.notices ?? []));
   return lines.join("\n");
+}
+
+/** A moment the watch recorded, as this computer's date and time, with the moment itself for machines. */
+function renderMoment(at: string): string {
+  const moment = new Date(at);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const shown = `${moment.getFullYear()}-${two(moment.getMonth() + 1)}-${two(moment.getDate())} ${two(moment.getHours())}:${two(moment.getMinutes())}`;
+  return `<time datetime="${escapeHtml(at)}">${escapeHtml(shown)}</time>`;
+}
+
+/**
+ * The notices of measures whose title names the body of law: each one's
+ * number, linked to its page on the legislature's site, the day it was filed,
+ * where it stands and its title. Never its wording. A measure the lawyer
+ * finds touches a provision is entered in the watch's file with the
+ * provisions it touches, and flags them from then on.
+ */
+function renderNotices(notices: MeasureNotice[]): string {
+  const items = notices.map((notice) => {
+    const filed = notice.filedOn === undefined ? "" : `, filed on <time datetime="${escapeHtml(notice.filedOn)}">${escapeHtml(notice.filedOn)}</time>`;
+    return `<li data-bill="${escapeHtml(notice.bill)}"><a class="measure" href="${escapeHtml(notice.page)}" rel="noreferrer">${escapeHtml(notice.bill)}</a>${filed}; ${escapeHtml(describeStage(notice))}. <q class="measure-title">${escapeHtml(notice.title)}</q></li>`;
+  });
+  return `<details class="watch-notices" open>
+<summary>New measures whose title names this body of law (${notices.length})</summary>
+<p>The amendment watch found these on the legislature's site. It does not know which provisions they touch.</p>
+<ul>
+${items.join("\n")}
+</ul>
+</details>`;
 }
 
 const MARK_LABEL: Record<StatusMark, string> = {
   superseded: "Superseded",
+  "new-law": "New law not yet in the register",
   attention: "Bill awaiting signature",
   "hand-applied": "Applied by hand",
   clear: "No unapproved law known",
@@ -624,7 +674,7 @@ function renderStatus(status: TextStatus, address: string, identity: string): st
       ? [text("Later laws", `No law in amendment register no. ${status.register.number} touches this provision.`)]
       : status.laterLaws.map((law): [string, string] => ["Later laws", `${renderLawLink(law.law, law.link)}: ${escapeHtml(describeLaterLaw(law))}`])),
     ...status.pendingBills.map((flag) =>
-      text("Bill awaiting signature", describeBill(flag) + (flag.addressAtTheTime === address ? "" : ` (it named this provision ${flag.addressAtTheTime})`)),
+      text(billHeading(flag), describeBill(flag) + (flag.addressAtTheTime === address ? "" : ` (it named this provision ${flag.addressAtTheTime})`)),
     ),
   ];
   const list = rows.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${value}</dd>`).join("\n");

@@ -32,7 +32,9 @@ export async function startTool(libraryDir: string, options: StartOptions = {}):
   const startLimitMs = options.startLimitMs ?? START_LIMIT_MS;
   const child = spawn(process.execPath, [MAIN, libraryDir, "--port", "0"], {
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, ...options.env },
+    // Opening the Reader may run the amendment watch (issue #27). No test may reach the legislature's real
+    // site, so unless a test starts its own stand-in, the watch is turned off and reads nothing.
+    env: { ...process.env, LEX_WORKBENCH_LEGISLATURE_STAND_IN: "off", ...options.env },
   });
   let output = "";
   child.stdout.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));

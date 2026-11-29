@@ -143,6 +143,14 @@ export interface BodyOfLawDefinition {
   spacingFixes: readonly SpacingFix[];
   /** How the body of law's text names other provisions (issue #14, ADR 0002). */
   crossReferences: CrossReferenceRules;
+  /**
+   * The words a measure's title on the legislature's site names the body of
+   * law by, where titles name it more loosely than its title and `citedAs`
+   * do (the definition says how). The amendment watch searches titles for
+   * each and keeps the measures whose title holds one whole (issue #27). Left
+   * out, it searches for the title and the names in `citedAs`.
+   */
+  measureTitles?: readonly string[];
 }
 
 /**
