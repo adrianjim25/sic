@@ -11,6 +11,7 @@
 // Neither is ever read back. Each start writes them again from the build, and
 // leaves a file untouched when its contents have not changed.
 
+import { describeWhereItApplies } from "./defined-terms.ts";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -183,6 +184,25 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
     );
   }
   if (report.crossReferences) out.push("", ...formatCrossReferences(report.crossReferences));
+  if (report.definedTerms) out.push("", ...formatDefinedTerms(report.definedTerms));
+  return out;
+}
+
+/** The defined terms kept from the definition's hand-kept list, and any left out and why (issue #26). */
+function formatDefinedTerms({ terms, problems }: NonNullable<BaseTextReport["definedTerms"]>): string[] {
+  const out = ["### Defined terms", ""];
+  if (terms.length === 0 && problems.length === 0) return [...out, "The definition lists none."];
+  if (terms.length > 0) {
+    out.push(
+      "Coloured in the words, each with its definition taken from the provision that defines it:",
+      "",
+      ...terms.map(({ term, definedIn, appliesIn }) => `- "${term}", defined in ${definedIn}, ${describeWhereItApplies({ appliesIn }, definedIn)}`),
+    );
+  }
+  if (problems.length > 0) {
+    if (terms.length > 0) out.push("");
+    out.push("**Not served.** Terms in the list the build could not use:", "", ...problems.map((p) => `- ${p}`));
+  }
   return out;
 }
 

@@ -16,6 +16,21 @@
       },
       "frontMatter": [],
       "compilersNotes": [],
+      "definedTerms": [
+        {
+          "term": "huerto",
+          "forms": [
+            "huerto",
+            "huertos"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "huertos",
+            "numberOnEntry": "3",
+            "source": "compilacion-2025"
+          },
+          "appliesIn": "body of law"
+        }
+      ],
       "ruleGroups": [],
       "provisions": [
         {
@@ -304,6 +319,21 @@
       },
       "frontMatter": [],
       "compilersNotes": [],
+      "definedTerms": [
+        {
+          "term": "parcela",
+          "forms": [
+            "parcela",
+            "parcelas"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "riego",
+            "numberOnEntry": "3",
+            "source": "reglamento-2025"
+          },
+          "appliesIn": "defining provision"
+        }
+      ],
       "ruleGroups": [
         {
           "address": {

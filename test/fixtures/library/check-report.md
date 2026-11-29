@@ -32,9 +32,17 @@ Missing targets: numbers named in a body of law the Library holds that no provis
 
 Incisos not found: each reference resolves to its provision instead. Check each against the PDF: None.
 
+Incisos of rule groups: each reference resolves to the rule group, and which member holds the inciso is not determined. Read each in the text: None.
+
 Words that point back to an earlier reference, listed and not linked: None.
 
 Outside references, to bodies of law the Library does not hold: None.
+
+### Defined terms
+
+Coloured in the words, each with its definition taken from the provision that defines it:
+
+- "huerto", defined in huertos 3, for the whole body of law
 
 ## riego: texto.txt
 
@@ -75,6 +83,8 @@ Incisos not found: each reference resolves to its provision instead. Check each 
 
 - riego 4: "Norma 3(z)"; riego 3 has no inciso (z)
 
+Incisos of rule groups: each reference resolves to the rule group, and which member holds the inciso is not determined. Read each in the text: None.
+
 Words that point back to an earlier reference, listed and not linked:
 
 - riego 4: "dicha norma"
@@ -82,3 +92,9 @@ Words that point back to an earlier reference, listed and not linked:
 Outside references, to bodies of law the Library does not hold:
 
 - riego 5: "Reglas de Evidencia" names Reglas de Evidencia
+
+### Defined terms
+
+Coloured in the words, each with its definition taken from the provision that defines it:
+
+- "parcela", defined in riego 3, for riego 3 only

@@ -20,6 +20,51 @@
       "compilersNotes": [
         "1 Aprobadas por el Tribunal Supremo de Puerto Rico mediante Resolución ER-2009-03 de 4 de septiembre de 2009, In re Aprobación Rs. Proc. Civil, 176 DPR 673 (2009), y enmendadas por la Asamblea Legislativa mediante la Ley Núm. 220-2009, aprobada el 29 de diciembre de 2009. Este documento fue actualizado por el Secretariado de la Conferencia Judicial y Notarial del Tribunal Supremo de Puerto Rico (Secretariado) y contiene las enmiendas aprobadas por vía estatutaria hasta marzo de 2023."
       ],
+      "definedTerms": [
+        {
+          "term": "sentencia",
+          "forms": [
+            "sentencia",
+            "sentencias",
+            "Sentencia",
+            "Sentencias"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "42.1",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "body of law"
+        },
+        {
+          "term": "resolución",
+          "forms": [
+            "resolución",
+            "resoluciones",
+            "Resolución",
+            "Resoluciones"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "42.1",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "body of law"
+        },
+        {
+          "term": "fondos sobrantes",
+          "forms": [
+            "fondos sobrantes",
+            "Fondos sobrantes"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "20.6",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "defining provision"
+        }
+      ],
       "ruleGroups": [
         {
           "address": {

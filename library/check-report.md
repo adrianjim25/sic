@@ -105,3 +105,11 @@ Outside references, to bodies of law the Library does not hold:
 - rpc 73: "Código de Enjuiciamiento Civil" names Código de Enjuiciamiento Civil
 - rpc 73: "Ley Núm. 39 de 20 de abril de 1942" names Ley Núm. 39 de 20 de abril de 1942
 - rpc 73: "Ley Núm. 433 de 14 de mayo de 1951" names Ley Núm. 433 de 14 de mayo de 1951
+
+### Defined terms
+
+Coloured in the words, each with its definition taken from the provision that defines it:
+
+- "sentencia", defined in rpc 42.1, for the whole body of law
+- "resolución", defined in rpc 42.1, for the whole body of law
+- "fondos sobrantes", defined in rpc 20.6, for rpc 20.6 only
