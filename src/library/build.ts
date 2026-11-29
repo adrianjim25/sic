@@ -353,6 +353,9 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
 
   const found = linkCrossReferences(
     served.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
+    // A body of law whose text is set aside is still held: a reference that names it says so (issue #60). One set
+    // aside because two provisions would carry the same second cite is one of them (issue #61).
+    [...definitions.values()].filter((definition) => !served.some((body) => body.shortName === definition.shortName)),
   );
   // A reference a renumbering left behind is flagged, with both candidate provisions (issue #15).
   flagReferencesLeftBehind(

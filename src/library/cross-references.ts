@@ -4,6 +4,12 @@
 // Library itself. This module knows no body of law's wording: every word it
 // matches comes from a definition.
 //
+// A reference may name another body of law the Library holds (issue #60).
+// Its numbers and inciso labels are then read as that body numbers them, with
+// its own definition; only the words around them, such as a range's "a",
+// are the referring body's. A name of a body whose text is set aside leads
+// nowhere and says so; one of a body not held is an outside reference.
+//
 // What the build stores for each one is the naming words exactly as printed,
 // where they sit, and what they name. It never labels a reference as an
 // exception, a condition or anything else; the lawyer reads the words and
@@ -13,7 +19,7 @@ import type { Address } from "./address.ts";
 import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
-import type { BodyOfLawDefinition, CrossReferencePattern, IncisoForm } from "./definition.ts";
+import type { BodyOfLawDefinition, CrossReferenceExample, CrossReferencePattern, IncisoForm } from "./definition.ts";
 import { findByCite, numberRunsInto, numberRunsOn } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
@@ -53,6 +59,16 @@ export type CrossReference = {
   | {
       /** The words name another body of law the Library holds, as a whole. */
       kind: "body of law";
+      bodyOfLaw: string;
+    }
+  | {
+      /**
+       * The words name a body of law the Library holds whose text is set aside
+       * (issue #60), as a whole or by number. What they name cannot be looked
+       * up, so they lead nowhere, and are neither an outside reference nor a
+       * missing target.
+       */
+      kind: "set aside";
       bodyOfLaw: string;
     }
   | {
@@ -178,15 +194,24 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
       if (!whole) {
         fail(`the cross-reference pattern "${pattern.name}" does not match the whole of its example "${example.phrase}".`);
       }
-      const reading = readMatch(definition, matches[0]);
-      // A pattern that reads a second cite names the cite, as written.
-      const cite = matches[0].groups.cite?.text;
-      const names = pattern.reads === "second cite" ? (cite === undefined ? [] : [cite]) : reading.pieces.map((piece) => writePiece(piece));
-      if (JSON.stringify(names) !== JSON.stringify(example.names) || reading.body !== example.body) {
-        const said = JSON.stringify({ names: example.names, body: example.body });
-        const read = JSON.stringify({ names, body: reading.body });
-        fail(`the cross-reference pattern "${pattern.name}" reads its example "${example.phrase}" as ${read}, not as it says, ${said}.`);
+      // A pattern that reads a second cite names the cite, as written (issue #61).
+      if (pattern.reads === "second cite") {
+        const cite = matches[0].groups.cite?.text;
+        const body = readMatch(definition, matches[0]).body;
+        if (cite !== example.names[0] || body !== example.body) {
+          const said = JSON.stringify({ names: example.names, body: example.body });
+          const read = JSON.stringify({ names: cite === undefined ? [] : [cite], body });
+          fail(`the cross-reference pattern "${pattern.name}" reads its example "${example.phrase}" as ${read}, not as it says, ${said}.`);
+        }
+        continue;
       }
+      // An example naming another body of law is read as that body numbers it, once every definition is known, if the Library holds it (checkExamplesOfOtherBodies).
+      if (namesAnotherBody(definition, pattern, example.body)) {
+        if (matches[0].groups.body?.text !== example.body) fail(misread(pattern, example, readMatch(definition, matches[0])));
+        continue;
+      }
+      const reading = readMatch(definition, matches[0]);
+      if (!readsAsSaid(reading, example)) fail(misread(pattern, example, reading));
     }
   }
   for (const phrase of rules.notCrossReferences) {
@@ -201,6 +226,52 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
   };
 }
 
+/** Whether an example's words name a body of law other than the one whose definition gives it, by number: those are read with the other body's numbering. */
+function namesAnotherBody(definition: BodyOfLawDefinition, pattern: CrossReferencePattern, body: string | undefined): boolean {
+  if (body === undefined || pattern.reads === "body of law" || pattern.reads === "second cite") return false;
+  return ![definition.title, ...definition.citedAs].some((name) => nameKey(name) === nameKey(body));
+}
+
+function readsAsSaid(reading: Reading, example: CrossReferenceExample): boolean {
+  const names = reading.pieces.map((piece) => writePiece(piece));
+  return JSON.stringify(names) === JSON.stringify(example.names) && reading.body === example.body;
+}
+
+function misread(pattern: CrossReferencePattern, example: CrossReferenceExample, reading: Reading): string {
+  const said = JSON.stringify({ names: example.names, body: example.body });
+  const read = JSON.stringify({ names: reading.pieces.map((piece) => writePiece(piece)), body: reading.body });
+  return `the cross-reference pattern "${pattern.name}" reads its example "${example.phrase}" as ${read}, not as it says, ${said}.`;
+}
+
+/**
+ * Reads each example that names another body of law by number as that body
+ * numbers it, with its definition, when the Library holds it, whether or not
+ * its text is served. A definition is the tool's own code, so one that fails
+ * stops the build.
+ *
+ * An example naming a body the Library does not hold is not read here: how
+ * that body numbers is unknown, and reading its numbers as the referring body
+ * numbers would hold it to the wrong numbering and stop the whole build.
+ * What can be known of it is checked by checkPatterns: the pattern matches
+ * the whole phrase and captures the body's name as the example gives it.
+ * Words naming such a body are an outside reference, whatever their numbers.
+ */
+function checkExamplesOfOtherBodies(definitions: BodyOfLawDefinition[], bodyNamed: (name: string) => BodyOfLawDefinition | undefined): void {
+  for (const definition of definitions) {
+    for (const pattern of definition.crossReferences.patterns) {
+      for (const example of pattern.examples) {
+        if (!namesAnotherBody(definition, pattern, example.body)) continue;
+        const match = matchesOf(pattern, example.phrase)[0];
+        if (!match) continue;
+        const numbering = bodyNamed(example.body ?? "");
+        if (!numbering) continue;
+        const reading = readMatch(numbering, match, definition.crossReferences.range);
+        if (!readsAsSaid(reading, example)) throw new BuildError(`The definition of ${definition.shortName}: ${misread(pattern, example, reading)}`);
+      }
+    }
+  }
+}
+
 /** What the check report lists from the references found, apart from the patterns. */
 export type FoundReport = Omit<CrossReferenceReport, "patterns" | "notCrossReferences">;
 
@@ -211,8 +282,10 @@ export type FoundReport = Omit<CrossReferenceReport, "patterns" | "notCrossRefer
  */
 export function linkCrossReferences(
   bodies: { body: BuiltBodyOfLaw; definition: BodyOfLawDefinition }[],
+  setAside: BodyOfLawDefinition[] = [],
 ): Map<string, FoundReport> {
-  // Every name a held body of law is cited by, matched without regard to case or runs of spaces.
+  // Every name a held body of law is cited by, matched without regard to case or runs of spaces: those
+  // whose text is served, and those whose text is set aside (issue #60).
   const held = new Map<string, string>();
   for (const { definition } of bodies) {
     for (const name of [definition.title, ...definition.citedAs]) {
@@ -223,6 +296,21 @@ export function linkCrossReferences(
       held.set(nameKey(name), definition.shortName);
     }
   }
+  // A served body's name is always its own. A name only set-aside bodies share names none of them: which one is meant cannot be told.
+  const setAsideNames = new Map<string, string | undefined>();
+  for (const definition of setAside) {
+    for (const name of [definition.title, ...definition.citedAs]) {
+      if (held.has(nameKey(name))) continue;
+      const other = setAsideNames.get(nameKey(name));
+      setAsideNames.set(nameKey(name), setAsideNames.has(nameKey(name)) && other !== definition.shortName ? undefined : definition.shortName);
+    }
+  }
+  const definitionOf = new Map([...bodies.map((b) => b.definition), ...setAside].map((d) => [d.shortName, d]));
+  const shortNameOf = (name: string) => held.get(nameKey(name)) ?? setAsideNames.get(nameKey(name));
+  checkExamplesOfOtherBodies([...definitionOf.values()], (name) => {
+    const shortName = shortNameOf(name);
+    return shortName === undefined ? undefined : definitionOf.get(shortName);
+  });
   const libraries = new Map(bodies.map(({ body, definition }) => [body.shortName, new HeldBody(body, definition)]));
   const heldBodies = bodies.map(({ body }) => body);
 
@@ -244,10 +332,14 @@ export function linkCrossReferences(
       numbered.crossReferences = [];
       for (const [paragraph, { words: text }] of numbered.text.entries()) {
         for (const match of findIn(definition, text)) {
-          const reading = readMatch(definition, match);
+          const named = match.groups.body?.text;
+          const bodyNamed = named === undefined ? body.shortName : held.get(nameKey(named));
+          // Another body's numbers are read as that body numbers them; the words around them are this body's.
+          const numbering = (bodyNamed !== undefined && bodyNamed !== body.shortName ? libraries.get(bodyNamed)?.definition : undefined) ?? definition;
+          const reading = readMatch(numbering, match, definition.crossReferences.range);
           const at = { paragraph, start: match.start, end: match.end };
           const base = { words: match.words, at, pattern: match.pattern.name };
-          const bodyNamed = reading.body === undefined ? body.shortName : held.get(nameKey(reading.body));
+          const setAsideNamed = named === undefined ? undefined : setAsideNames.get(nameKey(named));
 
           let reference: CrossReference | undefined;
           if (match.pattern.reads === "second cite") {
@@ -256,6 +348,8 @@ export function linkCrossReferences(
           } else if (match.pattern.reads === "points back") {
             reference = { ...base, kind: "points back" };
             report.pointsBack.push({ from, words: match.words });
+          } else if (bodyNamed === undefined && setAsideNamed !== undefined) {
+            reference = { ...base, kind: "set aside", bodyOfLaw: setAsideNamed };
           } else if (bodyNamed === undefined) {
             reference = { ...base, kind: "outside", body: reading.body ?? "" };
             report.outside.push({ from, words: match.words, body: reading.body ?? "" });
@@ -343,11 +437,15 @@ function findIn(definition: BodyOfLawDefinition, text: string): Match[] {
   return kept;
 }
 
-/** What a match names, as written, before anything is resolved. */
-function readMatch(definition: BodyOfLawDefinition, match: Match): Reading {
+/**
+ * What a match names, as written, before anything is resolved: its numbers
+ * and labels read as `definition` numbers them, and ranges told apart by
+ * `range`, the referring body's word for one.
+ */
+function readMatch(definition: BodyOfLawDefinition, match: Match, range: RegExp = definition.crossReferences.range): Reading {
   const body = match.groups.body?.text;
-  const numbers = match.groups.numbers ? itemsIn(definition, match.groups.numbers) : [];
-  const incisos = match.groups.incisos ? itemsIn(definition, match.groups.incisos) : [];
+  const numbers = match.groups.numbers ? itemsIn(definition, match.groups.numbers, range) : [];
+  const incisos = match.groups.incisos ? itemsIn(definition, match.groups.incisos, range) : [];
   if (numbers.length > 0 && incisos.length > 0) {
     // Incisos of the one provision the numbers name.
     const provision = numbers[0].from;
@@ -358,7 +456,7 @@ function readMatch(definition: BodyOfLawDefinition, match: Match): Reading {
 }
 
 /** The items a group of a match lists, with ranges told apart. A label standing alone continues the number before it. */
-function itemsIn(definition: BodyOfLawDefinition, group: { text: string; start: number }): Piece[] {
+function itemsIn(definition: BodyOfLawDefinition, group: { text: string; start: number }, range: RegExp): Piece[] {
   const label = labelPattern(definition.incisos);
   const token = new RegExp(`(?<number>${definition.provision.number.source})(?<labels>(?:\\s?${label})*)|(?<bare>${label}(?:\\s?${label})*)`, "gu");
   const pieces: Piece[] = [];
@@ -379,7 +477,7 @@ function itemsIn(definition: BodyOfLawDefinition, group: { text: string; start: 
         : { labels: own, start, end: start + m[0].length };
     }
     const last = pieces.at(-1);
-    if (last && !last.to && definition.crossReferences.range.test(gap)) last.to = item;
+    if (last && !last.to && range.test(gap)) last.to = item;
     else pieces.push({ from: item });
     previous = item;
   }

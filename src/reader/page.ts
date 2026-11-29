@@ -141,7 +141,7 @@ export function renderReaderPage(
     additions,
     suggestions,
     numberingFingerprintOf(build),
-    { reading: shortName, first },
+    { reading: shortName, first, titles: new Map(checkReport.bodiesOfLaw.map((r) => [r.shortName, r.title])) },
     quote,
     shown,
   );
@@ -498,6 +498,8 @@ function renderBodyOfLaw(
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
   parts.push(renderOpening(body, registerLine));
+  const referredToAsWhole = links.renderReferredToAsWhole(body.shortName);
+  if (referredToAsWhole !== "") parts.push(referredToAsWhole);
   parts.push(
     `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
   );
@@ -1015,8 +1017,10 @@ class Links {
   private readonly byIdentity = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
   private readonly additions: Additions;
   private readonly suggestions: Suggestions;
-  /** The body of law this page shows, and the first body held, whose page is "/". */
-  private readonly places: { reading: string | undefined; first: string | undefined };
+  /** The body of law this page shows, the first body held, whose page is "/", and every body held's title, whether or not its text is served. */
+  private readonly places: { reading: string | undefined; first: string | undefined; titles: Map<string, string> };
+  /** Every body of law whose text is served, in the Library's order. */
+  private readonly bodies: BuiltBodyOfLaw[];
   /** The fingerprint of the numbering this page shows, which every form that adds a link carries. */
   private readonly numbering: string;
   /** For each address, every provision or rule group that names it as a whole. */
@@ -1044,11 +1048,12 @@ class Links {
     additions: Additions,
     suggestions: Suggestions,
     numbering: string,
-    places: { reading: string | undefined; first: string | undefined },
+    places: { reading: string | undefined; first: string | undefined; titles: Map<string, string> },
     quote?: QuoteOnPage,
     shown?: string,
   ) {
     this.places = places;
+    this.bodies = bodies;
     this.noticeOf = noticeOf;
     this.additions = additions;
     this.suggestions = suggestions;
@@ -1082,8 +1087,9 @@ class Links {
     if (entries.length === 0 && toWholeRule.length === 0) {
       return `<div class="referred-to-by" data-empty><span class="label">Referred to by:</span> none</div>`;
     }
+    // A provision of another body of law is named with its body's title (issue #60).
     const item = ({ from, body, words }: Referring) =>
-      `<a href="${escapeHtml(this.hrefTo(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a> ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}`;
+      `<a href="${escapeHtml(this.hrefTo(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a>${body.shortName === numbered.address.bodyOfLaw ? "" : ` <span class="in-body">in ${escapeHtml(body.title)}</span>`} ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}`;
     // The whole rule is named in its own body of law's words, whichever law refers to it.
     const wholeRule = inGroup ? ` <span class="whole-rule-mark">(to the whole ${escapeHtml(this.nameOf(inGroup.body, inGroup.group.address))})</span>` : "";
     const items = [
@@ -1547,6 +1553,42 @@ ${words}
     return `<a href="${escapeHtml(this.hrefTo(wholeOf(address)))}">${escapeHtml(this.nameOf(body, wholeOf(address)))}</a>`;
   }
 
+  /** A body of law's title, or its short name if the Library does not hold it. */
+  private titleOf(shortName: string): string {
+    return this.places.titles.get(shortName) ?? shortName;
+  }
+
+  /** Words of a provision that name a body of law, linked to its page. */
+  private bodyLink(className: string, shortName: string, words: string, title: string): string {
+    return `<a class="xref ${className}" href="${escapeHtml(readerHref(shortName, this.places.first))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
+  }
+
+  /**
+   * Every provision or rule group of another body of law whose words name this
+   * one as a whole, each linking back, with its body and the naming words, for
+   * the body's opening section (issue #60). Empty when nothing does: a
+   * reference to a body as a whole is not shown on each of its provisions.
+   */
+  renderReferredToAsWhole(shortName: string): string {
+    const entries: string[] = [];
+    for (const body of this.bodies) {
+      for (const from of inTextOrder(body)) {
+        const words = [...new Set(from.crossReferences.flatMap((r) => (r.kind === "body of law" && r.bodyOfLaw === shortName ? [r.words] : [])))];
+        if (words.length === 0) continue;
+        entries.push(
+          `<li><a href="${escapeHtml(this.hrefTo(from.address))}">${escapeHtml(this.nameOf(body, from.address))}</a> <span class="in-body">in ${escapeHtml(body.title)}</span> ${words.map((w) => `<q>${escapeHtml(w)}</q>`).join(" ")}</li>`,
+        );
+      }
+    }
+    if (entries.length === 0) return "";
+    return `<div class="referred-to-as-a-whole">
+<span class="label">Referred to as a whole by</span>
+<ul>
+${entries.join("\n")}
+</ul>
+</div>`;
+  }
+
   /** Every popover a peek opens: each one holds the target's heading and words, and a link to its card. */
   renderPeeks(): string {
     const peeks = [...this.peeked].map((key) => {
@@ -1574,7 +1616,16 @@ ${renderParagraphs(numbered)}
       case "outside":
         return marked("outside", `Outside reference: the Library does not hold ${reference.body}.`);
       case "body of law":
-        return marked("body-of-law", `A reference to ${reference.bodyOfLaw} as a whole.`);
+        // It leads to that body's page, where its opening section lists what refers to it as a whole (issue #60).
+        return this.bodyLink("body-of-law", reference.bodyOfLaw, reference.words, `A reference to ${this.titleOf(reference.bodyOfLaw)} as a whole.`);
+      case "set aside":
+        // Its page says why its text is not served.
+        return this.bodyLink(
+          "set-aside",
+          reference.bodyOfLaw,
+          reference.words,
+          `The Library holds ${this.titleOf(reference.bodyOfLaw)}, but its text is not served, so what these words name cannot be looked up.`,
+        );
       case "cite not held":
         return marked("cite-not-held", citeNotHeld(reference.cite));
       case "refers":
