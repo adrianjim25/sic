@@ -252,6 +252,8 @@ a.xref.left-behind { text-decoration-style: double; text-decoration-color: var(-
 span.xref { border-bottom: 1px dotted var(--muted); }
 span.xref.missing { border-bottom-style: dashed; border-bottom-color: #b5482f; }
 span.xref.outside { color: var(--muted); }
+/* A body of law named whose text is set aside: its words lead to its page, which says why (issue #60). */
+a.xref.set-aside { border-bottom-style: dotted; color: var(--muted); }
 .peek-button {
   margin: 0 0.1rem 0 0.15rem;
   padding: 0 0.2rem;
@@ -283,6 +285,10 @@ span.xref.outside { color: var(--muted); }
 .referred-to-by { margin: 0 0 0.75rem; font: 0.85rem/1.5 system-ui, sans-serif; color: var(--muted); }
 .referred-to-by:not([data-empty]) .label { display: block; }
 .referred-to-by .label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; }
+/* What refers to a body of law as a whole, on its opening section (issue #60). */
+.referred-to-as-a-whole { margin: 0 0 1rem; font: 0.85rem/1.5 system-ui, sans-serif; color: var(--muted); }
+.referred-to-as-a-whole .label { display: block; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; }
+.referred-to-as-a-whole ul, .referred-to-by ul { margin: 0; }
 .referred-to-by ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
 .referred-to-by q { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-style: italic; }
 .referred-to-by[data-empty] { font-size: 0.75rem; }
