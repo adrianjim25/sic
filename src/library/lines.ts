@@ -1,8 +1,9 @@
-// A base text's lines, and which declared rule sets each one aside. The split
-// and the mechanical check both read a text this way: the split from the
-// reading that keeps the PDF's layout, the check from its second reading.
+// A base text's lines, which declared rule sets each one aside, and the
+// compiler's notes marked inside them. The split and the mechanical check both
+// read a text this way: the split from the reading that keeps the PDF's
+// layout, the check from its second reading.
 
-import type { BodyOfLawDefinition, SetAsideRule } from "./definition.ts";
+import type { BodyOfLawDefinition, CompilersNoteMarks, SetAsideRule } from "./definition.ts";
 
 /** One line of a base text, with the page it is on. */
 export interface Line {
@@ -58,4 +59,95 @@ export function takes(rule: SetAsideRule, line: Line, takingFrom: Map<SetAsideRu
     takingFrom.set(rule, line.page);
   }
   return true;
+}
+
+/** A compiler's note found by its marks: its words, marks included, and the line it opens on. */
+export interface MarkedNote {
+  /** The marks' name, as the definition gives it. */
+  by: string;
+  words: string;
+  page: number;
+  lineOnPage: number;
+}
+
+/**
+ * Cuts the compiler's notes a definition marks by opening and closing words
+ * out of a text's lines, given one after another in the order of the text. A
+ * note may open anywhere in a line and run on across lines; it ends at the
+ * first closing words after it opens. Give each reading of a text a cutter of
+ * its own.
+ */
+export class NoteCutter {
+  private open: { note: MarkedNote; closes: string } | undefined;
+  private readonly marks: readonly CompilersNoteMarks[];
+
+  constructor(marks: readonly CompilersNoteMarks[]) {
+    this.marks = marks;
+  }
+
+  /**
+   * The line with every note's words cut out, or undefined when no words of
+   * it are left outside a note; and each note that opens on it. A note that
+   * runs on from an earlier line takes this line's words up to where it
+   * closes. A blank line inside a note is the note's, and is left out too.
+   */
+  cut(line: Line): { line: Line | undefined; opened: MarkedNote[] } {
+    if (this.marks.length === 0) return { line, opened: [] };
+    if (line.words === "") return { line: this.open ? undefined : line, opened: [] };
+    const words = line.words;
+    const opened: MarkedNote[] = [];
+    // The stretches of the line outside any note, each with where it starts.
+    const outside: { at: number; text: string }[] = [];
+    let at = 0;
+    // Where the open note's closing words are looked for: never inside its opening words.
+    let closingFrom = 0;
+    while (at < words.length) {
+      if (this.open) {
+        const close = words.indexOf(this.open.closes, closingFrom);
+        const end = close === -1 ? words.length : close + this.open.closes.length;
+        this.open.note.words = joinWords([this.open.note.words, words.slice(at, end)]);
+        if (close !== -1) this.open = undefined;
+        at = end;
+        continue;
+      }
+      const next = this.nextOpening(words, at);
+      if (!next) {
+        outside.push({ at, text: words.slice(at) });
+        break;
+      }
+      if (next.index > at) outside.push({ at, text: words.slice(at, next.index) });
+      const note: MarkedNote = { by: next.marks.name, words: "", page: line.page, lineOnPage: line.lineOnPage };
+      opened.push(note);
+      this.open = { note, closes: next.marks.closes };
+      at = next.index;
+      closingFrom = next.index + next.marks.opens.length;
+    }
+    if (outside.length === 1 && outside[0].at === 0 && outside[0].text === words) return { line, opened };
+    const kept = outside.filter(({ text }) => text.trim() !== "");
+    const first = kept[0];
+    if (first === undefined) return { line: undefined, opened };
+    // The words left keep the column they are printed at.
+    const indent = line.indent + first.at + (first.text.length - first.text.trimStart().length);
+    return { line: { ...line, indent, words: joinWords(kept.map(({ text }) => text)) }, opened };
+  }
+
+  /** The note still open at the end of the text, if one never closed. */
+  get unclosed(): MarkedNote | undefined {
+    return this.open?.note;
+  }
+
+  /** The first opening words at or after `from`; of two that open together, the one declared first. */
+  private nextOpening(words: string, from: number): { index: number; marks: CompilersNoteMarks } | undefined {
+    let next: { index: number; marks: CompilersNoteMarks } | undefined;
+    for (const marks of this.marks) {
+      const index = words.indexOf(marks.opens, from);
+      if (index !== -1 && (next === undefined || index < next.index)) next = { index, marks };
+    }
+    return next;
+  }
+}
+
+/** Pieces of text joined by single spaces, with no space at either end. */
+function joinWords(pieces: string[]): string {
+  return pieces.join(" ").replace(/\s+/g, " ").trim();
 }

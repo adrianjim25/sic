@@ -20,6 +20,7 @@ import type { BuiltBodyOfLaw, Paragraph } from "../../src/library/build.ts";
 import { checkWords } from "../../src/library/check.ts";
 import definition from "../fixtures/library/bodies/huertos/definition.ts";
 import { FIXTURE_LIBRARY } from "../fixtures/copy.ts";
+import { copyOfFixtureWithNotes } from "../fixtures/huertos-notes.ts";
 
 const text = await readFile(join(FIXTURE_LIBRARY, "bodies", "huertos", "texto.txt"), "utf8");
 
@@ -96,4 +97,53 @@ test("a provision's heading is checked as well as its words", async () => {
   assert.ok(quorum);
   quorum.title = "Quórum de la Junta.";
   assert.equal(checkWords(definition, body, text).passed, false);
+});
+
+// The main fixture with front matter and compiler's notes marked in its text (issue #57).
+const withNotes = await copyOfFixtureWithNotes();
+const textWithNotes = await readFile(join(withNotes, "bodies", "huertos", "texto.txt"), "utf8");
+
+/** The fixture's body of law with notes, as the build makes it, a fresh copy for each test to change. */
+async function huertosWithNotes(): Promise<BuiltBodyOfLaw> {
+  const body = (await buildLibrary(withNotes)).library.bodiesOfLaw.find((b) => b.shortName === "huertos");
+  assert.ok(body, "the Library with notes holds huertos");
+  return structuredClone(body);
+}
+
+test("with front matter and compiler's notes, every word is accounted for: in a provision, the front matter or a note", async () => {
+  assert.deepEqual(checkWords(definition, await huertosWithNotes(), textWithNotes), { passed: true });
+});
+
+test("changing one word of a note in the base text makes the check fail, and says it is in the compiler's notes", async () => {
+  const changed = textWithNotes.replace("enmendado por la Ley 9-2024.]", "derogado por la Ley 9-2024.]");
+  assert.notEqual(changed, textWithNotes);
+
+  const outcome = checkWords(definition, await huertosWithNotes(), changed);
+
+  assert.equal(outcome.passed, false);
+  assert.match(outcome.passed ? "" : outcome.difference, /compiler's notes/);
+  assert.match(outcome.passed ? "" : outcome.difference, /derogado/);
+  assert.match(outcome.passed ? "" : outcome.difference, /enmendado/);
+});
+
+test("a note's words moved into a provision's title, or dropped from the note, make the check fail", async () => {
+  const intoTitle = await huertosWithNotes();
+  const solicitud = intoTitle.provisions.find((p) => p.address.number === "5");
+  assert.ok(solicitud);
+  solicitud.title = `${solicitud.title} [Nota: Este Artículo fue`;
+  assert.equal(checkWords(definition, intoTitle, textWithNotes).passed, false);
+
+  const dropped = await huertosWithNotes();
+  const proposito = dropped.provisions.find((p) => p.address.number === "2");
+  assert.ok(proposito);
+  proposito.compilersNotes = [];
+  assert.equal(checkWords(definition, dropped, textWithNotes).passed, false);
+});
+
+test("changing one word of the front matter makes the check fail", async () => {
+  const changed = textWithNotes.replace("nadie usa", "nadie cuida");
+  assert.notEqual(changed, textWithNotes);
+  const outcome = checkWords(definition, await huertosWithNotes(), changed);
+  assert.equal(outcome.passed, false);
+  assert.match(outcome.passed ? "" : outcome.difference, /front matter/);
 });

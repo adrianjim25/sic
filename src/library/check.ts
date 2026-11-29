@@ -6,7 +6,9 @@
 //
 // Every word of the second reading must be in exactly one place, in order: a
 // provision or rule group, with its heading and the structure headings above
-// it; the front matter; or a compiler's note. Lines a declared exclusion takes
+// it; the front matter; a compiler's note a whole-line rule sets aside; or a
+// compiler's note found by its marks inside a provision, kept with that
+// provision. Lines a declared exclusion takes
 // are left out of both. "The same words" means the same runs of characters
 // between spaces, in the same order: line breaks and the double spaces of
 // justified text do not count, but a space inside a word or a word joined to
@@ -16,8 +18,8 @@ import type { BuiltBodyOfLaw, NumberedText, StructureUnit } from "./build.ts";
 import { unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, HeadingForm, SetAsideRule } from "./definition.ts";
-import type { SetAsideKind } from "./lines.ts";
-import { linesOf, setAsideRules, takes } from "./lines.ts";
+import type { MarkedNote, SetAsideKind } from "./lines.ts";
+import { NoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
 
 export type CheckOutcome = { passed: true } | { passed: false; difference: string };
 
@@ -27,8 +29,8 @@ interface Word {
   where: string;
 }
 
-type Part = "provisions" | "front matter" | "compiler's notes";
-const PARTS: readonly Part[] = ["provisions", "front matter", "compiler's notes"];
+type Part = "provisions" | "front matter" | "compiler's notes" | "compiler's notes inside provisions";
+const PARTS: readonly Part[] = ["provisions", "front matter", "compiler's notes", "compiler's notes inside provisions"];
 
 /** Compares one body of law's Library words with the second reading of its base text. */
 export function checkWords(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw, secondReading: string): CheckOutcome {
@@ -43,7 +45,7 @@ export function checkWords(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw
 
 /** The second reading's words, each in the part a declared rule puts it in. Excluded lines are left out. */
 function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<Part, Word[]> {
-  const words: Record<Part, Word[]> = { provisions: [], "front matter": [], "compiler's notes": [] };
+  const words: Record<Part, Word[]> = { provisions: [], "front matter": [], "compiler's notes": [], "compiler's notes inside provisions": [] };
   // An excluded line is in no part; it is left out of both readings.
   const into: Record<SetAsideKind, Part | undefined> = {
     exclusion: undefined,
@@ -52,11 +54,21 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
   };
   const rules = setAsideRules(definition);
   const takingFrom = new Map<SetAsideRule, number>();
-  for (const line of linesOf(text)) {
-    const taker = rules.find(({ rule }) => takes(rule, line, takingFrom));
+  // A note found by its marks is cut out of the lines no rule takes, as the split cuts it.
+  const cutter = new NoteCutter(definition.markedCompilersNotes ?? []);
+  const notes: MarkedNote[] = [];
+  for (const read of linesOf(text)) {
+    const taker = rules.find(({ rule }) => takes(rule, read, takingFrom));
     const part = taker ? into[taker.kind] : "provisions";
     if (part === undefined) continue;
+    const { line, opened } = part === "provisions" ? cutter.cut(read) : { line: read, opened: [] };
+    notes.push(...opened);
+    if (line === undefined) continue;
     for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}` });
+  }
+  // Notes never overlap, so their words in the order they open are their words in the order of the text.
+  for (const note of notes) {
+    for (const word of wordsIn(note.words)) words["compiler's notes inside provisions"].push({ word, where: `page ${note.page}` });
   }
   return words;
 }
@@ -64,13 +76,15 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
 /** The Library's words for one body of law, in the order of the text. */
 function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): Record<Part, Word[]> {
   const provisions: Word[] = [];
-  const add = (text: string, where: string) => {
-    for (const word of wordsIn(text)) provisions.push({ word, where });
+  const notesInside: Word[] = [];
+  const add = (text: string, where: string, into = provisions) => {
+    for (const word of wordsIn(text)) into.push({ word, where });
   };
   const addNumbered = (numbered: NumberedText) => {
     const where = formatAddress(numbered.address);
     add(printedHeading(definition.provision, numbered.address.number, numbered.title), `the heading of ${where}`);
     for (const paragraph of numbered.text) add(paragraph.words, where);
+    for (const note of numbered.compilersNotes ?? []) add(note, `the compiler's notes kept with ${where}`, notesInside);
   };
 
   // A rule group's heading and words come just before its first member.
@@ -95,6 +109,7 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
     provisions,
     "front matter": aside(body.frontMatter, "front matter"),
     "compiler's notes": aside(body.compilersNotes, "compiler's notes"),
+    "compiler's notes inside provisions": notesInside,
   };
 }
 

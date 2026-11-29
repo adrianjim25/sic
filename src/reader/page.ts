@@ -409,9 +409,23 @@ function renderAside(className: string, paragraphs: string[], label?: string): s
   return `<aside class="${className}">\n${heading}${paragraphs.map((p) => `<p>${escapeHtml(p)}</p>`).join("\n")}\n</aside>`;
 }
 
+/**
+ * The compiler's notes kept with a provision or rule group, each apart from
+ * its text and marked as the words of the publisher the definition names,
+ * never the law's (issue #57). Empty when it has none; otherwise it ends with
+ * a line break.
+ */
+function renderCompilersNotes(body: BuiltBodyOfLaw, numbered: NumberedText): string {
+  const label = `Compiler's note, by ${body.baseText.publisher}. It is not part of the provision's text.`;
+  return (numbered.compilersNotes ?? [])
+    .map((note) => `<aside class="compilers-note">\n<p class="label">${escapeHtml(label)}</p>\n<p>${escapeHtml(note)}</p>\n</aside>\n`)
+    .join("");
+}
+
 /** A rule group's heading card: what refers to it, its own words, and its members, each a link to its card (issue #19). */
 function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, moved: Renumbering[], register: RegisterContents): string {
   const text = group.text.length > 0 ? `\n<div class="text">\n${renderParagraphs(group, links)}\n</div>` : "";
+  const notes = renderCompilersNotes(body, group);
   const members = group.members.map((number) => {
     const member = body.provisions.find((p) => p.address.number === number);
     const title = member ? ` <span class="title">${escapeHtml(member.title)}</span>` : "";
@@ -427,7 +441,7 @@ ${links.renderReferredToBy(group)}
 ${links.renderAlsoRead(group)}
 ${links.renderNote(group)}
 ${links.renderPinnedCases(group)}
-${links.renderSuggestions(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
+${links.renderSuggestions(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}${notes === "" ? "" : `\n${notes.trimEnd()}`}
 <p class="label">Members</p>
 <ul class="members">
 ${members.join("\n")}
@@ -554,7 +568,7 @@ ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 <div class="text">
 ${paragraphs}
 </div>
-${hasPages && provision.pages.length > 0 ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
+${renderCompilersNotes(body, provision)}${hasPages && provision.pages.length > 0 ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
 ${links.renderSidePanel(provision)}
 </article>`;
 }
