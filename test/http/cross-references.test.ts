@@ -7,10 +7,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { everyBodyPage } from "./cards.ts";
 import { startTool } from "./tool.ts";
 
 const tool = await startTool(await copyOfFixture());
-const page = await (await fetch(tool.url)).text();
+// Each body of law is on its own page (issue #58); every reference here stays within its body.
+const page = await everyBodyPage(tool.url);
 test.after(() => tool.stop());
 
 test("a cross-reference is a link to the card it names", () => {

@@ -20,7 +20,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { cardOf, everyBodyPage, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const COURTLISTENER_LINK = "https://www.courtlistener.com/opinion/1234567/comunidad-los-huertos-v-junta-de-riego/";
@@ -71,10 +71,9 @@ async function suggest(agent: Client, changes: Record<string, string> = {}): Pro
   return call(agent, "leave_suggestion", { ...A_CASE, ...changes });
 }
 
+/** Both fixture bodies of law's Reader pages, one after another: since issue #58 each is on its own page. */
 async function readerPage(tool: RunningTool): Promise<string> {
-  const response = await fetch(tool.url);
-  assert.equal(response.status, 200);
-  return response.text();
+  return everyBodyPage(tool.url);
 }
 
 /** A card's tray of suggestions: its summary and what it holds, as visible text, and its HTML; undefined when it has none. */
@@ -178,7 +177,7 @@ test("dismissing a suggestion in the Reader takes it out of the tray and the cou
   assert.equal((await submit(tool, dismissFormFor(cardOf(after, "huertos 6"), "2025 TSPR 7"))).status, 303);
   const emptied = await readerPage(tool);
   assert.equal(trayOf(cardOf(emptied, "huertos 6")), undefined, "no tray once none waits");
-  assert.deepEqual(waitingOf(emptied), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "#riego-3" });
+  assert.deepEqual(waitingOf(emptied), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "/?body=riego#riego-3" });
 
   // A page shown before the dismissal, in another tab, dismisses nothing twice: it says so and changes nothing.
   const fileBefore = await readFile(join(library, "suggestions", "huertos.json"), "utf8");

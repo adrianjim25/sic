@@ -213,6 +213,13 @@ details.status[open] > .status-panel {
 .status-detail dt { color: var(--muted); }
 .status-detail dd { margin: 0; color: var(--ink); }
 
+/* What the text status says of the whole body of law, at the top of its page (issue #58). */
+.body-status { margin: 0 0 1rem; display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.75rem; font: 0.85rem/1.4 system-ui, sans-serif; }
+.body-status dt { color: var(--muted); }
+.body-status dd { margin: 0; }
+.masthead form.search select { font: inherit; margin-left: 0.3rem; }
+.hit-body { margin: 0.1rem 0 0; font: 0.8rem/1.4 system-ui, sans-serif; color: var(--muted); }
+
 /* The official page, beside the card's words once it is opened. */
 details.official-page { margin-top: 0.75rem; font: 0.8rem/1.4 system-ui, sans-serif; }
 details.official-page > summary { cursor: pointer; color: var(--muted); }
@@ -302,10 +309,15 @@ span.xref.outside { color: var(--muted); }
 /* A jump lands a heading or card just under the sticky masthead, with its line of registers, not behind it. */
 .provision, .rule-group, h2.structure { scroll-margin-top: 7rem; }
 
-/* The chapter rail: a list of links in the margin on a wide screen, above the text on a narrow one. */
+/* The rail: every body of law held, and the chapters of the one being read (issue #58); in the margin on a wide
+   screen, above the text on a narrow one. */
 .rail { font: 0.8rem/1.4 system-ui, sans-serif; margin: 0 0 1.5rem; }
-.rail .rail-body { margin: 0 0 0.4rem; font-weight: 600; color: var(--muted); }
-.rail ol { list-style: none; margin: 0; padding: 0; }
+.rail ul { list-style: none; margin: 0; padding: 0; }
+.rail .rail-body { margin: 0 0 0.6rem; }
+.rail .rail-body > a { font-weight: 600; color: var(--muted); }
+.rail .rail-body.current > a { color: var(--ink); }
+.rail .rail-note { margin: 0.2rem 0 0; color: var(--muted); font-weight: 400; }
+.rail ol { list-style: none; margin: 0.4rem 0 0; padding: 0; }
 .rail li { margin: 0 0 0.3rem; }
 .rail a { color: var(--ink); text-decoration: none; }
 .rail a:hover .name { text-decoration: underline; }

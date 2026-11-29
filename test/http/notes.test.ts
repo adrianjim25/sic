@@ -16,7 +16,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { approveLaw7 } from "../fixtures/renumbering.ts";
-import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { cardOf, everyBodyPage, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const FROM_THE_READER = (url: string) => ({ origin: new URL(url).origin, "sec-fetch-site": "same-origin" });
@@ -47,8 +47,9 @@ async function submit(tool: RunningTool, form: { action: string; fields: URLSear
   return fetch(new URL(form.action, tool.url), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body, redirect: "manual" });
 }
 
-async function readerPage(tool: RunningTool): Promise<string> {
-  return (await fetch(tool.url)).text();
+/** A body of law's Reader page (issue #58): the first body's when none is named. */
+async function readerPage(tool: RunningTool, body?: string): Promise<string> {
+  return (await fetch(new URL(body === undefined ? "/" : `/?body=${body}`, tool.url))).text();
 }
 
 /** The note block on a card, without its forms, as visible text, or "" when there is none. */
@@ -195,10 +196,10 @@ test("a rule group takes a note too", async (t) => {
   t.after(() => tool.stop());
   const groupOf = (html: string) => new RegExp(`<div\\b[^>]*data-rule-group="riego 2"[^>]*>[\\s\\S]*?<p class="label">Members</p>`).exec(html)?.[0] ?? "";
 
-  const response = await submit(tool, formOn(groupOf(await readerPage(tool)), "add-note"), { text: "Las normas de turno se leen juntas." });
+  const response = await submit(tool, formOn(groupOf(await readerPage(tool, "riego")), "add-note"), { text: "Las normas de turno se leen juntas." });
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), "/#riego-2");
-  assert.ok(noteOf(groupOf(await readerPage(tool))).includes("Las normas de turno se leen juntas."));
+  assert.equal(response.headers.get("location"), "/?body=riego#riego-2");
+  assert.ok(noteOf(groupOf(await readerPage(tool, "riego"))).includes("Las normas de turno se leen juntas."));
 });
 
 test("after a law renumbers provisions, a note stays on its provision and the one that took over the old number has none", async (t) => {
@@ -212,7 +213,7 @@ test("after a law renumbers provisions, a note stays on its provision and the on
   await approveLaw7(library);
   const tool = await startTool(library);
   t.after(() => tool.stop());
-  const page = await readerPage(tool);
+  const page = await readerPage(tool, "riego");
 
   assert.ok(noteOf(cardOf(page, "riego 4")).includes("Las excepciones se prueban con el registro de turnos."), "the note moved with its provision");
   assert.equal(noteOf(cardOf(page, "riego 3")), "", "the provision that took over the number has no note");
@@ -251,7 +252,7 @@ function courtListenerLinkOf(card: string): { anchor: string; url: URL } {
 test("each provision has a plain link that opens CourtListener's own search with words for that provision", async (t) => {
   const tool = await startTool(await copyOfFixture());
   t.after(() => tool.stop());
-  const page = await readerPage(tool);
+  const page = await everyBodyPage(tool.url);
 
   const { anchor, url } = courtListenerLinkOf(cardOf(page, "huertos 4-A"));
   assert.equal(url.origin, "https://www.courtlistener.com");
@@ -330,10 +331,13 @@ test("after another copy of the tool changes a note, a refused change lets the l
   const [first, second] = await Promise.all([startTool(library), startTool(library)]);
   t.after(() => Promise.all([first.stop(), second.stop()]).then(() => undefined));
 
+  // The second copy's page is open in a tab from before the first copy's edit. A page loaded after it would
+  // already show the newer note, since each copy reads the additions again before every page (#77).
+  const shownBefore = formOn(cardOf(await readerPage(second), "huertos 6"), "edit-note");
   const edited = await submit(first, formOn(cardOf(await readerPage(first), "huertos 6"), "edit-note"), { text: "La nota corregida en la primera copia." });
   assert.equal(edited.status, 303);
 
-  const stale = await submit(second, formOn(cardOf(await readerPage(second), "huertos 6"), "edit-note"), { text: "Un borrador en la segunda copia." });
+  const stale = await submit(second, shownBefore, { text: "Un borrador en la segunda copia." });
   assert.equal(stale.status, 409, "the second copy's page showed the original note");
 
   // Reading the page again, as the refusal says, shows the newer note, and an edit from it is made.

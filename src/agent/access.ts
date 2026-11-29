@@ -62,6 +62,9 @@ export function agentAccess(
 ): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
   const library = new AgentLibrary(build, watch, additions, suggestions);
   return async (request, response, origin) => {
+    // The lawyer's additions as the files hold them now: another copy of the tool may have changed one since (#77).
+    // An unchanged file is not parsed again; a damaged one gives nothing, and every other answer is served.
+    await additions.refresh();
     // Whether each kept opinion still matches its fingerprint, as of this request.
     await additions.keptCopies.check(additions.keptFingerprints());
     const server = library.serverFor(origin);
@@ -125,11 +128,14 @@ class AgentLibrary {
       {
         title: "Search by words",
         description:
-          "Every sentence of a provision's title or words where the given words appear together, starting at the start of a word. Accents, capital letters and spacing are ignored; nothing else is. Each result has the provision's address, text status and Reader link. Words that are not found return nothing.",
-        inputSchema: { words: z.string().describe("The words to find.") },
+          "Every sentence of a provision's title or words where the given words appear together, starting at the start of a word, in one body of law or in all of them. Accents, capital letters and spacing are ignored; nothing else is. Each result has the provision's address, text status and Reader link. Words that are not found return nothing.",
+        inputSchema: {
+          words: z.string().describe("The words to find."),
+          body_of_law: z.string().optional().describe('Only this body of law, by its short name as list_bodies_of_law gives it: "rpc". Without it, every body of law is searched.'),
+        },
         annotations: READ_ONLY,
       },
-      ({ words }) => answers.search(words),
+      ({ words, body_of_law }) => answers.search(words, body_of_law),
     );
     server.registerTool(
       "check_quote",
@@ -422,8 +428,16 @@ class Answers {
     return this.nothing(`No provision or rule group has the address “${typed.trim()}” in the Library. Nothing is returned, and no nearest provision is offered.`);
   }
 
-  search(typed: string): CallToolResult {
-    const { words, hits } = searchWords(this.library.held, typed);
+  /** A word search, in the body of law with the short name `only` when it is given (issue #58), or in every one. */
+  search(typed: string, only?: string): CallToolResult {
+    const shortName = only?.trim();
+    if (shortName !== undefined && !this.library.held.bodiesOfLaw.some((body) => body.shortName === shortName)) {
+      // A body of law whose text is set aside says why; nothing from another body of law stands in for it.
+      const setAside = this.library.notServed().find((body) => body.shortName === shortName);
+      if (setAside) return this.nothing(`No text of ${setAside.title} is served: ${setAside.problem} Nothing was searched.`);
+      return this.nothing(`The Library holds no body of law with the short name “${shortName}”. Nothing was searched, and no nearest body of law is offered.`);
+    }
+    const { words, hits } = searchWords(this.library.held, typed, shortName);
     if (words === "") return this.nothing("Nothing was found: no words were searched for.");
     if (hits.length === 0) return this.nothing(`Nothing was found for “${words}”. No nearest words are offered.`);
     return json({

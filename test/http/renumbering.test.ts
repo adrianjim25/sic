@@ -42,7 +42,7 @@ async function open(running: RunningTool, path: string): Promise<{ location: str
 const noticeOf = (html: string) => visibleText(/<p\b[^>]*class="opened-notice"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "").replace(/ ([,.])/g, "$1");
 
 test("a renumbered provision shows its former number and the law that moved it", async () => {
-  const html = await (await fetch(tool.url)).text();
+  const html = await (await fetch(new URL("/?body=riego", tool.url))).text();
 
   const card = cardOf(html, "riego 4");
   assert.equal(visibleText(/<p\b[^>]*class="renumbered"[^>]*>([\s\S]*?)<\/p>/.exec(card)?.[1] ?? ""), "Formerly Norma 3: Ley 7-2026 renumbered it as Norma 4.");
@@ -71,7 +71,7 @@ test("a link made before the renumbering opens the same provision, with a notice
 
   // A link made after the renumbering needs no notice.
   const current = await open(tool, "/provision?identity=riego%203%20from%20reglamento-2025&address=riego%204");
-  assert.equal(current.location, "/#riego-4");
+  assert.equal(current.location, "/?body=riego#riego-4");
   assert.equal(noticeOf(current.html), "");
 });
 
@@ -88,7 +88,7 @@ test("a number-only link to a reassigned number opens today's provision, with a 
   assert.equal(noticeOf(jumped.html), noticeOf(html));
 
   // A number no renumbering touched opens with no notice.
-  assert.equal((await open(tool, "/provision?address=riego%202.1")).location, "/#riego-2.1");
+  assert.equal((await open(tool, "/provision?address=riego%202.1")).location, "/?body=riego#riego-2.1");
 });
 
 test("a notice is made only from the Library, never from the link's own words", async () => {
@@ -98,7 +98,7 @@ test("a notice is made only from the Library, never from the link's own words", 
 });
 
 test("a cross-reference left behind by the renumbering is flagged, and shows both candidate provisions", async () => {
-  const html = await (await fetch(tool.url)).text();
+  const html = await (await fetch(new URL("/?body=riego", tool.url))).text();
   const card = cardOf(html, "riego 5");
 
   assert.match(card, /<a class="xref[^"]*\bleft-behind\b[^"]*"[^>]*href="#riego-3"[^>]*>Norma 3\(b\)<\/a>/);
@@ -161,7 +161,7 @@ test("a renumbered rule group shows its former number and the law, and its membe
   const other = await startTool(grouped);
   t.after(() => other.stop());
 
-  const html = await (await fetch(other.url)).text();
+  const html = await (await fetch(new URL("/?body=riego", other.url))).text();
 
   const group = /<div class="rule-group"[^>]*data-rule-group="riego 7"[^>]*>([\s\S]*?)<\/div>\n<article/.exec(html)?.[1] ?? "";
   assert.equal(visibleText(/<p\b[^>]*class="renumbered"[^>]*>([\s\S]*?)<\/p>/.exec(group)?.[1] ?? ""), "Formerly Norma 2: Ley 8-2026 renumbered it as Norma 7.");
@@ -175,7 +175,7 @@ test("a range a renumbering moved a provision out of carries a flag naming it, i
   const other = await startTool(moved);
   t.after(() => other.stop());
 
-  const html = await (await fetch(other.url)).text();
+  const html = await (await fetch(new URL("/?body=riego", other.url))).text();
   const card = cardOf(html, "riego 3");
   assert.match(card, /<a class="xref[^"]*\bleft-behind\b[^"]*"[^>]*>Normas 2\.1 a 2\.12<\/a>/);
   assert.match(card, /popovertarget="peek-riego-7"/);
@@ -239,7 +239,7 @@ test("the review page shows a law's addition and its whole renumbering, and appr
 
   const second = await startTool(library);
   t.after(() => second.stop());
-  const page = await (await fetch(second.url)).text();
+  const page = await (await fetch(new URL("/?body=riego", second.url))).text();
   assert.match(page, /data-address="riego 4" data-identity="riego 3 from reglamento-2025"/);
   assert.match(page, /data-address="riego 3" data-identity="riego 3 from ley-7-2026"/);
 });

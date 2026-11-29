@@ -23,11 +23,24 @@
 // and an additions change never takes the suggestions file's lock, so two
 // such changes never wait on each other.
 
+import { constants } from "node:fs";
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
 
 import { isObject } from "./record.ts";
+
+/**
+ * The most a plain file of the tool may hold: 8 MiB. One body of law's
+ * additions or suggestions are far smaller. Even every provision of the Rules
+ * carrying a note of the longest kind, 5,000 characters, comes to some 4 MB
+ * with accented letters taking two bytes, so this leaves room twice over. A
+ * larger file is no file the tool wrote: it is reported as unreadable and not
+ * read, since every page of the Reader and every agent request reads these
+ * files again (#77), and an oversized one must not exhaust the memory of the
+ * one process that serves every body of law.
+ */
+export const LARGEST_PLAIN_FILE = 8 * 1024 * 1024;
 
 /** The outcome of a change asked for: made, or refused with the reason. */
 export type Change = { kind: "made" } | { kind: "refused"; status: number; reason: string };
@@ -210,15 +223,44 @@ export class PlainFiles<T> {
     return this.parsed(await this.readText(shortName));
   }
 
-  /** What the file says: its text, that it is missing, or why it could not be read; and that, as remembered. */
+  /**
+   * What the file says: its text, that it is missing, or why it could not be
+   * read; and that, as remembered. Only a plain file is read. It is opened
+   * without waiting and what was opened is checked, so a special file put in
+   * its place, such as a named pipe, is reported as unreadable at once and
+   * never holds up the reads and changes queued behind it (#77), as the kept
+   * copies already guard against (kept-copies.ts).
+   */
   private async readText(shortName: string): Promise<FileText> {
+    let file;
     try {
-      const text = await readFile(this.pathOf(shortName), "utf8");
+      file = await open(this.pathOf(shortName), constants.O_RDONLY | constants.O_NONBLOCK);
+    } catch (error) {
+      return isObject(error) && error.code === "ENOENT" ? { kind: "missing", seen: "missing" } : notRead(error);
+    }
+    try {
+      // What was opened is checked, not the name, so the file cannot be swapped between the check and the read.
+      const opened = await file.stat();
+      if (!opened.isFile()) return notRead("it is not a plain file, so it was not read");
+      if (opened.size > LARGEST_PLAIN_FILE) return notRead(TOO_LARGE);
+      // Read in pieces, and no further than one byte past the limit, so a file that grows after the check cannot
+      // pass it either, and a small file takes no more memory than it needs.
+      const pieces: Buffer[] = [];
+      let length = 0;
+      while (length <= LARGEST_PLAIN_FILE) {
+        const piece = Buffer.alloc(Math.min(READ_PIECE, LARGEST_PLAIN_FILE + 1 - length));
+        const { bytesRead } = await file.read(piece, 0, piece.length, length);
+        if (bytesRead === 0) break;
+        pieces.push(piece.subarray(0, bytesRead));
+        length += bytesRead;
+      }
+      if (length > LARGEST_PLAIN_FILE) return notRead(TOO_LARGE);
+      const text = Buffer.concat(pieces, length).toString("utf8");
       return { kind: "text", text, seen: textSeen(text) };
     } catch (error) {
-      if (isObject(error) && error.code === "ENOENT") return { kind: "missing", seen: "missing" };
-      const reason = `${error instanceof Error ? error.message : error}.`;
-      return { kind: "not read", reason, seen: `not read: ${reason}` };
+      return notRead(error);
+    } finally {
+      await file.close();
     }
   }
 
@@ -237,6 +279,18 @@ export class PlainFiles<T> {
 
 /** What a file says, read from the disk and not yet parsed. */
 type FileText = { seen: string } & ({ kind: "text"; text: string } | { kind: "missing" } | { kind: "not read"; reason: string });
+
+/** How much of a plain file is read at a time. */
+const READ_PIECE = 64 * 1024;
+
+/** Why a file over the limit is not read. */
+const TOO_LARGE = `it is larger than ${LARGEST_PLAIN_FILE / 1024 / 1024} MB, the most a plain file of the tool may hold, so it was not read`;
+
+/** A file that could not be read, with why: an error's message, or the tool's own words. */
+function notRead(why: unknown): FileText {
+  const reason = `${why instanceof Error ? why.message : why}.`;
+  return { kind: "not read", reason, seen: `not read: ${reason}` };
+}
 
 /** What a file that holds `text` said, as PlainFiles remembers it. */
 function textSeen(text: string): string {

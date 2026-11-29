@@ -147,7 +147,9 @@ test("a new measure whose title names a body of law the Library holds appears as
   assert.ok(!notices.includes("PC0411") && !notices.includes("P. de la C. 411"), "a title that names no body of law held is not a notice");
   assert.ok(!notices.includes("P. de la C. 300"), "a bill the watch already follows is not a notice");
 
-  const riego = /<section\b[^>]*data-body-of-law="riego"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "";
+  // riego is read on its own page (issue #58).
+  const riegoPage = await (await fetch(new URL("/?body=riego", tool.url))).text();
+  const riego = /<section\b[^>]*data-body-of-law="riego"[^>]*>([\s\S]*?)<article\b/.exec(riegoPage)?.[1] ?? "";
   assert.ok(visibleText(riego).includes("R. C. del S. 12 , filed on 2026-11-26 ; sent to the Governor on 2026-11-27."), visibleText(riego));
   assert.ok(site.requests.some((r) => r.includes(`frase_titulo=${encodeURIComponent("Reglamento de Riego").replace(/%20/g, "+")}`)), site.requests.join("\n"));
 
@@ -510,7 +512,9 @@ test("a check whose outcome cannot be written to the watch's file still tells th
   await checkNow(tool);
   const page = await readerPage(tool);
   assert.match(watchLinesOf(page), /The last check of the legislature's record, at .*, failed: what it found could not be written to the watch's file: .*The “checked through” date was left where it was\./);
-  const riego = visibleText(/<section\b[^>]*data-body-of-law="riego"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "");
+  // riego is read on its own page (issue #58).
+  const riegoPage = await (await fetch(new URL("/?body=riego", tool.url))).text();
+  const riego = visibleText(/<section\b[^>]*data-body-of-law="riego"[^>]*>([\s\S]*?)<article\b/.exec(riegoPage)?.[1] ?? "");
   assert.match(riego, /failed: what it found could not be written to the watch's file/);
   assert.match(watchLinesOf(page), /Amendments checked through 2026-11-20 ?\./);
 });

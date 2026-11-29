@@ -16,7 +16,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { approveLaw7 } from "../fixtures/renumbering.ts";
-import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { cardOf, everyBodyPage, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const COURTLISTENER_LINK = "https://www.courtlistener.com/opinion/1234567/comunidad-los-huertos-v-junta-de-riego/";
@@ -61,10 +61,9 @@ async function suggest(agent: Client, changes: Record<string, string | undefined
   return call(agent, "leave_suggestion", args);
 }
 
+/** Both fixture bodies of law's Reader pages, one after another: since issue #58 each is on its own page. */
 async function readerPage(tool: RunningTool): Promise<string> {
-  const response = await fetch(tool.url);
-  assert.equal(response.status, 200);
-  return response.text();
+  return everyBodyPage(tool.url);
 }
 
 /** A card's tray of suggestions: whether it is open, its summary, and what it holds, as visible text; undefined when it has none. */
@@ -300,7 +299,7 @@ test("after the renumbering fixture is applied, a suggestion is still on the pro
   assert.equal(tray?.summary, "Suggestions from agents, unchecked (1)");
   assert.ok(tray?.detail.includes("Left on riego 3, which is riego 4 today."), tray?.detail);
   assert.equal(trayOf(cardOf(page, "riego 3")), undefined, "the provision that took the number has none");
-  assert.deepEqual(waitingOf(page), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "#riego-4" });
+  assert.deepEqual(waitingOf(page), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "/?body=riego#riego-4" });
 });
 
 test("an unreadable suggestions file is reported and left as it is, and the Reader and agent access keep serving everything else", async (t) => {
@@ -397,7 +396,7 @@ test("a suggestions file damaged while the tool runs is reported at the next pag
   assert.match(section, /<p class="problem">The agents' suggestions file for this body of law could not be read: it has a field the tool does not know: &quot;casos&quot;\. None of its suggestions are shown/);
   assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "what the file held before is no longer shown");
   assert.equal(trayOf(cardOf(page, "riego 3"))?.summary, "Suggestions from agents, unchecked (1)", "the other body of law's still are");
-  assert.deepEqual(waitingOf(page), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "#riego-3" });
+  assert.deepEqual(waitingOf(page), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "/?body=riego#riego-3" });
   assert.equal(JSON.parse((await call(agent, "get_provision", { address: "huertos 6" })).text).address, "huertos 6");
   assert.equal(await readFile(file, "utf8"), damaged, "left as it is");
 
