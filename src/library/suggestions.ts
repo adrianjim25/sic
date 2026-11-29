@@ -1,24 +1,24 @@
 // The agents' suggestions (GLOSSARY.md, spec #4): cases an agent leaves on a
 // provision or rule group for the lawyer to consider (issue #69), and
 // also-read links an agent suggests from one provision to another (issue
-// #73), kept in the file of the body of law the link starts from. Each body of law's
-// are kept in one plain file, <library>/suggestions/<short name>.json, apart
-// from the lawyer's additions, read and written through plain-files.ts, which
-// holds the file's lock, reads it again before each change, and never
+// #73), kept in the file of the body of law the link starts from. Each body
+// of law's are kept in one plain file, <library>/suggestions/<short name>.json,
+// apart from the lawyer's additions, read and written through plain-files.ts,
+// which holds the file's lock, reads it again before each change, and never
 // overwrites it while it cannot be read.
 //
 // A suggestion is a pointer only (ADR 0002): it names a case and a link to its
 // opinion, or two provisions and a one-line reason, and holds no opinion text
-// and nothing that touches a provision's words. Everything on it is the agent's claim, the agent's name included.
-// It attaches to a provision identity and records the address at the time
+// and nothing that touches a provision's words. Everything on it is the
+// agent's claim, the agent's name included. It attaches to a provision identity and records the address at the time
 // (ADR 0003), so it stays on its provision after a renumbering.
 //
 // Agent access writes these files only to leave a suggestion (agent/access.ts).
 // The lawyer decides on each in the Reader, and the decision is written on the
 // suggestion, which stays in the file: a dismissed one (issue #70), or an
 // accepted link (issue #73), is kept, marked with the date, so git keeps it
-// and the same suggestion is not shown again. Only the Reader shows them: no agent answer ever carries one. The
-// Reader also writes what opening a suggested case came to (issue #71): the
+// and the same suggestion is not shown again. Only the Reader shows them: no
+// agent answer ever carries one. The Reader also writes what opening a suggested case came to (issue #71): the
 // kept copy of its opinion or why none could be fetched. The copy itself is
 // kept beside the pinned cases' copies (kept-copies.ts), named by its
 // fingerprint.
@@ -78,7 +78,7 @@ export type SuggestedCase = Attached & {
  * the name it gave, and when. It shows in the tray of the provision it starts
  * from. The same two provisions in the same direction are one suggestion.
  */
-export interface SuggestedLink {
+export interface SuggestedAlsoReadLink {
   from: Attached;
   to: Attached;
   reason: string;
@@ -111,7 +111,7 @@ const DETAIL_FIELDS = ["name", "citation", "court", "decided", "link", "whyItMat
 /** What one body of law's file holds. */
 interface SuggestionsFile {
   cases: SuggestedCase[];
-  alsoRead: SuggestedLink[];
+  alsoRead: SuggestedAlsoReadLink[];
 }
 
 /**
@@ -265,15 +265,15 @@ export class Suggestions {
    * body of law's file is read for them; one that leads to a provision the
    * Library no longer holds is not shown (notShown reports it).
    */
-  pendingLinksFrom(identity: string): SuggestedLink[] {
+  pendingAlsoReadFrom(identity: string): SuggestedAlsoReadLink[] {
     const shortName = this.held.get(identity);
     const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
     return file?.alsoRead.filter((link) => link.from.identity === identity && link.decision === undefined && this.held.has(link.to.identity)) ?? [];
   }
 
   /** The suggested link from one provision to another that waits for the lawyer; undefined when none waits or the lawyer has decided on it. */
-  pendingLink(from: string, to: string): SuggestedLink | undefined {
-    return this.pendingLinksFrom(from).find(sameLink(from, to));
+  pendingAlsoRead(from: string, to: string): SuggestedAlsoReadLink | undefined {
+    return this.pendingAlsoReadFrom(from).find(sameAlsoRead(from, to));
   }
 
   /**
@@ -283,11 +283,11 @@ export class Suggestions {
    * the lawyer has accepted or dismissed it. It is checked as the file will
    * be read back, so nothing is written that would make the file unreadable.
    */
-  leaveLink(shortName: string, link: SuggestedLink): Promise<Change> {
-    const checked = suggestedLinkOf(link);
+  leaveAlsoRead(shortName: string, link: SuggestedAlsoReadLink): Promise<Change> {
+    const checked = suggestedAlsoReadOf(link);
     if (typeof checked === "string") throw new Error(`a suggested also-read link was not checked before it was kept: it ${checked}`);
     return this.files.change(shortName, (file) => {
-      if (!file.alsoRead.some(sameLink(checked.from.identity, checked.to.identity))) file.alsoRead.push(checked);
+      if (!file.alsoRead.some(sameAlsoRead(checked.from.identity, checked.to.identity))) file.alsoRead.push(checked);
       return undefined;
     });
   }
@@ -299,9 +299,9 @@ export class Suggestions {
    * decided on is refused, so a page shown before that decision changes
    * nothing.
    */
-  decideLink(shortName: string, from: string, to: string, decision: Decision): Promise<Change> {
+  decideAlsoRead(shortName: string, from: string, to: string, decision: Decision): Promise<Change> {
     return this.files.change(shortName, (file) => {
-      const link = file.alsoRead.find(sameLink(from, to));
+      const link = file.alsoRead.find(sameAlsoRead(from, to));
       if (!link) return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
       if (link.decision) return refused(409, `That suggestion was already ${link.decision.made} on ${link.decision.on}. Nothing was changed.`);
       link.decision = { ...decision };
@@ -315,10 +315,10 @@ export class Suggestions {
    * shown. One the lawyer has decided on is never shown, so it is no problem.
    */
   private notShown(file: SuggestionsFile, shortName: string): string[] {
-    return [...this.casesNotShown(file, shortName), ...this.linksNotShown(file, shortName)];
+    return [...this.casesNotShown(file, shortName), ...this.alsoReadNotShown(file, shortName)];
   }
 
-  private linksNotShown(file: SuggestionsFile, shortName: string): string[] {
+  private alsoReadNotShown(file: SuggestionsFile, shortName: string): string[] {
     return file.alsoRead.flatMap((link) => {
       if (link.decision) return [];
       const named = `The suggested also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime}`;
@@ -379,7 +379,7 @@ export function suggestedCaseDetailsOf(field: (name: keyof SuggestedCaseDetails)
  * the limit of the lawyer's own also-read links, so accepting it as written
  * makes a link the lawyer could have typed.
  */
-export function suggestedLinkDetailsOf(sentAgent: unknown, sentReason: unknown): { agent: string; reason: string } | string {
+export function suggestedAlsoReadDetailsOf(sentAgent: unknown, sentReason: unknown): { agent: string; reason: string } | string {
   const agent = typeof sentAgent === "string" ? sentAgent.trim() : "";
   const reason = typeof sentReason === "string" ? sentReason.trim() : "";
   if (!isLine(agent, SUGGESTION_LIMITS.agent)) return `A suggestion needs the name of the agent that leaves it, on one line, up to ${SUGGESTION_LIMITS.agent} characters.`;
@@ -388,7 +388,7 @@ export function suggestedLinkDetailsOf(sentAgent: unknown, sentReason: unknown):
 }
 
 /** Whether a suggested link is the one from one provision to another. There is at most one each way. */
-function sameLink(from: string, to: string): (link: SuggestedLink) => boolean {
+function sameAlsoRead(from: string, to: string): (link: SuggestedAlsoReadLink) => boolean {
   return (link) => link.from.identity === from && link.to.identity === to;
 }
 
@@ -477,7 +477,7 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
   }
   const readLinks = new Map<string, number>();
   for (const [i, link] of links.entries()) {
-    const checked = suggestedLinkOf(link);
+    const checked = suggestedAlsoReadOf(link);
     if (typeof checked === "string") return `link ${i + 1} in "alsoRead" ${checked}`;
     const key = `${checked.from.identity}\n${checked.to.identity}`;
     const first = readLinks.get(key);
@@ -491,21 +491,21 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
   return file;
 }
 
-const SUGGESTED_LINK_FIELDS = ["from", "to", "reason", "agent", "leftAt", "decision"];
+const SUGGESTED_ALSO_READ_FIELDS = ["from", "to", "reason", "agent", "leftAt", "decision"];
 
 /** A suggested link as the file holds it, or what is wrong with it, said after "link 1 in "alsoRead"". */
-function suggestedLinkOf(value: unknown): SuggestedLink | string {
+function suggestedAlsoReadOf(value: unknown): SuggestedAlsoReadLink | string {
   const from = isObject(value) ? attachedOf(value.from) : undefined;
   const to = isObject(value) ? attachedOf(value.to) : undefined;
   if (!isObject(value) || !from || !to) return `does not have a "from" and a "to", each with an "identity" and an "addressAtTheTime".`;
-  const unknown = unknownFieldOf(value, SUGGESTED_LINK_FIELDS) ?? unknownFieldOf(value.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(value.to, ["identity", "addressAtTheTime"]);
+  const unknown = unknownFieldOf(value, SUGGESTED_ALSO_READ_FIELDS) ?? unknownFieldOf(value.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(value.to, ["identity", "addressAtTheTime"]);
   if (unknown !== undefined) return `has a field the tool does not know: "${unknown}".`;
   if (typeof value.agent !== "string" || typeof value.reason !== "string") return `has a field that is not text.`;
-  const details = suggestedLinkDetailsOf(value.agent, value.reason);
+  const details = suggestedAlsoReadDetailsOf(value.agent, value.reason);
   if (typeof details === "string") return `cannot be read: ${details}`;
   if (from.identity === to.identity) return `links ${from.addressAtTheTime} to itself.`;
   if (!isTimestamp(value.leftAt)) return `does not have the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z.`;
-  const link: SuggestedLink = { from, to, reason: details.reason, agent: details.agent, leftAt: value.leftAt };
+  const link: SuggestedAlsoReadLink = { from, to, reason: details.reason, agent: details.agent, leftAt: value.leftAt };
   if (value.decision !== undefined) {
     const decision = decisionOf(value.decision, ["accepted", "dismissed"]);
     if (!decision) return `has a "decision" the tool does not know: it is not "accepted" or "dismissed" with the date it was made, written as 2026-11-29.`;

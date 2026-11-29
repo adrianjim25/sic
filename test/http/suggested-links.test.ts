@@ -212,9 +212,9 @@ test("a suggested link naming a provision the Library does not hold, or linking 
   const refusals: [Record<string, string | undefined>, string][] = [
     [{ to: "huertos 99" }, "No provision or rule group has the address “huertos 99” in the Library."],
     [{ address: "huertos 99" }, "No provision or rule group has the address “huertos 99” in the Library."],
-    [{ to: "huertos 6" }, "A provision cannot be linked to itself."],
-    [{ to: " huertos  6 " }, "A provision cannot be linked to itself."],
-    [{ to: undefined }, "A suggested also-read link needs the address of the provision it leads to, such as rpc 52.2."],
+    [{ to: "huertos 6" }, "A provision or rule group cannot be linked to itself."],
+    [{ to: " huertos  6 " }, "A provision or rule group cannot be linked to itself."],
+    [{ to: undefined }, "A suggested also-read link needs the address of the provision or rule group it leads to, such as rpc 52.2."],
     [{ address: undefined }, "A suggestion needs the address of the provision or rule group it is left on, such as rpc 52.2."],
     [{ reason: undefined }, "A suggested also-read link needs a reason of one line, up to 300 characters."],
     [{ reason: "Una línea.\nY otra." }, "A suggested also-read link needs a reason of one line, up to 300 characters."],

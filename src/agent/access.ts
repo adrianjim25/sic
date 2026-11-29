@@ -36,7 +36,7 @@ import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToBy
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
 import { NOT_VOUCHED_FOR, type Additions, type AlsoReadLink, type PinnedCase } from "../library/additions.ts";
-import { suggestedCaseDetailsOf, suggestedLinkDetailsOf, type SuggestedCase, type SuggestedCaseDetails, type SuggestedLink, type Suggestions } from "../library/suggestions.ts";
+import { suggestedCaseDetailsOf, suggestedAlsoReadDetailsOf, type SuggestedCase, type SuggestedCaseDetails, type SuggestedAlsoReadLink, type Suggestions } from "../library/suggestions.ts";
 import type { Change } from "../library/plain-files.ts";
 
 /** The instructions every agent receives when it connects (issue #1, "Agent access"). */
@@ -223,8 +223,8 @@ class AgentLibrary {
     return this.suggestions.leaveCase(shortName, suggested);
   }
 
-  leaveLink(shortName: string, suggested: SuggestedLink): Promise<Change> {
-    return this.suggestions.leaveLink(shortName, suggested);
+  leaveAlsoRead(shortName: string, suggested: SuggestedAlsoReadLink): Promise<Change> {
+    return this.suggestions.leaveAlsoRead(shortName, suggested);
   }
 
   /** Whether the lawyer already has an also-read link from one provision to another. */
@@ -320,7 +320,7 @@ class Answers {
    * anything it holds.
    */
   async leaveSuggestion(sent: SentSuggestion): Promise<CallToolResult> {
-    if (sent.kind === "also-read") return this.leaveLink(sent);
+    if (sent.kind === "also-read") return this.leaveAlsoRead(sent);
     // Each field as the tool's own name for it.
     const asSent: Record<keyof SuggestedCaseDetails, string | undefined> = {
       name: sent.case_name,
@@ -351,18 +351,18 @@ class Answers {
    * the Library or both name the same provision. One for a link the lawyer
    * already has is received and not kept: it would never be shown.
    */
-  private async leaveLink(sent: SentSuggestion): Promise<CallToolResult> {
-    const details = suggestedLinkDetailsOf(sent.agent, sent.reason);
+  private async leaveAlsoRead(sent: SentSuggestion): Promise<CallToolResult> {
+    const details = suggestedAlsoReadDetailsOf(sent.agent, sent.reason);
     if (typeof details === "string") return refusedSuggestion(details);
     const from = this.wholeAt(sent.address, "A suggestion needs the address of the provision or rule group it is left on, such as rpc 52.2.", "A suggestion is left on");
     if (typeof from === "string") return refusedSuggestion(from);
-    const to = this.wholeAt(sent.to, "A suggested also-read link needs the address of the provision it leads to, such as rpc 52.2.", "A suggested also-read link leads to");
+    const to = this.wholeAt(sent.to, "A suggested also-read link needs the address of the provision or rule group it leads to, such as rpc 52.2.", "A suggested also-read link leads to");
     if (typeof to === "string") return refusedSuggestion(to);
     const fromIdentity = formatIdentity(from.numbered.identity);
     const toIdentity = formatIdentity(to.numbered.identity);
-    if (fromIdentity === toIdentity) return refusedSuggestion("A provision cannot be linked to itself.");
+    if (fromIdentity === toIdentity) return refusedSuggestion("A provision or rule group cannot be linked to itself.");
     if (this.library.hasAlsoRead(fromIdentity, toIdentity)) return RECEIVED;
-    const change = await this.library.leaveLink(from.body.shortName, {
+    const change = await this.library.leaveAlsoRead(from.body.shortName, {
       from: { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address) },
       to: { identity: toIdentity, addressAtTheTime: formatAddress(to.numbered.address) },
       ...details,
@@ -374,15 +374,15 @@ class Answers {
   /**
    * The whole provision or rule group an agent names for a suggestion, or why
    * it cannot be used: `missing` when no address was given, and an address
-   * with an inciso is refused, `leftOn` saying what the address is for.
+   * with an inciso is refused, `saysWhatItIsFor` opening the reason.
    */
-  private wholeAt(typed: string | undefined, missing: string, leftOn: string): { body: BuiltBodyOfLaw; numbered: NumberedText } | string {
+  private wholeAt(typed: string | undefined, missing: string, saysWhatItIsFor: string): { body: BuiltBodyOfLaw; numbered: NumberedText } | string {
     const address = (typed ?? "").trim();
     if (address === "") return missing;
     const found = findByAddress(this.library.held, address);
     if (!found) return `No provision or rule group has the address “${address}” in the Library.`;
     const whole = formatAddress(found.numbered.address);
-    if (found.inciso !== undefined) return `${leftOn} a whole provision or rule group. Give the address ${whole}, without the inciso ${found.inciso}.`;
+    if (found.inciso !== undefined) return `${saysWhatItIsFor} a whole provision or rule group. Give the address ${whole}, without the inciso ${found.inciso}.`;
     return { body: found.body, numbered: found.numbered };
   }
 

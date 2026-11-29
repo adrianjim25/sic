@@ -26,7 +26,7 @@ import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
 import { samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
-import { CANNOT_BE_ACCEPTED_UNSEEN, type Opened, type Suggestions } from "./library/suggestions.ts";
+import { CANNOT_BE_ACCEPTED_UNSEEN, type Decision, type Opened, type Suggestions } from "./library/suggestions.ts";
 import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
 import { isLine } from "./library/attached.ts";
 import type { Change } from "./library/plain-files.ts";
@@ -158,7 +158,7 @@ export async function serve(
         response.writeHead(405, { allow: "POST" }).end();
         return;
       }
-      void decideSuggestedLink(request, response, decidingLink[1] === "accept" ? "accept" : "dismiss");
+      void decideSuggestedAlsoRead(request, response, decidingLink[1] === "accept" ? ACCEPTING : DISMISSING);
       return;
     }
     if (target?.pathname === "/watch/check") {
@@ -564,9 +564,8 @@ export async function serve(
    * unless it comes from the Reader's own pages; agent access has no way to
    * do either.
    */
-  const decideSuggestedLink = async (request: IncomingMessage, response: ServerResponse, what: "accept" | "dismiss") => {
+  const decideSuggestedAlsoRead = async (request: IncomingMessage, response: ServerResponse, decision: LinkDecision) => {
     const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
-    const decision = what === "accept" ? "acceptance" : "dismissal";
     try {
       if (!fromTheReader(request)) {
         request.resume();
@@ -574,15 +573,15 @@ export async function serve(
       }
       if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
         request.resume();
-        return refuse(415, `The ${decision} did not come from a button on the Reader's page. Nothing was changed.`);
+        return refuse(415, `The ${decision.called} did not come from a button on the Reader's page. Nothing was changed.`);
       }
       const form = await formOf(request);
-      if (form === undefined) return refuse(413, `The ${decision} sent more than a button on the Reader's page holds. Nothing was changed.`);
+      if (form === undefined) return refuse(413, `The ${decision.called} sent more than a button on the Reader's page holds. Nothing was changed.`);
       const from = heldWithIdentity(build, form.get("from") ?? "");
       if (!from) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was changed.");
       const fromIdentity = formatIdentity(from.numbered.identity);
       const toIdentity = form.get("to") ?? "";
-      if (what === "accept") {
+      if (decision.made === "accepted") {
         // As for the also-read form: a page shown before a renumbering makes no link from what it showed.
         if (form.get("numbering") !== numbering) {
           return refuse(409, "The Library's numbering has changed since this page showed it: a law renumbered provisions. Read the page again and accept the link from there. Nothing was changed.", from);
@@ -591,7 +590,7 @@ export async function serve(
         if (!to) return refuse(404, "The provision the suggested link leads to is not in the Library. Nothing was changed.", from);
         // Another copy of the tool, or a hand edit, may have decided on the suggestion since the page was shown.
         await suggestions.refresh();
-        if (!suggestions.pendingLink(fromIdentity, toIdentity)) {
+        if (!suggestions.pendingAlsoRead(fromIdentity, toIdentity)) {
           return refuse(404, `No suggested also-read link from ${formatAddress(from.numbered.address)} to ${formatAddress(to.numbered.address)} waits any longer. Nothing was changed.`, from);
         }
         const added = await additions.addAlsoRead(from.body.shortName, {
@@ -601,15 +600,15 @@ export async function serve(
         });
         if (added.kind === "refused") return refuse(added.status, added.reason, from);
       }
-      const change = await suggestions.decideLink(from.body.shortName, fromIdentity, toIdentity, { made: what === "accept" ? "accepted" : "dismissed", on: today() });
+      const change = await suggestions.decideAlsoRead(from.body.shortName, fromIdentity, toIdentity, { made: decision.made, on: today() });
       if (change.kind === "refused") {
-        if (what === "dismiss") return refuse(change.status, change.reason, from);
+        if (decision.made === "dismissed") return refuse(change.status, change.reason, from);
         return refuse(change.status, `The also-read link was added, but the suggestion could not be marked as accepted: ${change.reason.replace(/ Nothing was changed\.$/, "")} It is not shown while you have the link.`, from);
       }
       response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(from.numbered.address))}`, "cache-control": "no-store" }).end();
     } catch (error) {
       // The message names what failed, never what was sent.
-      console.error(`Deciding on a suggested also-read link (${what}) failed: ${error instanceof Error ? error.message : error}`);
+      console.error(`Deciding on a suggested also-read link (${decision.called}) failed: ${error instanceof Error ? error.message : error}`);
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggestion could not be decided on.\n");
       else response.destroy();
     }
@@ -702,6 +701,14 @@ function targetNamed(build: LibraryBuild, from: Held, typedWithSpaces: string): 
   if (byNumber.length > 1) return `More than one body of law has a provision numbered “${typed}”. Type it with its body of law, such as “${formatAddress(byNumber[0].numbered.address)}”. Nothing was changed.`;
   return `No provision has the address or number “${typed}”. Nothing was changed.`;
 }
+
+/** The lawyer's two decisions on a suggested also-read link: what each is marked as in the file, and what messages call it. */
+interface LinkDecision {
+  made: Decision["made"];
+  called: string;
+}
+const ACCEPTING: LinkDecision = { made: "accepted", called: "acceptance" };
+const DISMISSING: LinkDecision = { made: "dismissed", called: "dismissal" };
 
 /** Today's date on this computer, written as 2026-11-28. */
 function today(): string {
