@@ -1,0 +1,222 @@
+// The plain files the tool writes beside the Library, apart from its text:
+// one file to each body of law, <library>/<folder>/<short name>.json, laid out to be read
+// without the tool and committed, so git holds their history. The additions
+// keep theirs in this way (additions.ts); a second kind of file, such as the
+// agents' suggestions (#4), keeps its own the same way, in a folder of its own.
+//
+// Like everything else the tool reads, such a file may have been written by
+// anything on this computer (ADR 0004): its shape is checked before use, a
+// file that cannot be read is reported and set aside, and it is never
+// overwritten until it can be read again: rewriting it would drop what the
+// tool did not understand.
+//
+// More than one copy of the tool may serve the same Library. Each change
+// therefore holds the file's lock, <short name>.json.lock, from reading the
+// file to writing it, so no copy writes over a change another has made.
+
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { setTimeout as wait } from "node:timers/promises";
+import { join } from "node:path";
+
+import { isObject } from "./record.ts";
+
+/** The outcome of a change asked for: made, or refused with the reason. */
+export type Change = { kind: "made" } | { kind: "refused"; status: number; reason: string };
+
+export function refused(status: number, reason: string): Change {
+  return { kind: "refused", status, reason };
+}
+
+/** What is wrong with one body of law's file, for the lawyer to see. */
+export interface FileProblems {
+  shortName: string;
+  /** Why the file could not be read at all, when it could not; nothing in it is then used. */
+  unreadable?: string;
+  /** Entries in a readable file that are not shown. */
+  problems: string[];
+}
+
+/** One kind of plain file: where it is kept, what it is called, and how it is read and written. */
+export interface PlainFileKind<T> {
+  /** The folder of the Library that holds the files, such as "additions". */
+  folder: string;
+  /** What one of the files is called in a message to the lawyer, such as "additions file". */
+  calledInMessages: string;
+  /** What a body of law with no file holds. */
+  empty(): T;
+  /** The file's contents, or what is wrong with them. */
+  parse(text: string): T | string;
+  /** The file as it is written. */
+  layOut(file: T): string;
+  /** Entries in a readable file that are not shown, as problems. */
+  problemsIn(file: T): string[];
+}
+
+/**
+ * Every body of law's file of one kind, as last read or written. Each change
+ * holds the file's lock, reads the file again first, refuses rather than
+ * overwrites a file it cannot read, and writes the file whole before moving
+ * it into place.
+ */
+export class PlainFiles<T> {
+  private readonly dir: string;
+  private readonly kind: PlainFileKind<T>;
+  private readonly files = new Map<string, T>();
+  private readonly problemsOf = new Map<string, FileProblems>();
+  /** Writes one at a time within this copy of the tool; the file's lock keeps out the others. */
+  private writing: Promise<unknown> = Promise.resolve();
+  /** Rises at every change, so a page rendered before it can be rendered again. */
+  version = 0;
+
+  constructor(libraryDir: string, kind: PlainFileKind<T>) {
+    this.dir = join(libraryDir, kind.folder);
+    this.kind = kind;
+  }
+
+  /** Reads the file of each body of law named. A missing file is a body of law with an empty one. */
+  async read(shortNames: string[]): Promise<void> {
+    for (const shortName of shortNames) {
+      const read = await this.readFile(shortName);
+      if (typeof read === "string") this.setUnreadable(shortName, read);
+      else this.setRead(shortName, read);
+    }
+  }
+
+  /** What could not be used in each body of law's file. */
+  problems(): FileProblems[] {
+    return [...this.problemsOf.values()];
+  }
+
+  /** Every file that could be read, as last read or written. */
+  readable(): T[] {
+    return [...this.files.values()];
+  }
+
+  /**
+   * Makes one change to a body of law's file. The file is read again first,
+   * so a change made to it by hand since is kept, and one that cannot be read
+   * is refused rather than overwritten. `apply` either changes the file it is
+   * given and returns nothing, or refuses before it alters anything.
+   */
+  change(shortName: string, apply: (file: T) => Change | undefined): Promise<Change> {
+    const run = async (): Promise<Change> => {
+      await mkdir(this.dir, { recursive: true });
+      const release = await lock(this.pathOf(shortName));
+      if (!release) {
+        return refused(503, `Another copy of the tool has been changing the ${this.kind.calledInMessages} for ${shortName} for too long. Try again. Nothing was changed.`);
+      }
+      try {
+        return await this.changeLocked(shortName, apply);
+      } finally {
+        await release();
+      }
+    };
+    const result = this.writing.then(run, run);
+    this.writing = result.catch(() => undefined);
+    return result;
+  }
+
+  /** The change itself, made while this copy holds the file's lock. */
+  private async changeLocked(shortName: string, apply: (file: T) => Change | undefined): Promise<Change> {
+    const read = await this.readFile(shortName);
+    if (typeof read === "string") {
+      // What was held from it before is no longer what the file says, so it is no longer shown.
+      this.files.delete(shortName);
+      this.setUnreadable(shortName, read);
+      this.version++;
+      return refused(409, `The ${this.kind.calledInMessages} for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
+    }
+    const refusal = apply(read);
+    if (refusal) {
+      // A change refuses before it alters anything, so `read` is still the file as it is. This copy
+      // shows it from now on: a change another copy made since appears once the lawyer reads the
+      // page again, and the same refusal is not repeated against an old view.
+      this.setRead(shortName, read);
+      this.version++;
+      return refusal;
+    }
+    const path = this.pathOf(shortName);
+    // Written whole and then moved into place, so the file is never left half written.
+    const temporary = `${path}.${process.pid}.writing`;
+    await writeFile(temporary, this.kind.layOut(read));
+    await rename(temporary, path);
+    this.setRead(shortName, read);
+    this.version++;
+    return { kind: "made" };
+  }
+
+  private setRead(shortName: string, file: T): void {
+    this.files.set(shortName, file);
+    this.problemsOf.set(shortName, { shortName, problems: this.kind.problemsIn(file) });
+  }
+
+  private setUnreadable(shortName: string, reason: string): void {
+    this.problemsOf.set(shortName, { shortName, unreadable: reason, problems: [] });
+  }
+
+  private pathOf(shortName: string): string {
+    return join(this.dir, `${shortName}.json`);
+  }
+
+  /** The file's contents, or what is wrong with them. A missing file holds nothing. */
+  private async readFile(shortName: string): Promise<T | string> {
+    let text: string;
+    try {
+      text = await readFile(this.pathOf(shortName), "utf8");
+    } catch (error) {
+      if (isObject(error) && error.code === "ENOENT") return this.kind.empty();
+      return `${error instanceof Error ? error.message : error}.`;
+    }
+    return this.kind.parse(text);
+  }
+}
+
+// How long a change waits for another copy of the tool to finish its own.
+const LONGEST_WAIT_FOR_LOCK_MS = 10_000;
+
+/**
+ * Takes a file's lock: <file>.lock, created only if no other copy of the tool
+ * holds it, naming this process. Returns what releases it, or undefined when
+ * another copy held it for too long. A lock left by a process that has ended
+ * is taken over; it is first moved aside and checked, so a lock another copy
+ * has just taken is never removed.
+ */
+async function lock(path: string): Promise<(() => Promise<void>) | undefined> {
+  const lockPath = `${path}.lock`;
+  const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;
+  while (Date.now() < deadline) {
+    try {
+      const handle = await open(lockPath, "wx");
+      await handle.writeFile(String(process.pid));
+      await handle.close();
+      return () => rm(lockPath, { force: true });
+    } catch (error) {
+      if (!isObject(error) || error.code !== "EEXIST") throw error;
+    }
+    const holder = await readFile(lockPath, "utf8").catch(() => "");
+    if (/^\d+$/.test(holder) && !isRunning(Number(holder))) {
+      const aside = `${lockPath}.${process.pid}.ended`;
+      try {
+        await rename(lockPath, aside);
+        // Another copy may have taken the lock between reading it and moving it: if so, it goes back.
+        if ((await readFile(aside, "utf8")) === holder) await rm(aside, { force: true });
+        else await rename(aside, lockPath);
+      } catch {
+        // Another copy moved it first; try again.
+      }
+      continue;
+    }
+    await wait(5 + Math.floor(Math.random() * 20));
+  }
+  return undefined;
+}
+
+/** Whether a process on this computer is still running. */
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return isObject(error) && error.code === "EPERM";
+  }
+}
