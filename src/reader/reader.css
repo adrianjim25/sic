@@ -98,6 +98,9 @@ h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; 
   margin: 0 0 1.5rem;
 }
 .compilers-notes .label { font: 600 0.75rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
+/* The second cite a provision's heading prints, under the heading. */
+.second-cite { margin: 0.1rem 0 0; font: 0.8rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.second-cite .label { font-weight: 600; margin-right: 0.3rem; }
 /* A compiler's note kept with a provision, on its card below the text. */
 .compilers-note { color: var(--muted); font-size: 0.85rem; border-left: 3px solid var(--rule); padding-left: 0.75rem; margin: 0.75rem 0; }
 .compilers-note p { margin: 0.2rem 0; }

@@ -76,6 +76,8 @@ export interface BuiltBodyOfLaw {
   title: string;
   /** The word that heads a provision, as printed, so the Reader can head a card without knowing it. */
   provisionWord: string;
+  /** The name of the second cite the definition declares, as the Reader shows it: "L.P.R.A.". Absent when it declares none. */
+  secondCiteName?: string;
   /** What the base text's publisher says about it, which every provision's text status shows. */
   baseText: { language: "es" } & BaseTextSource;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
@@ -115,6 +117,13 @@ export interface Paragraph {
   words: string;
 }
 
+/** A second cite as a heading prints it: "(3 L.P.R.A. § 9655)", title "3", section "9655". */
+export interface SecondCite {
+  printed: string;
+  title: string;
+  section: string;
+}
+
 /** What a provision and a rule group share: each is cited by its number, under a heading of its own. */
 export interface NumberedText {
   address: Address;
@@ -134,6 +143,12 @@ export interface NumberedText {
    * has none.
    */
   compilersNotes?: string[];
+  /**
+   * The second cite its heading prints after its title, as printed with
+   * single spaces, with its parts. It is never its title, address or
+   * identity. Absent when the heading prints none.
+   */
+  secondCite?: SecondCite;
   /** Each place its words name a provision, an inciso or a body of law, in the order of the text. */
   crossReferences: CrossReference[];
 }
@@ -177,6 +192,8 @@ export interface BaseTextReport {
   spacingFixes: SpacingFix[];
   /** Each compiler's note found by its marks, with the provision it is kept with and the page it opens on. Absent when there are none. */
   compilersNotesInText?: { markName: string; address: string; page: number; words: string }[];
+  /** Each provision and rule group whose heading prints no second cite, by address, when the definition declares one. */
+  withoutSecondCite?: string[];
   /** The mechanical check, when the base text could be read and split. */
   check?: MechanicalCheck;
   /** The cross-reference patterns and their examples, checked; and, for a body of law in the Library, what the references found need checked. */
@@ -257,6 +274,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
         throw new BuildError(`The definition of ${definition.shortName} declares compiler's notes "${marks.name}" with no words to open or close them.`);
       }
     }
+    if (definition.secondCite) secondCitePattern(definition.shortName, definition.secondCite.pattern);
     for (const fix of definition.spacingFixes) {
       if (!closesGapsOnly(fix)) {
         throw new BuildError(
@@ -553,6 +571,12 @@ function splitBodyOfLaw(
   let current: Entry | undefined;
   // Adds a line to the name of the heading just read, while that name may still run on.
   let runOn: ((words: string) => void) | undefined;
+  // The provision just headed, while its second cite may still be on the next line: until
+  // the provision's text begins, or another heading. A title that runs on renews the wait.
+  const citeAtEnd = definition.secondCite ? secondCitePattern(definition.shortName, definition.secondCite.pattern) : undefined;
+  let citeMayRunOn: Entry | undefined;
+  // The provision whose heading's name may still run on, in a text with its layout kept.
+  let headingRunningOn: Entry | undefined;
   // The last line of words kept, and whether it belonged to a heading.
   let previous: string | undefined;
   let previousWasHeading = false;
@@ -599,12 +623,23 @@ function splitBodyOfLaw(
 
     if (line.words === "") {
       runOn = undefined;
+      // A blank line does not end the wait for a heading's cite: a page break leaves blank lines.
       // In a PDF's layout, blank lines also come from page breaks, which do
       // not end a paragraph or a sentence.
       if (!layout) {
         previous = undefined;
         current?.paragraphs.push({ indent: 0, lines: [] });
       }
+      continue;
+    }
+
+    // A second cite may break across a heading's line and the next, or wrap whole on to the next.
+    const headed = citeMayRunOn;
+    citeMayRunOn = undefined;
+    if (headed && citeAtEnd && citeRunsOn(citeAtEnd, headed.title, line.words)) {
+      headed.title = joinLines([headed.title, line.words]);
+      headed.lastPage = line.page;
+      previous = line.words;
       continue;
     }
 
@@ -629,6 +664,7 @@ function splitBodyOfLaw(
       const unit = { level: definition.structure[levelIndex].name, number: levelHeading.number, name: levelHeading.name };
       path[levelIndex] = unit;
       runOn = (words) => (unit.name = joinLines([unit.name, words]));
+      headingRunningOn = undefined;
       previous = line.words;
       previousWasHeading = true;
       continue;
@@ -647,6 +683,8 @@ function splitBodyOfLaw(
       entries.push(entry);
       current = entry;
       runOn = (words) => (entry.title = joinLines([entry.title, words]));
+      headingRunningOn = entry;
+      if (citeAtEnd && !citeAtEnd.test(entry.title)) citeMayRunOn = entry;
       previous = line.words;
       previousWasHeading = true;
       continue;
@@ -661,6 +699,9 @@ function splitBodyOfLaw(
     const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
     if (runOn && layout && !beginsParagraph && !opensInciso) {
       runOn(line.words);
+      // The wait for a cite is worked out again from the whole title so far:
+      // words that ran on may follow what looked like a cite, or open one.
+      if (citeAtEnd && headingRunningOn) citeMayRunOn = citeAtEnd.test(headingRunningOn.title) ? undefined : headingRunningOn;
       previous = line.words;
       continue;
     }
@@ -701,16 +742,18 @@ function splitBodyOfLaw(
     const key = formatAddress(address);
     if (seen.has(key)) throw new BuildError(`${entry.where}: a second heading has the address ${key}.`);
     seen.add(key);
+    const { title, cite } = citeAtEnd ? takeCite(citeAtEnd, entry.title) : { title: entry.title, cite: undefined };
     return {
       address,
       // The identity a provision new in this base text would take. The build
       // gives each one its identity from the register's history (ADR 0003).
       identity: { bodyOfLaw: definition.shortName, numberOnEntry: entry.number, source: definition.baseText.source },
-      title: entry.title,
+      title,
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
       text: paragraphsOf(entry, definition, skippedLabels),
       ...(entry.compilersNotes.length > 0 ? { compilersNotes: entry.compilersNotes.map((note) => note.words) } : {}),
+      ...(cite ? { secondCite: cite } : {}),
       // Found once every body of law is built, so that a reference to another can be resolved.
       crossReferences: [],
     };
@@ -727,6 +770,13 @@ function splitBodyOfLaw(
     );
   });
 
+  const withoutSecondCite = definition.secondCite
+    ? builtProvisions.flatMap((provision) => {
+        const group = builtGroups.find((g) => g.members[0] === provision.address.number);
+        return (group ? [group, provision] : [provision]).filter((numbered) => !numbered.secondCite).map((numbered) => formatAddress(numbered.address));
+      })
+    : undefined;
+
   if (builtProvisions.length === 0) {
     throw new BuildError(`${definition.shortName}: no provision found in ${file}.`);
   }
@@ -736,6 +786,7 @@ function splitBodyOfLaw(
       shortName: definition.shortName,
       title: definition.title,
       provisionWord: definition.provision.word,
+      ...(definition.secondCite ? { secondCiteName: definition.secondCite.name } : {}),
       baseText: { language: definition.baseText.language, ...sourceOf(definition.baseText) },
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
@@ -752,6 +803,7 @@ function splitBodyOfLaw(
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
       ...(compilersNotesInText.length > 0 ? { compilersNotesInText } : {}),
+      ...(withoutSecondCite ? { withoutSecondCite } : {}),
     },
   };
 }
@@ -946,6 +998,47 @@ function endsSentence(definition: BodyOfLawDefinition, line: string): boolean {
     const before = line.slice(0, line.length - abbreviation.length);
     return before === "" || !/[\p{L}\p{N}]$/u.test(before);
   });
+}
+
+/**
+ * A definition's second-cite pattern, compiled to find the cite at the end of
+ * a heading's name. A pattern that does not compile, or that names no title or
+ * no section, stops the build: a definition is the tool's own (ADR 0004).
+ */
+function secondCitePattern(shortName: string, pattern: string): RegExp {
+  let compiled: RegExp;
+  try {
+    compiled = new RegExp(`(?:${pattern})\\s*$`, "u");
+  } catch (error) {
+    throw new BuildError(`The definition of ${shortName} declares a second cite whose pattern does not compile: ${error instanceof Error ? error.message : error}`);
+  }
+  const groups = new RegExp(`(?:${pattern})|`, "u").exec("")?.groups ?? {};
+  for (const part of ["title", "section"]) {
+    if (!(part in groups)) throw new BuildError(`The definition of ${shortName} declares a second cite whose pattern names no part "${part}".`);
+  }
+  return compiled;
+}
+
+/**
+ * Whether the line after a heading's name is nothing but the rest of a cite
+ * that ends the two joined: a cite broken across the two lines, or wrapped
+ * whole on to the next. A line with other words before a cite is the
+ * provision's text.
+ */
+function citeRunsOn(citeAtEnd: RegExp, name: string, next: string): boolean {
+  const joinedName = joinLines([name]);
+  const match = citeAtEnd.exec(joinLines([joinedName, next]));
+  // The name and the next line are joined by one space; the cite must start no later than the next line does.
+  return match !== null && match.index <= joinedName.length + 1;
+}
+
+/** A heading's name with the second cite at its end taken out, and the cite as printed, with single spaces, and its parts. */
+function takeCite(citeAtEnd: RegExp, name: string): { title: string; cite: SecondCite | undefined } {
+  const match = citeAtEnd.exec(name);
+  const title = match?.groups?.title;
+  const section = match?.groups?.section;
+  if (!match || title === undefined || section === undefined) return { title: name, cite: undefined };
+  return { title: name.slice(0, match.index).trimEnd(), cite: { printed: joinLines([match[0]]), title, section } };
 }
 
 /** The number and name of a heading line, or undefined when the line is not one. */

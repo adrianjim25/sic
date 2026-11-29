@@ -175,6 +175,15 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
       ...report.compilersNotesInText.map(({ markName, address, page, words }) => `- ${address}, page ${page} (${markName}): ${words}`),
     );
   }
+  if (report.withoutSecondCite !== undefined) {
+    out.push(
+      "",
+      report.withoutSecondCite.length === 0
+        ? "Every heading prints the second cite the definition declares."
+        : "Headings that print no second cite, though the definition declares one. Check each against the PDF:",
+      ...(report.withoutSecondCite.length === 0 ? [] : ["", ...report.withoutSecondCite.map((address) => `- ${address}`)]),
+    );
+  }
   if (report.readAsText.length > 0) {
     out.push(
       "",

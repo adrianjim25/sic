@@ -31,6 +31,8 @@ const definition: BodyOfLawDefinition = {
   ruleGroups: false,
   paragraphs: { startsAt: "blank line" },
   sentenceEnd: /[.:;]$/,
+  // The cite each heading prints after its title, as "(99 L.P.R.A. § 105)".
+  secondCite: { name: "L.P.R.A.", pattern: String.raw`\((?<title>\d+)\s+L\.P\.R\.A\.\s+§\s+(?<section>\d+[a-z]?)\)` },
   incisos: false,
   exclusions: [],
   compilersNotes: [],
