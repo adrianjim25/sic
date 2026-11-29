@@ -59,6 +59,12 @@ export type ParagraphRule =
        * opens an inciso wherever it stands, even at the left edge, where a
        * sentence may begin: after a heading, or after a line that ends a
        * sentence. Left out, no inciso hangs.
+       *
+       * A line without a label that stands where an inciso's lines continue
+       * is read as more of that inciso. So where a paragraph's first line is
+       * indented as far as a hanging inciso's lines, a paragraph without a
+       * label just after the inciso is read as part of it. Choose the
+       * columns from the base text with that in mind.
        */
       hangingIncisos?: { hang: number };
     };

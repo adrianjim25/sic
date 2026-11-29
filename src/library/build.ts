@@ -652,11 +652,12 @@ function splitBodyOfLaw(
       continue;
     }
 
-    // A heading's name runs on where the line is not where a paragraph begins.
     // Where incisos may hang, a line that opens with a label opens one wherever a sentence may begin.
+    // Elsewhere a line's label plays no part in where a paragraph begins.
     const hanging = layout?.hangingIncisos;
-    const labelled = hanging !== undefined && definition.incisos !== false && labelOf(definition.incisos, line.words) !== undefined;
-    const opensInciso = labelled && mayBeHeading;
+    const hangingLabel = hanging !== undefined && definition.incisos !== false && labelOf(definition.incisos, line.words) !== undefined;
+    const opensInciso = hangingLabel && mayBeHeading;
+    // A heading's name runs on where the line is not where a paragraph begins.
     const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
     if (runOn && layout && !beginsParagraph && !opensInciso) {
       runOn(line.words);
@@ -679,7 +680,7 @@ function splitBodyOfLaw(
     const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
     const starts = opensInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
     if (starts || !last) {
-      current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && labelled ? { hangsAt: line.indent + hanging.hang } : {}) });
+      current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}) });
     } else last.lines.push(line.words);
   }
   keepOpenedNotes();
