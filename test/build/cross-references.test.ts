@@ -281,10 +281,16 @@ test("\"de este inciso\" names an inciso inside the one that holds the words, an
   assert.deepEqual(inC.targets.map((t) => [formatAddress(t.address), t.status]), [["riego 6(c)(2)", "found"]]);
 });
 
-test("two bodies of law cited by the same name stop the build", async () => {
+test("two bodies of law cited by the same name are both set aside, and the build completes (issue #119)", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", "definition.json", (d) => d.replace('"citedAs": ["Reglamento de Riego"]', '"citedAs": ["Ley de Huertos Comunitarios"]'));
-  await assert.rejects(buildLibrary(library), /huertos and riego are both cited as "Ley de Huertos Comunitarios"/);
+  const build = await buildLibrary(library);
+  // Which of the two the name means cannot be told, so neither is served.
+  assert.deepEqual(build.library.bodiesOfLaw.map((b) => b.shortName), []);
+  for (const shortName of ["huertos", "riego"]) {
+    const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
+    assert.match(report?.problem ?? "", /The definitions of huertos and riego are both cited as "Ley de Huertos Comunitarios"/, `${shortName} says why`);
+  }
 });
 
 test("Regla 10.2 refers to the rule group 36, which resolves to the group and is not reported as missing (issue #19)", () => {

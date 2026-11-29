@@ -309,7 +309,7 @@ export interface CrossReferenceRules {
 /**
  * One fixed pattern, with the example phrases that are its tests: the build
  * runs each example through the pattern every time, and a definition whose
- * example does not read as it says stops the build.
+ * example does not read as it says is refused, its body of law alone.
  */
 export type CrossReferencePattern =
   | (PatternBase & {

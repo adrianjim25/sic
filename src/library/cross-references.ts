@@ -20,6 +20,7 @@ import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferenceExample, CrossReferencePattern, IncisoForm } from "./definition.ts";
+import { DEFAULT_TIME_LIMIT_MS, withinTimeLimit } from "./time-limit.ts";
 import { citeNumbersIn, findByCite, isCiteIn, numberRunsInto, numberRunsOn, spacedCites } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
@@ -173,7 +174,7 @@ export interface CrossReferenceReport {
 /**
  * Runs every example phrase of a definition through its pattern, and every
  * phrase declared not to be a cross-reference through all of them. A
- * definition is the tool's own code, so one that fails stops the build.
+ * definition that fails is refused, and its body of law alone set aside.
  */
 export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> {
   const rules = definition.crossReferences;
@@ -340,33 +341,120 @@ function misread(pattern: CrossReferencePattern, example: CrossReferenceExample,
   return `the cross-reference pattern "${pattern.name}" reads its example "${example.phrase}" as ${read}, not as it says, ${said}.`;
 }
 
+/** A fault between two definitions, and the bodies of law it sets aside. */
+export interface DefinitionFault {
+  shortNames: string[];
+  problem: string;
+}
+
 /**
- * Reads each example that names another body of law by number as that body
- * numbers it, with its definition, when the Library holds it, whether or not
- * its text is served. A definition is the tool's own code, so one that fails
- * stops the build.
+ * Checks what no one definition can show alone, and gives each fault with
+ * the bodies of law it sets aside (issue #119). Each fault refuses only the
+ * bodies it involves; every other body of law is still built, as with every
+ * other definition fault ("One bad input fails alone").
+ *
+ * - Two served bodies of law cited by the same name: a reference could not
+ *   tell which is meant, so both are set aside, as with second-cite clashes
+ *   (issue #61).
+ * - An example that names another body of law the Library holds, read with
+ *   that body's numbering, that does not read as it says: one of the two
+ *   definitions is wrong, and nothing can say which, so both are set aside.
  *
  * An example naming a body the Library does not hold is not read here: how
  * that body numbers is unknown, and reading its numbers as the referring body
- * numbers would hold it to the wrong numbering and stop the whole build.
- * What can be known of it is checked by checkPatterns: the pattern matches
- * the whole phrase and captures the body's name as the example gives it.
- * Words naming such a body are an outside reference, whatever their numbers.
+ * numbers would hold it to the wrong numbering. What can be known of it is
+ * checked by checkPatterns: the pattern matches the whole phrase and captures
+ * the body's name as the example gives it. Words naming such a body are an
+ * outside reference, whatever their numbers.
+ *
+ * Setting a body aside can only take a name away from what examples are read
+ * against, never give one, so one pass finds every fault.
  */
-function checkExamplesOfOtherBodies(definitions: BodyOfLawDefinition[], bodyNamed: (name: string) => BodyOfLawDefinition | undefined): void {
-  for (const definition of definitions) {
+export function definitionFaults(served: BodyOfLawDefinition[], setAside: BodyOfLawDefinition[] = []): DefinitionFault[] {
+  const faults: DefinitionFault[] = [];
+  const firstCitedAs = new Map<string, string>();
+  const clashing = new Set<string>();
+  const pairs = new Set<string>();
+  for (const definition of served) {
+    for (const name of namesOf(definition)) {
+      const other = firstCitedAs.get(nameKey(name));
+      if (other === undefined) {
+        firstCitedAs.set(nameKey(name), definition.shortName);
+        continue;
+      }
+      if (other === definition.shortName || pairs.has(`${other}\u0000${definition.shortName}`)) continue;
+      pairs.add(`${other}\u0000${definition.shortName}`);
+      clashing.add(other).add(definition.shortName);
+      faults.push({
+        shortNames: [other, definition.shortName],
+        problem: `The definitions of ${other} and ${definition.shortName} are both cited as "${name}"; a cross-reference could not tell them apart.`,
+      });
+    }
+  }
+  const stillServed = served.filter((d) => !clashing.has(d.shortName));
+  const names = namesHeld(stillServed, [...setAside, ...served.filter((d) => clashing.has(d.shortName))]);
+  for (const definition of [...served, ...setAside]) {
     for (const pattern of definition.crossReferences.patterns) {
       for (const example of pattern.examples) {
         if (!namesAnotherBody(definition, pattern, example.body)) continue;
         const match = matchesOf(pattern, example.phrase)[0];
         if (!match) continue;
-        const numbering = bodyNamed(example.body ?? "");
+        const numbering = names.definitionNamed(example.body ?? "");
         if (!numbering) continue;
         const reading = readMatch(numbering, match, definition.crossReferences.range);
-        if (!readsAsSaid(reading, example)) throw new BuildError(`The definition of ${definition.shortName}: ${misread(pattern, example, reading)}`);
+        if (readsAsSaid(reading, example)) continue;
+        faults.push({
+          shortNames: [...new Set([definition.shortName, numbering.shortName])],
+          problem: `The definition of ${definition.shortName}: ${misread(pattern, example, reading)} Read with the numbering of ${numbering.shortName}, one of the two definitions is wrong.`,
+        });
       }
     }
   }
+  return faults;
+}
+
+/** The title and every name a definition says its body of law is cited by. */
+function namesOf(definition: BodyOfLawDefinition): string[] {
+  return [definition.title, ...definition.citedAs];
+}
+
+/**
+ * Who each name a held body of law is cited by names, matched without regard
+ * to case or runs of spaces (issue #60). A served body's name is always its
+ * own; no two served bodies share one (definitionFaults sets both aside). A
+ * name only set-aside bodies share names none of them: which one is meant
+ * cannot be told.
+ */
+function namesHeld(served: BodyOfLawDefinition[], setAside: BodyOfLawDefinition[]) {
+  const held = new Map<string, string>();
+  for (const definition of served) {
+    for (const name of namesOf(definition)) {
+      const other = held.get(nameKey(name));
+      // definitionFaults has set aside every pair of served bodies that share a name.
+      if (other !== undefined && other !== definition.shortName) throw new Error(`${other} and ${definition.shortName} are both served and both cited as "${name}".`);
+      held.set(nameKey(name), definition.shortName);
+    }
+  }
+  const setAsideNames = new Map<string, string | undefined>();
+  for (const definition of setAside) {
+    for (const name of namesOf(definition)) {
+      if (held.has(nameKey(name))) continue;
+      const other = setAsideNames.get(nameKey(name));
+      setAsideNames.set(nameKey(name), setAsideNames.has(nameKey(name)) && other !== definition.shortName ? undefined : definition.shortName);
+    }
+  }
+  const definitionOf = new Map([...served, ...setAside].map((d) => [d.shortName, d]));
+  return {
+    /** The served body of law a name is cited by, if any. */
+    served: (name: string) => held.get(nameKey(name)),
+    /** The set-aside body of law a name names, if one alone. */
+    setAside: (name: string) => setAsideNames.get(nameKey(name)),
+    /** The definition of the held body of law a name names, served or set aside. */
+    definitionNamed: (name: string) => {
+      const shortName = held.get(nameKey(name)) ?? setAsideNames.get(nameKey(name));
+      return shortName === undefined ? undefined : definitionOf.get(shortName);
+    },
+  };
 }
 
 /** What the check report lists from the references found, apart from the patterns. */
@@ -375,44 +463,28 @@ export type FoundReport = Omit<CrossReferenceReport, "patterns" | "notCrossRefer
 /**
  * Finds and resolves every cross-reference in the given bodies of law, which
  * are the whole Library, and stores each on the provision or rule group whose
- * text holds it. Returns what each body of law's check report should list.
+ * text holds it. Returns what each body of law's check report should list, and
+ * the bodies whose references took longer than the time limit to find: the
+ * build sets those aside and links again without them. definitionFaults has
+ * already set aside every fault between two definitions.
  */
 export function linkCrossReferences(
   bodies: { body: BuiltBodyOfLaw; definition: BodyOfLawDefinition }[],
   setAside: BodyOfLawDefinition[] = [],
-): Map<string, FoundReport> {
-  // Every name a held body of law is cited by, matched without regard to case or runs of spaces: those
-  // whose text is served, and those whose text is set aside (issue #60).
-  const held = new Map<string, string>();
-  for (const { definition } of bodies) {
-    for (const name of [definition.title, ...definition.citedAs]) {
-      const other = held.get(nameKey(name));
-      if (other !== undefined && other !== definition.shortName) {
-        throw new BuildError(`The definitions of ${other} and ${definition.shortName} are both cited as "${name}"; a cross-reference could not tell them apart.`);
-      }
-      held.set(nameKey(name), definition.shortName);
-    }
-  }
-  // A served body's name is always its own. A name only set-aside bodies share names none of them: which one is meant cannot be told.
-  const setAsideNames = new Map<string, string | undefined>();
-  for (const definition of setAside) {
-    for (const name of [definition.title, ...definition.citedAs]) {
-      if (held.has(nameKey(name))) continue;
-      const other = setAsideNames.get(nameKey(name));
-      setAsideNames.set(nameKey(name), setAsideNames.has(nameKey(name)) && other !== definition.shortName ? undefined : definition.shortName);
-    }
-  }
-  const definitionOf = new Map([...bodies.map((b) => b.definition), ...setAside].map((d) => [d.shortName, d]));
-  const shortNameOf = (name: string) => held.get(nameKey(name)) ?? setAsideNames.get(nameKey(name));
-  checkExamplesOfOtherBodies([...definitionOf.values()], (name) => {
-    const shortName = shortNameOf(name);
-    return shortName === undefined ? undefined : definitionOf.get(shortName);
-  });
+  timeLimitMs: number = DEFAULT_TIME_LIMIT_MS,
+): { reports: Map<string, FoundReport>; tooSlow: string[] } {
+  const names = namesHeld(
+    bodies.map((b) => b.definition),
+    setAside,
+  );
   const libraries = new Map(bodies.map(({ body, definition }) => [body.shortName, new HeldBody(body, definition)]));
   const heldBodies = bodies.map(({ body }) => body);
 
   const reports = new Map<string, FoundReport>();
-  for (const { body, definition } of bodies) {
+  const tooSlow: string[] = [];
+  // Each body of law's references are found under a time limit of their own: a pattern that runs too slowly stops
+  // only its own body's (issue #119).
+  const linkOne = (body: BuiltBodyOfLaw, definition: BodyOfLawDefinition) => {
     const report: FoundReport = {
       missingTargets: [],
       incisosNotFound: [],
@@ -423,20 +495,20 @@ export function linkCrossReferences(
     };
     reports.set(body.shortName, report);
     const own = libraries.get(body.shortName);
-    if (!own) continue;
+    if (!own) return;
     for (const numbered of own.inOrder) {
       const from = formatAddress(numbered.address);
       numbered.crossReferences = [];
       for (const [paragraph, { words: text }] of numbered.text.entries()) {
         for (const match of findIn(definition, text)) {
           const named = match.groups.body?.text;
-          const bodyNamed = named === undefined ? body.shortName : held.get(nameKey(named));
+          const bodyNamed = named === undefined ? body.shortName : names.served(named);
           // Another body's numbers are read as that body numbers them; the words around them are this body's.
           const numbering = (bodyNamed !== undefined && bodyNamed !== body.shortName ? libraries.get(bodyNamed)?.definition : undefined) ?? definition;
           const reading = readMatch(numbering, match, definition.crossReferences.range);
           const at = { paragraph, start: match.start, end: match.end };
           const base = { words: match.words, at, pattern: match.pattern.name };
-          const setAsideNamed = named === undefined ? undefined : setAsideNames.get(nameKey(named));
+          const setAsideNamed = named === undefined ? undefined : names.setAside(named);
 
           let reference: CrossReference | undefined;
           if (match.pattern.reads === "second cite") {
@@ -472,8 +544,14 @@ export function linkCrossReferences(
         }
       }
     }
+  };
+  for (const { body, definition } of bodies) {
+    if (withinTimeLimit(timeLimitMs, () => linkOne(body, definition)).kind === "too slow") {
+      reports.delete(body.shortName);
+      tooSlow.push(body.shortName);
+    }
   }
-  return reports;
+  return { reports, tooSlow };
 }
 
 /** A pattern's match in a text. */

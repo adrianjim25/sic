@@ -52,7 +52,8 @@ import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
-import { checkPatterns, itemPattern, linkCrossReferences } from "./cross-references.ts";
+import { checkPatterns, definitionFaults, itemPattern, linkCrossReferences } from "./cross-references.ts";
+import { DEFAULT_TIME_LIMIT_MS, withinTimeLimit } from "./time-limit.ts";
 import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
 import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
@@ -266,8 +267,16 @@ export const BODIES_FOLDER = "bodies";
  * trial build does (trial.ts): its signed base text is read, split and checked
  * like every other's, and its provisions take the identities a new register
  * would give them. The result vouches for nothing and is never served.
+ *
+ * `timeLimitMs` is how long each step for one body of law may run its
+ * definition's patterns: checking its examples, splitting its base text,
+ * finding its defined terms, finding its cross-references. A body of law whose
+ * step runs longer is set aside, and every other is still built (issue #119).
  */
-export async function buildLibrary(libraryDir: string, { now = new Date(), trial }: { now?: Date; trial?: string } = {}): Promise<LibraryBuild> {
+export async function buildLibrary(
+  libraryDir: string,
+  { now = new Date(), trial, timeLimitMs = DEFAULT_TIME_LIMIT_MS }: { now?: Date; trial?: string; timeLimitMs?: number } = {},
+): Promise<LibraryBuild> {
   const bodiesDir = join(libraryDir, BODIES_FOLDER);
   let folders: string[];
   try {
@@ -300,7 +309,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
     const definition = read.definition;
     let patterns: ReturnType<typeof checkPatterns>;
     try {
-      patterns = checkDefinition(folder, definition);
+      patterns = inTime(timeLimitMs, "checking its definition's examples", () => checkDefinition(folder, definition));
     } catch (error) {
       if (!(error instanceof BuildError)) throw error;
       reports.push(notBuilt({ shortName: folder, title: definition.title, file: read.file }, `${read.file} is refused: ${error.message}`));
@@ -320,8 +329,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
         const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
         if (unnamed !== undefined) throw new BuildError(unnamed);
       }
-      const { body, report } = splitBodyOfLaw(definition, baseText.text);
-      const outcome = checkWords(definition, body, baseText.secondReading);
+      const { body, report, outcome } = inTime(timeLimitMs, "splitting its base text", () => {
+        const split = splitBodyOfLaw(definition, baseText.text);
+        return { ...split, outcome: checkWords(definition, split.body, baseText.secondReading) };
+      });
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
       const howRead = {
         extraction: baseText.extraction,
@@ -344,7 +355,8 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
       }
       if (built && problem === undefined) {
         // Defined terms are found in the text as served, once approved amendments are applied.
-        const defined = findDefinedTerms(built, definition);
+        const builtBody = built;
+        const defined = inTime(timeLimitMs, "finding its defined terms", () => findDefinedTerms(builtBody, definition));
         bodiesOfLaw.push({ ...built, definedTerms: defined.terms });
         reports.push({
           ...report,
@@ -374,14 +386,36 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
       if (report) report.problem = report.problem === undefined ? problem : `${report.problem} ${problem}`;
     }
   }
-  const served = bodiesOfLaw.filter((body) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined);
-
-  const found = linkCrossReferences(
-    served.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
-    // A body of law whose text is set aside is still held: a reference that names it says so (issue #60). One set
-    // aside because two provisions would carry the same second cite is one of them (issue #61).
-    [...definitions.values()].filter((definition) => !served.some((body) => body.shortName === definition.shortName)),
-  );
+  // A fault between two definitions, as two bodies of law cited by the same name, sets aside the bodies it
+  // involves, never the whole build (issue #119).
+  const servable = bodiesOfLaw.filter((body) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined);
+  const isServable = (definition: BodyOfLawDefinition) => servable.some((body) => body.shortName === definition.shortName);
+  for (const { shortNames, problem } of definitionFaults([...definitions.values()].filter(isServable), [...definitions.values()].filter((d) => !isServable(d)))) {
+    for (const shortName of shortNames) {
+      const report = reports.find((r) => r.shortName === shortName);
+      if (report) report.problem = report.problem === undefined ? problem : `${report.problem} ${problem}`;
+    }
+  }
+  const isServed = (body: BuiltBodyOfLaw) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined;
+  // A body of law whose references take too long to find is set aside, and the rest are linked again without it.
+  let served: BuiltBodyOfLaw[];
+  let found: ReturnType<typeof linkCrossReferences>["reports"];
+  for (;;) {
+    served = bodiesOfLaw.filter(isServed);
+    const linked = linkCrossReferences(
+      served.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
+      // A body of law whose text is set aside is still held: a reference that names it says so (issue #60). One set
+      // aside because two provisions would carry the same second cite is one of them (issue #61).
+      [...definitions.values()].filter((definition) => !served.some((body) => body.shortName === definition.shortName)),
+      timeLimitMs,
+    );
+    found = linked.reports;
+    if (linked.tooSlow.length === 0) break;
+    for (const shortName of linked.tooSlow) {
+      const report = reports.find((r) => r.shortName === shortName);
+      if (report) report.problem = tooSlow(timeLimitMs, "finding its cross-references");
+    }
+  }
   // A reference a renumbering left behind is flagged, with both candidate provisions (issue #15).
   flagReferencesLeftBehind(
     served.flatMap((body) => {
@@ -398,6 +432,19 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
     if (definitionSetAside !== undefined) report.definitionSetAside = definitionSetAside;
   }
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
+}
+
+/** The work's result, or a BuildError that sets its body of law aside if it runs longer than the time limit (issue #119). */
+function inTime<T>(ms: number, step: string, work: () => T): T {
+  const done = withinTimeLimit(ms, work);
+  if (done.kind === "too slow") throw new BuildError(tooSlow(ms, step));
+  return done.value;
+}
+
+/** Why a body of law is set aside when a step for it ran longer than the time limit. */
+function tooSlow(ms: number, step: string): string {
+  const limit = ms === 1000 ? "1 second" : `${ms / 1000} seconds`;
+  return `${step[0].toUpperCase()}${step.slice(1)} ran longer than ${limit}, and was stopped: one of its definition's patterns runs too slowly on some text, as a pattern that repeats a group with a repeat inside it can. Rewrite that pattern so each piece of text can match it only one way.`;
 }
 
 /** The addresses of a body of law's rule groups and provisions, in the order of the text, each rule group just before its first member. */
@@ -435,7 +482,7 @@ export async function readBodyOfLawForRegister(
   try {
     const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
     // The mechanical check is left to the build, which runs it at every start.
-    const { body } = splitBodyOfLaw(definition, baseText.text);
+    const { body } = inTime(DEFAULT_TIME_LIMIT_MS, "splitting its base text", () => splitBodyOfLaw(definition, baseText.text));
     return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.signed.sha256, source: definition.baseText.source, addresses: addressesOf(body) };
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
@@ -1122,7 +1169,7 @@ function endsSentence(definition: BodyOfLawDefinition, line: string): boolean {
 /**
  * A definition's second-cite pattern, compiled to find the cite at the end of
  * a heading's name. A pattern that does not compile, or that names no title or
- * no section, stops the build: a definition is the tool's own (ADR 0004).
+ * no section, refuses its definition, and its body of law alone is set aside.
  */
 function secondCitePattern(shortName: string, pattern: string): RegExp {
   let compiled: RegExp;

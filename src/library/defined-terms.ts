@@ -44,8 +44,8 @@ export interface TermPlace {
 
 /**
  * Checks the shape of a definition's list, which needs no text: each term is
- * one of its own forms, and no form belongs to two terms. A wrong list is the
- * tool's own code, so it stops the build (ADR 0004).
+ * one of its own forms, and no form belongs to two terms. A wrong list refuses
+ * its definition, and its body of law alone is set aside.
  */
 export function checkDefinedTermRules(definition: BodyOfLawDefinition): void {
   const owner = new Map<string, string>();

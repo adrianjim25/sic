@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { formatAddress } from "../../src/library/address.ts";
 import { buildLibrary } from "../../src/library/build.ts";
 import { copyOfFixtureWithReferencesAcrossBodies } from "../fixtures/references-across-bodies.ts";
+import { changeDefinition, listIn, objectIn } from "../fixtures/definition-file.ts";
 
 test("when the Library does not hold the body an example names, the example is not read with the referring body's numbering: the build completes and the references are outside", async () => {
   // huertos's example "Norma 2.12 del Reglamento de Riego" reads ["2.12"] only with riego's numbering;
@@ -49,4 +50,26 @@ test("when the Library does not hold the body an example names, the example is n
     ],
     "the check report lists each as an outside reference",
   );
+});
+
+test("an example that does not read as it says with the numbering of the body it names sets aside both bodies, and the build completes (issue #119)", async () => {
+  // Read with riego's numbering, "Norma 2.12 del Reglamento de Riego" names ["2.12"]; the example now says ["2", "12"].
+  // One of the two definitions is wrong, and nothing can say which.
+  const library = await copyOfFixtureWithReferencesAcrossBodies();
+  await changeDefinition(library, "huertos", (definition) => {
+    for (const pattern of listIn(objectIn(definition.crossReferences, "crossReferences").patterns, "patterns")) {
+      for (const example of listIn(objectIn(pattern, "a pattern").examples, "examples")) {
+        const e = objectIn(example, "an example");
+        if (e.phrase === "Norma 2.12 del Reglamento de Riego") e.names = ["2", "12"];
+      }
+    }
+  });
+
+  const built = await buildLibrary(library);
+
+  assert.deepEqual(built.library.bodiesOfLaw.map((b) => b.shortName), []);
+  for (const shortName of ["huertos", "riego"]) {
+    const report = built.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
+    assert.match(report?.problem ?? "", /The definition of huertos: the cross-reference pattern "A norma of another body of law" reads its example "Norma 2\.12 del Reglamento de Riego"/, `${shortName} says why`);
+  }
 });
