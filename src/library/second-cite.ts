@@ -38,6 +38,8 @@ const ANY_NUMBER = "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}.-]*[\\p{L}\\p{N}])?";
 
 /** A run of spaces of other kinds, a line break among them, which the cite matcher forgives as it forgives one space. */
 const WIDEST_SPACING = " \t\u00a0\n";
+/** The spaces of other kinds in the widest run, each tried alone where the run would make a cite too long to read. */
+const OTHER_SPACES = ["\t", "\u00a0", "\n"];
 
 /**
  * Spacing the cite matcher forgives, each put between every two characters of
@@ -191,8 +193,8 @@ export function isCiteIn(styles: readonly string[], typed: string, numbers: Cite
  * characters of its words and around its parts; then as the style writes it
  * with the spacing changed at one place only, each place in turn: a space
  * taken out where the style has one, or put in where it has none, and the
- * run of spaces of other kinds put there. None longer than the cite matcher
- * reads is given, but the first.
+ * widest run put there, then each space of another kind alone. None longer
+ * than the cite matcher reads is given, but the first.
  */
 export function spacedCites(style: string, numbers: CiteNumbers): string[] {
   // Each character of the style's words, and each number, with whether the style puts a space before it.
@@ -216,7 +218,7 @@ export function spacedCites(style: string, numbers: CiteNumbers): string[] {
   const asWritten = (unit: { spaced: boolean }) => (unit.spaced ? " " : "");
   const evenly = SPACINGS.map((space) => joined(() => space));
   const atOnePlace = (place: number, space: string) => joined((unit, i) => (i === place ? space : asWritten(unit)));
-  const changedAtOnePlace = units.slice(1).flatMap((unit, i) => [atOnePlace(i + 1, unit.spaced ? "" : " "), atOnePlace(i + 1, WIDEST_SPACING)]);
+  const changedAtOnePlace = units.slice(1).flatMap((unit, i) => [unit.spaced ? "" : " ", WIDEST_SPACING, ...OTHER_SPACES].map((space) => atOnePlace(i + 1, space)));
   // The cite matcher reads no cite longer than LONGEST_CITE, so none is tried; spacing changed at one place still is.
   return [...new Set([joined(asWritten), ...evenly, ...changedAtOnePlace])].filter((cite, i) => i === 0 || cite.length <= LONGEST_CITE);
 }

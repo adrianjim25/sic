@@ -141,6 +141,17 @@ test("a sound pattern for a long written style passes: no spacing is tried that 
   assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem, undefined);
 });
 
+test("near the length the cite matcher reads, a pattern for plain spaces only is still refused: a tab put for one space is tried", async () => {
+  // As the style writes it, the cite is 199 characters long; any run of four spaces in it would make it too long to read.
+  const words = "A".repeat(192);
+  // Plain spaces, any number of them, between any two characters.
+  const library = await huertosReading(`${START}(?<cite>\\d+ *${[...words].join(" *")} *\\d+[a-z]?)${END}`, [`99 ${words} 103`]);
+  await changeDefinition(library, "huertos", (definition) => {
+    objectIn(definition.secondCite, "secondCite").styles = [`{title} ${words} {section}`];
+  });
+  assertRefused(await buildLibrary(library), "huertos", new RegExp(`does not read "99\\\\t${words} 103" as a whole cite`, "u"));
+});
+
 test("a pattern that takes more than the cite, as a sentence's period, is refused: the cite matcher does not read what it takes as the cite written there", async () => {
   const withThePeriod = `${START}(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?\\.?)${END}`;
   assertRefused(
