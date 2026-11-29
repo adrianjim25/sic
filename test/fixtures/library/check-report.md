@@ -18,7 +18,11 @@ Read with: plain text
 
 Mechanical check: passed on 2026-11-28, against the text file, read a second time.
 
-No declared rule sets lines aside.
+Lines set aside by the definition's declared rules, never part of a provision:
+
+| Rule | Kind | Pages | Lines it takes | Lines with words taken |
+|---|---|---|---|---|
+| Exposición de Motivos | front matter | 1 | from `/^EXPOSICIÓN DE MOTIVOS$/u` to the end of the page | 0 |
 
 ### Cross-references
 

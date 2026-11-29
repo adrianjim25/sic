@@ -1,7 +1,8 @@
 // The main test fixture: an invented body of law, unlike the Reglas de
 // Procedimiento Civil (see issue #1, Testing Decisions). Its provisions are
 // headed "Artículo", it has two levels of structure above a provision, and it
-// has no rule groups. Nothing outside this file may know any of that.
+// has no rule groups. Its publisher's notes are bracketed, "[Nota: … ]", and
+// may open on a heading's line. Nothing outside this file may know any of that.
 
 import type { BodyOfLawDefinition } from "../../../../../src/library/definition.ts";
 
@@ -33,7 +34,10 @@ const definition: BodyOfLawDefinition = {
   incisos: false,
   exclusions: [],
   compilersNotes: [],
-  frontMatter: [],
+  // The publisher's bracketed notes, which may open after a heading's title and run on to the next line.
+  markedCompilersNotes: [{ name: "The Junta's bracketed notes", opens: "[Nota:", closes: "]" }],
+  // An Exposición de Motivos on a page of its own, before the first provision.
+  frontMatter: [{ name: "Exposición de Motivos", pages: { first: 1, last: 1 }, from: /^EXPOSICIÓN DE MOTIVOS$/u }],
   spacingFixes: [],
   crossReferences: {
     range: /^al$/u,

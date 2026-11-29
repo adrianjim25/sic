@@ -167,6 +167,14 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
       ...report.spacingFixes.map(({ page, printed, reads }) => `- page ${page}: "${printed}" read as "${reads}"`),
     );
   }
+  if (report.compilersNotesInText !== undefined) {
+    out.push(
+      "",
+      "Compiler's notes found inside provisions by the words that open and close them. Each is shown on its provision's card, never as its words:",
+      "",
+      ...report.compilersNotesInText.map(({ markName, address, page, words }) => `- ${address}, page ${page} (${markName}): ${words}`),
+    );
+  }
   if (report.readAsText.length > 0) {
     out.push(
       "",
