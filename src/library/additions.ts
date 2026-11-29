@@ -7,7 +7,9 @@
 // also-read link is kept in the file of the body of law it starts from, and a
 // pinned case in the file of the provision it is pinned to.
 // A pinned case's kept copy of the opinion is a file beside them
-// (kept-copies.ts).
+// (kept-copies.ts). A pinned case may begin as an agent's suggested case the
+// lawyer accepts (issue #72); it then records the agent's name and when the
+// suggestion was left, and nothing else of the suggestion.
 //
 // Each addition attaches to provision identities, never to addresses
 // (ADR 0003), and also records the address at the time it was made, so the
@@ -24,11 +26,12 @@ import { join } from "node:path";
 import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
 import type { Library } from "./build.ts";
-import { caseDetailsOf, type CaseDetails } from "./case-details.ts";
-import { isFingerprint, KEPT_COPY_FIELDS, KeptCopies, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
+import { caseDetailsOf, citationKey, type CaseDetails } from "./case-details.ts";
+import { isFingerprint, KEPT_COPY_FIELDS, KeptCopies, keptCopyOf, type KeptCopy, type KeptCopyState } from "./kept-copies.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
 import { isObject } from "./record.ts";
-import { isCalendarDate } from "./watch.ts";
+import { SUGGESTION_LIMITS } from "./suggestions.ts";
+import { isCalendarDate, isTimestamp } from "./watch.ts";
 
 export const ADDITIONS_FOLDER = "additions";
 
@@ -46,6 +49,26 @@ export interface AlsoReadLink {
   from: Attached;
   to: Attached;
   reason: string;
+  /** The agent's suggestion the lawyer accepted it from (issue #73), when it began as one. */
+  suggestedBy?: AcceptedFrom;
+}
+
+/**
+ * The suggested also-read link a link of the lawyer's was accepted from: the
+ * agent and the moment it was left, which with the link's two provisions name
+ * it in the suggestions file, and the day it was accepted. A suggestion whose
+ * link names it so counts as accepted even before the suggestions file says
+ * so: an acceptance that stopped after writing the link is still one.
+ */
+export interface AcceptedFrom {
+  agent: string;
+  leftAt: string;
+  acceptedOn: string;
+}
+
+/** Whether a link was accepted from the suggestion left by this agent at this moment. */
+export function acceptedFrom(link: AlsoReadLink | undefined, suggested: { agent: string; leftAt: string }): boolean {
+  return link?.suggestedBy !== undefined && link.suggestedBy.agent === suggested.agent && link.suggestedBy.leftAt === suggested.leftAt;
 }
 
 /** The lawyer's plain note on a provision or rule group. There is at most one on each. */
@@ -70,7 +93,15 @@ export type PinnedCase = Attached &
     keptCopy: KeptCopy | null;
     /** Why no copy is kept, when none is. */
     noCopyBecause?: string;
+    /** The suggestion the case began as, when the lawyer accepted an agent's suggested case (issue #72). A case pinned by hand has none. */
+    suggestedBy?: SuggestedBy;
   };
+
+/** Which agent left the suggestion a pinned case began as, by the name it gave, and when, written as 2026-11-28T14:05:00.000Z. */
+export interface SuggestedBy {
+  agent: string;
+  leftAt: string;
+}
 
 /** What one body of law's file holds. */
 interface AdditionsFile {
@@ -91,11 +122,14 @@ export type AdditionsProblems = FileProblems;
 export class Additions {
   private readonly held: Set<string>;
   private readonly files: PlainFiles<AdditionsFile>;
+  /** The short name of every body of law the Library holds, each with a file. */
+  private readonly shortNames: string[];
   /** The pinned cases' kept copies of their opinions. */
   readonly keptCopies: KeptCopies;
 
   private constructor(libraryDir: string, library: Library) {
     this.keptCopies = new KeptCopies(join(libraryDir, ADDITIONS_FOLDER));
+    this.shortNames = library.bodiesOfLaw.map((body) => body.shortName);
     this.held = new Set(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => formatIdentity(n.identity))));
     this.files = new PlainFiles(libraryDir, {
       folder: ADDITIONS_FOLDER,
@@ -110,9 +144,18 @@ export class Additions {
   /** Reads the additions file of each body of law the Library holds. A missing file is a body of law with no additions. */
   static async read(libraryDir: string, library: Library): Promise<Additions> {
     const additions = new Additions(libraryDir, library);
-    await additions.files.read(library.bodiesOfLaw.map((body) => body.shortName));
+    await additions.files.read(additions.shortNames);
     await additions.keptCopies.check(additions.keptFingerprints());
     return additions;
+  }
+
+  /**
+   * Reads every file again, as another copy of the tool on the same Library
+   * may have changed one since: before the Reader shows them, and before a
+   * suggestion is decided on while its file's lock is held (issue #72).
+   */
+  refresh(): Promise<void> {
+    return this.files.refresh(this.shortNames);
   }
 
   /** Rises at every change, so a page rendered before it can be rendered again. */
@@ -146,6 +189,16 @@ export class Additions {
     return this.files.readable().flatMap((file) => file.pinnedCases.filter((pinned) => pinned.identity === identity));
   }
 
+  /**
+   * Whether a case is pinned to this provision from the suggestion left by
+   * `agent` at `leftAt`, with the kept copy named `sha256` (issue #72). Such a
+   * suggestion counts as accepted even if its file was not marked: a run
+   * stopped between pinning the case and marking the suggestion leaves it so.
+   */
+  holdsCaseFrom(identity: string, agent: string, leftAt: string, sha256: string): boolean {
+    return this.pinnedTo(identity).some(pinnedFrom(identity, { agent, leftAt }, sha256));
+  }
+
   /** The fingerprint of every kept copy a pinned case shown names. */
   keptFingerprints(): string[] {
     return this.files.readable().flatMap((file) => file.pinnedCases.flatMap((pinned) => (pinned.keptCopy && this.held.has(pinned.identity) ? [pinned.keptCopy.sha256] : [])));
@@ -161,12 +214,21 @@ export class Additions {
     return undefined;
   }
 
+  /**
+   * Adds an also-read link. One accepted from a suggestion carries
+   * `suggestedBy`; when the link is already there, accepted from the same
+   * suggestion by an acceptance that stopped before it was recorded, the
+   * acceptance is made again with nothing written, and the link is left as
+   * that acceptance wrote it.
+   */
   addAlsoRead(shortName: string, link: AlsoReadLink): Promise<Change> {
     const reason = checkReason(link.reason);
     if (reason) return Promise.resolve(reason);
     if (link.from.identity === link.to.identity) return Promise.resolve(refused(400, "A provision cannot be linked to itself. Nothing was changed."));
     return this.files.change(shortName, (file) => {
-      if (file.alsoRead.some(sameLink(link.from.identity, link.to.identity))) {
+      const there = file.alsoRead.find(sameLink(link.from.identity, link.to.identity));
+      if (link.suggestedBy && acceptedFrom(there, link.suggestedBy)) return { kind: "made" };
+      if (there) {
         return refused(409, `There is already an also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime}. Edit its reason instead. Nothing was changed.`);
       }
       file.alsoRead.push({ ...link, reason: link.reason.trim() });
@@ -185,13 +247,37 @@ export class Additions {
     });
   }
 
-  removeAlsoRead(shortName: string, from: string, to: string): Promise<Change> {
+  /**
+   * Removes an also-read link. One accepted from a suggestion is removed only
+   * while the suggestions file's lock is held (`suggestionsLocked`), so its
+   * acceptance is recorded there before it goes.
+   */
+  removeAlsoRead(shortName: string, from: string, to: string, suggestionsLocked: boolean): Promise<Change> {
     return this.files.change(shortName, (file) => {
       const at = file.alsoRead.findIndex(sameLink(from, to));
       if (at < 0) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
+      if (file.alsoRead[at].suggestedBy && !suggestionsLocked) {
+        return refused(409, "That also-read link was accepted from an agent's suggestion since this page showed it. Read the page again and remove it from there. Nothing was changed.");
+      }
       file.alsoRead.splice(at, 1);
       return undefined;
     });
+  }
+
+  /**
+   * The day the lawyer accepted the suggestion left by this agent at this
+   * moment as the also-read link from one provision to another, read from the
+   * additions file under its lock; undefined when no link was accepted from it,
+   * or the refusal when the file cannot be read.
+   */
+  async acceptedOn(shortName: string, from: string, to: string, suggested: { agent: string; leftAt: string }): Promise<string | undefined | Change> {
+    let on: string | undefined;
+    const read = await this.files.change(shortName, (file) => {
+      const there = file.alsoRead.find(sameLink(from, to));
+      if (acceptedFrom(there, suggested)) on = there?.suggestedBy?.acceptedOn;
+      return { kind: "made" };
+    });
+    return read.kind === "refused" ? read : on;
   }
 
   addNote(shortName: string, note: Note): Promise<Change> {
@@ -252,6 +338,35 @@ export class Additions {
     });
   }
 
+  /**
+   * Pins a case the lawyer accepts from an agent's suggested case (issue
+   * #72). It is called while the suggestions file's lock is held, so the
+   * suggestion cannot be decided meanwhile. A case already pinned from the
+   * same suggestion, by an acceptance a stopped run did not finish, is left
+   * as it is and counts as pinned, with nothing written: accepting again
+   * completes the decision. Another case with the same citation, however it
+   * is written, is refused; so is a kept copy that, checked again here with
+   * both files' locks held, is no longer the one fetched.
+   */
+  pinAcceptedCase(shortName: string, pinned: PinnedCase & { suggestedBy: SuggestedBy }): Promise<Change> {
+    const problem = pinnedCaseOf(pinned);
+    if (typeof problem === "string") return Promise.resolve(refused(500, `The pinned case could not be kept: it ${problem} Nothing was accepted.`));
+    return this.files.change(shortName, async (file) => {
+      if (file.pinnedCases.some(pinnedFrom(pinned.identity, pinned.suggestedBy, pinned.keptCopy?.sha256))) return { kind: "made" };
+      if (file.pinnedCases.some(samePinnedCase(pinned.identity, pinned.citation))) {
+        return refused(409, `${pinned.citation} is already pinned to ${pinned.addressAtTheTime}. Nothing was accepted.`);
+      }
+      // The copy may have been changed or removed while this waited for the locks.
+      if (pinned.keptCopy) {
+        const kept = await this.keptCopies.read(pinned.keptCopy.sha256);
+        await this.keptCopies.check([pinned.keptCopy.sha256]);
+        if (kept.state !== "matches") return refused(409, notTheCopySeen(kept.state));
+      }
+      file.pinnedCases.push(pinned);
+      return undefined;
+    });
+  }
+
   /** Records that the lawyer compared a provision with its page on the given day. A later record replaces an earlier one; git keeps the history. */
   recordComparison(shortName: string, comparison: PageComparison): Promise<Change> {
     return this.files.change(shortName, (file) => {
@@ -288,9 +403,26 @@ function sameLink(from: string, to: string): (link: AlsoReadLink) => boolean {
   return (link) => link.from.identity === from && link.to.identity === to;
 }
 
-/** Whether a pinned case is the one with this citation on this provision. */
+/**
+ * Whether a pinned case is the one with this citation on this provision,
+ * however the citation is written (citationKey): the same rule that makes two
+ * suggestions of a case one, so a case pinned as 2026 T.S.P.R. 41 is not
+ * pinned again as 2026 TSPR 41, by hand or by accepting a suggestion.
+ */
 export function samePinnedCase(identity: string, citation: string): (pinned: PinnedCase) => boolean {
-  return (pinned) => pinned.identity === identity && pinned.citation.trim().toLowerCase() === citation.trim().toLowerCase();
+  const key = citationKey(citation);
+  return (pinned) => pinned.identity === identity && citationKey(pinned.citation) === key;
+}
+
+/** Why a suggested case is not accepted when its kept copy is no longer the one fetched, which the lawyer saw. */
+export function notTheCopySeen(state: Exclude<KeptCopyState, "matches">): string {
+  const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[state];
+  return `The kept copy of the opinion ${what}, so it may not be the copy you saw. Restore it from git before you accept the suggestion. Nothing was accepted.`;
+}
+
+/** Whether a pinned case is the one pinned to this provision from the suggestion left by this agent at this moment, with this kept copy. */
+function pinnedFrom(identity: string, { agent, leftAt }: SuggestedBy, sha256: string | undefined): (pinned: PinnedCase) => boolean {
+  return (pinned) => pinned.identity === identity && pinned.suggestedBy?.agent === agent && pinned.suggestedBy.leftAt === leftAt && pinned.keptCopy?.sha256 === sha256;
 }
 
 /** A fingerprint of a note's text, which a form that edits or removes the note carries. */
@@ -360,9 +492,17 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     if (!isObject(link) || !from || !to || typeof link.reason !== "string" || !isLine(link.reason, LONGEST_REASON)) {
       return `link ${i + 1} in "alsoRead" does not have a "from" and a "to", each with an "identity" and an "addressAtTheTime", and a "reason" of one line.`;
     }
-    const unknown = unknownFieldOf(link, ["from", "to", "reason"]) ?? unknownFieldOf(link.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(link.to, ["identity", "addressAtTheTime"]);
+    const unknown = unknownFieldOf(link, ["from", "to", "reason", "suggestedBy"]) ?? unknownFieldOf(link.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(link.to, ["identity", "addressAtTheTime"]);
     if (unknown !== undefined) return `link ${i + 1} in "alsoRead" has a field the tool does not know: "${unknown}".`;
-    file.alsoRead.push({ from, to, reason: link.reason });
+    if (link.suggestedBy === undefined) {
+      file.alsoRead.push({ from, to, reason: link.reason });
+      continue;
+    }
+    const suggestedBy = acceptedFromOf(link.suggestedBy);
+    if (!suggestedBy) {
+      return `link ${i + 1} in "alsoRead" has a "suggestedBy" that is not the "agent" whose suggestion it was accepted from, the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z, and the day it was accepted, "acceptedOn", written as 2026-11-29.`;
+    }
+    file.alsoRead.push({ from, to, reason: link.reason, suggestedBy });
   }
   for (const [i, note] of notes.entries()) {
     const attached = attachedOf(note);
@@ -391,7 +531,14 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
   return file;
 }
 
-const PINNED_CASE_FIELDS = ["identity", "addressAtTheTime", "name", "citation", "court", "decided", "courtListener", "judiciary", "holds", "pinnedOn", "keptCopy", "noCopyBecause"];
+/** The suggestion an accepted link names as the file holds it, or undefined when it is not in the shape the tool writes. */
+function acceptedFromOf(value: unknown): AcceptedFrom | undefined {
+  if (!isObject(value) || unknownFieldOf(value, ["agent", "leftAt", "acceptedOn"]) !== undefined) return undefined;
+  if (typeof value.agent !== "string" || !isLine(value.agent, SUGGESTION_LIMITS.agent) || !isTimestamp(value.leftAt) || !isCalendarDate(value.acceptedOn)) return undefined;
+  return { agent: value.agent, leftAt: value.leftAt, acceptedOn: value.acceptedOn };
+}
+
+const PINNED_CASE_FIELDS = ["identity", "addressAtTheTime", "name", "citation", "court", "decided", "courtListener", "judiciary", "holds", "pinnedOn", "keptCopy", "noCopyBecause", "suggestedBy"];
 
 /** A pinned case as the file holds it, or what is wrong with it, said after "case 1 in "pinnedCases"". */
 function pinnedCaseOf(value: unknown): PinnedCase | string {
@@ -404,15 +551,28 @@ function pinnedCaseOf(value: unknown): PinnedCase | string {
   const details = caseDetailsOf((name) => value[name]);
   if (typeof details === "string") return `cannot be read: ${details}`;
   if (!isCalendarDate(value.pinnedOn)) return `does not have the date it was pinned, "pinnedOn", written as 2026-11-28.`;
+  // A case pinned before suggestions could be accepted has no "suggestedBy", and reads as it always did.
+  const suggestedBy = value.suggestedBy === undefined ? undefined : suggestedByOf(value.suggestedBy);
+  if (suggestedBy === null) {
+    return `has a "suggestedBy" that is not the name of the agent that left the suggestion, "agent", and the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z.`;
+  }
+  const origin = suggestedBy ? { suggestedBy } : {};
   const kept = value.keptCopy;
   if (kept === null) {
     if (value.noCopyBecause !== undefined && !isLine(value.noCopyBecause, 500)) return `has a "noCopyBecause" that is not one line.`;
-    return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}) };
+    return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}), ...origin };
   }
   const keptCopy = keptCopyOf(kept);
   if (!keptCopy) {
     return `has a "keptCopy" that is neither null nor the address on the Judiciary's site or CourtListener it was fetched "from", the date "fetchedOn" and its "sha256".`;
   }
   if (value.noCopyBecause !== undefined) return `has a "keptCopy" and says why there is none.`;
-  return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy };
+  return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy, ...origin };
+}
+
+/** The suggestion a pinned case began as, as the file holds it, or null when it is not one the tool knows. */
+function suggestedByOf(value: unknown): SuggestedBy | null {
+  if (!isObject(value) || unknownFieldOf(value, ["agent", "leftAt"]) !== undefined) return null;
+  if (!isLine(value.agent, SUGGESTION_LIMITS.agent) || !isTimestamp(value.leftAt)) return null;
+  return { agent: value.agent, leftAt: value.leftAt };
 }

@@ -407,7 +407,7 @@ test("agent access offers no tool to accept, dismiss, read or remove a suggestio
   const leave = tools.find((tool) => tool.name === "leave_suggestion");
   assert.deepEqual(
     Object.keys(leave?.inputSchema.properties ?? {}).sort(),
-    ["address", "agent", "case_name", "citation", "citation_check", "court", "decided", "kind", "opinion_link", "why_it_matters"],
+    ["address", "agent", "case_name", "citation", "citation_check", "court", "decided", "kind", "opinion_link", "reason", "to", "why_it_matters"],
     "it takes no decision",
   );
 
@@ -446,7 +446,7 @@ test("a suggestions file whose decision the tool does not know cannot be read, a
     leftAt: "2026-11-28T14:05:00.000Z",
   };
   const cases: [unknown, RegExp][] = [
-    [{ made: "ignored", on: "2026-11-29" }, /case 1 in "cases" has a "decision" the tool does not know: it is not "dismissed" with the date it was made, written as 2026-11-29\./],
+    [{ made: "ignored", on: "2026-11-29" }, /case 1 in "cases" has a "decision" the tool does not know: it is not "dismissed" or "accepted" with the date it was made, written as 2026-11-29\./],
     [{ made: "dismissed" }, /case 1 in "cases" has a "decision" the tool does not know/],
     [{ made: "dismissed", on: "29 de noviembre" }, /case 1 in "cases" has a "decision" the tool does not know/],
     [{ made: "dismissed", on: "2026-11-29", by: "Codex" }, /case 1 in "cases" has a "decision" the tool does not know/],

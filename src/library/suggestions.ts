@@ -1,31 +1,40 @@
 // The agents' suggestions (GLOSSARY.md, spec #4): cases an agent leaves on a
-// provision or rule group for the lawyer to consider (issue #69). A later
-// ticket adds suggested also-read links to the same file. Each body of law's
-// are kept in one plain file, <library>/suggestions/<short name>.json, apart
-// from the lawyer's additions, read and written through plain-files.ts, which
-// holds the file's lock, reads it again before each change, and never
+// provision or rule group for the lawyer to consider (issue #69), and
+// also-read links an agent suggests from one provision to another (issue
+// #73), kept in the file of the body of law the link starts from. Each body
+// of law's are kept in one plain file, <library>/suggestions/<short name>.json,
+// apart from the lawyer's additions, read and written through plain-files.ts,
+// which holds the file's lock, reads it again before each change, and never
 // overwrites it while it cannot be read.
 //
 // A suggestion is a pointer only (ADR 0002): it names a case and a link to its
-// opinion, and holds no opinion text and nothing that touches a provision's
-// words. Everything on it is the agent's claim, the agent's name included.
-// It attaches to a provision identity and records the address at the time
+// opinion, or two provisions and a one-line reason, and holds no opinion text
+// and nothing that touches a provision's words. Everything on it is the
+// agent's claim, the agent's name included. It attaches to a provision identity and records the address at the time
 // (ADR 0003), so it stays on its provision after a renumbering.
 //
 // Agent access writes these files only to leave a suggestion (agent/access.ts).
 // The lawyer decides on each in the Reader, and the decision is written on the
 // suggestion, which stays in the file: a dismissed one (issue #70) is kept,
 // marked with the date, so git keeps it and the same suggestion is not shown
-// again. Only the Reader shows them: no agent answer ever carries one. The
+// again. An accepted one is kept the same way, marked with the date, while
+// what it became goes to the lawyer's additions: the pinned case made from a
+// suggested case (issue #72), or the also-read link made from a suggested link
+// (issue #73). That addition is written before the suggestion is marked, and
+// names the suggestion it came from, so a suggestion with one counts as
+// accepted even while it is not marked: a run stopped between the two writes
+// leaves nothing waiting that is decided.
+// Only the Reader shows them: no agent answer ever carries one. The
 // Reader also writes what opening a suggested case came to (issue #71): the
 // kept copy of its opinion or why none could be fetched. The copy itself is
 // kept beside the pinned cases' copies (kept-copies.ts), named by its
 // fingerprint.
 
+import { LONGEST_REASON } from "./additions.ts";
 import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
 import type { Library } from "./build.ts";
-import { CASE_LIMITS } from "./case-details.ts";
+import { CASE_LIMITS, citationKey } from "./case-details.ts";
 import { KEPT_COPY_FIELDS, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
 import { siteOf } from "./opinions.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
@@ -70,17 +79,43 @@ export type SuggestedCase = Attached & {
 };
 
 /**
+ * An also-read link an agent suggests from one provision or rule group to
+ * another (issue #73): the two, each by its identity and its address at the
+ * time (ADR 0003), the agent's one-line reason, and which agent left it, by
+ * the name it gave, and when. It shows in the tray of the provision it starts
+ * from. The same two provisions in the same direction are one suggestion.
+ */
+export interface SuggestedAlsoReadLink {
+  from: Attached;
+  to: Attached;
+  reason: string;
+  agent: string;
+  /** When it was left, written as 2026-11-28T14:05:00.000Z. */
+  leftAt: string;
+  /** What the lawyer decided on it, and when; a suggestion with none waits for the lawyer. */
+  decision?: Decision;
+}
+
+/**
  * What the lawyer decided on a suggestion, on which day, written as
- * 2026-11-29. Dismissing is the one decision so far; accepting (#72, #73)
- * joins as another.
+ * 2026-11-29: dismissed (issue #70), or accepted, a suggested case as a
+ * pinned case (issue #72) and a suggested link as an also-read link (#73).
  */
 export interface Decision {
-  made: "dismissed";
+  made: "dismissed" | "accepted";
   on: string;
 }
 
 /** What opening a suggested case came to: the copy of its opinion kept, or why none could be fetched. */
 export type Opened = { keptCopy: KeptCopy } | { noCopyBecause: string };
+
+/** The pinned cases, as far as a suggestion needs them: the lawyer's additions (Additions). */
+export interface PinnedFrom {
+  /** Whether a case is pinned to a provision from the suggestion left on it by `agent` at `leftAt`, with the kept copy named `sha256`. */
+  holdsCaseFrom(identity: string, agent: string, leftAt: string, sha256: string): boolean;
+  /** Reads the pinned cases again from their files, as another copy of the tool may have pinned one. */
+  refresh(): Promise<void>;
+}
 
 /** A suggested case as an agent sends it, before it is attached to a provision and timed. */
 export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt" | "keptCopy" | "noCopyBecause" | "decision">;
@@ -91,6 +126,7 @@ const DETAIL_FIELDS = ["name", "citation", "court", "decided", "link", "whyItMat
 /** What one body of law's file holds. */
 interface SuggestionsFile {
   cases: SuggestedCase[];
+  alsoRead: SuggestedAlsoReadLink[];
 }
 
 /**
@@ -104,23 +140,30 @@ export class Suggestions {
   private readonly files: PlainFiles<SuggestionsFile>;
   /** The short name of every body of law the Library holds, each with a file. */
   private readonly shortNames: string[];
+  /** The pinned cases, to tell whether a suggested case's case is pinned from it, so that it counts as accepted. */
+  private readonly pinnedFrom: PinnedFrom;
 
-  private constructor(libraryDir: string, library: Library) {
+  private constructor(libraryDir: string, library: Library, pinnedFrom: PinnedFrom) {
+    this.pinnedFrom = pinnedFrom;
     this.shortNames = library.bodiesOfLaw.map((body) => body.shortName);
     this.held = new Map(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => [formatIdentity(n.identity), body.shortName] as const)));
     this.files = new PlainFiles(libraryDir, {
       folder: SUGGESTIONS_FOLDER,
       calledInMessages: "suggestions file",
-      empty: () => ({ cases: [] }),
+      empty: () => ({ cases: [], alsoRead: [] }),
       parse: parseSuggestionsFile,
       layOut: laidOut,
       problemsIn: (file, shortName) => this.notShown(file, shortName),
     });
   }
 
-  /** Reads the suggestions file of each body of law the Library holds. A missing file is a body of law with no suggestions. */
-  static async read(libraryDir: string, library: Library): Promise<Suggestions> {
-    const suggestions = new Suggestions(libraryDir, library);
+  /**
+   * Reads the suggestions file of each body of law the Library holds. A
+   * missing file is a body of law with no suggestions. `pinnedFrom` gives the
+   * pinned cases (Additions), to tell whether a case is pinned from a suggestion.
+   */
+  static async read(libraryDir: string, library: Library, pinnedFrom: PinnedFrom): Promise<Suggestions> {
+    const suggestions = new Suggestions(libraryDir, library, pinnedFrom);
     await suggestions.files.read(suggestions.shortNames);
     return suggestions;
   }
@@ -146,14 +189,22 @@ export class Suggestions {
 
   /**
    * The cases suggested for a provision or rule group that wait for the
-   * lawyer, in the order they were left. Only its own body of law's file is
-   * read for them, so a file vouches for its own body of law only, and one
-   * that cannot be read shows nothing.
+   * lawyer, in the order they were left: those with no decision, and whose
+   * case is not pinned from them. Only its own body of law's file is read for
+   * them, so a file vouches for its own body of law only, and one that cannot
+   * be read shows nothing. Every path that asks what waits comes here: the
+   * tray, the counts, the kept copies served, and opening. Accepting asks
+   * undecidedCase instead, so accepting again completes a stopped run's.
    */
   pendingCasesFor(identity: string): SuggestedCase[] {
     const shortName = this.held.get(identity);
     const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
-    return file?.cases.filter((suggested) => suggested.identity === identity && suggested.decision === undefined) ?? [];
+    return file?.cases.filter((suggested) => suggested.identity === identity && suggested.decision === undefined && !this.isPinnedFrom(suggested)) ?? [];
+  }
+
+  /** Whether a suggested case's case is pinned to its provision from it, with its kept copy: then it counts as accepted. */
+  private isPinnedFrom(suggested: SuggestedCase): boolean {
+    return suggested.keptCopy !== undefined && this.pinnedFrom.holdsCaseFrom(suggested.identity, suggested.agent, suggested.leftAt, suggested.keptCopy.sha256);
   }
 
   /** The suggested case with this citation, however it is written (sameCaseKey), waiting on a provision or rule group; undefined when none waits there or the lawyer has decided on it. */
@@ -229,13 +280,116 @@ export class Suggestions {
    * nothing.
    */
   dismissCase(shortName: string, identity: string, citation: string, on: string): Promise<Change> {
-    return this.files.change(shortName, (file) => {
+    return this.files.change(shortName, async (file) => {
+      // The additions file as it is now, read while this lock is held: another copy of the tool may have pinned the
+      // case from this suggestion and stopped before it marked it, and then it was accepted.
+      await this.pinnedFrom.refresh();
       const suggested = file.cases.find(sameCase(identity, citation));
       if (!suggested) return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
       if (suggested.decision) return refused(409, `That suggestion was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was changed.`);
+      if (this.isPinnedFrom(suggested)) return refused(409, "That suggestion was already accepted: its case is pinned from it. Nothing was changed.");
       suggested.decision = { made: "dismissed", on };
       return undefined;
     });
+  }
+
+  /**
+   * The also-read links suggested from a provision or rule group that wait
+   * for the lawyer, in the order they were left. As for cases, only its own
+   * body of law's file is read for them; one that leads to a provision the
+   * Library no longer holds is not shown (notShown reports it).
+   */
+  pendingAlsoReadFrom(identity: string): SuggestedAlsoReadLink[] {
+    const shortName = this.held.get(identity);
+    const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
+    return file?.alsoRead.filter((link) => link.from.identity === identity && link.decision === undefined && this.held.has(link.to.identity)) ?? [];
+  }
+
+  /**
+   * Keeps an also-read link an agent suggests, in the file of the body of law
+   * it starts from. The same two provisions in the same direction are kept
+   * once: leaving it again changes nothing, whether the first still waits or
+   * the lawyer has accepted or dismissed it. It is checked as the file will
+   * be read back, so nothing is written that would make the file unreadable.
+   */
+  leaveAlsoRead(shortName: string, link: SuggestedAlsoReadLink): Promise<Change> {
+    const checked = suggestedAlsoReadOf(link);
+    if (typeof checked === "string") throw new Error(`a suggested also-read link was not checked before it was kept: it ${checked}`);
+    return this.files.change(shortName, (file) => {
+      if (!file.alsoRead.some(sameAlsoRead(checked.from.identity, checked.to.identity))) file.alsoRead.push(checked);
+      return undefined;
+    });
+  }
+
+  /**
+   * Accepts the case suggested with this citation for this provision on
+   * `on`, at the lawyer's click in the Reader (issue #72): `pin` pins its case
+   * in the lawyer's additions, and then the suggestion is marked as accepted,
+   * so it leaves the tray and is not shown again. The suggestions file's lock
+   * is held across both, so the suggestion cannot be dismissed or accepted
+   * elsewhere meanwhile, and whether it still waits is checked inside it,
+   * before anything is written. Refused, with nothing written, when it is no
+   * longer in its body of law's file, when the lawyer has already decided on
+   * it, when its kept copy is no longer the one named `sha256`, the copy shown
+   * on the page the lawyer accepted it from, or when `pin` refuses. A run
+   * stopped after the pin and before the mark leaves a suggestion whose case
+   * is pinned from it, which counts as accepted (pendingCasesFor), and which
+   * accepting again marks.
+   */
+  acceptCase(shortName: string, identity: string, citation: string, sha256: string, on: string, pin: (suggested: SuggestedCase) => Promise<Change>): Promise<Change> {
+    return this.files.change(shortName, async (file) => {
+      // The additions file as it is now, read while this lock is held: another copy of the tool may have pinned the case.
+      await this.pinnedFrom.refresh();
+      const suggested = file.cases.find(sameCase(identity, citation));
+      if (!suggested || this.held.get(identity) !== shortName) return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was accepted.`);
+      if (suggested.decision) return refused(409, `The suggestion of ${citation} was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was accepted.`);
+      if (suggested.keptCopy?.sha256 !== sha256) return refused(409, `The kept copy of ${citation} has changed since this page showed it. Read it again before you accept the suggestion. Nothing was accepted.`);
+      const pinned = await pin(suggested);
+      if (pinned.kind === "refused") return pinned;
+      suggested.decision = { made: "accepted", on };
+      return undefined;
+    });
+  }
+
+  /**
+   * Runs `alongside` while this copy holds the suggestions file's lock, with
+   * the suggested link from one provision to another as the file holds it now
+   * (undefined when there is none), and records on it the decision
+   * `alongside` returns: it stays in the file, marked as accepted or dismissed
+   * on that day, and is not shown again. `alongside` may instead refuse, or
+   * find that there is nothing to record. It may change the additions file
+   * meanwhile, with this lock held throughout (plain-files.ts), so whatever it
+   * checked in this file is still so when the decision is written. So may
+   * `afterwards`, which runs once the decision is in the file, and only if
+   * `alongside` did not refuse.
+   */
+  withAlsoRead(
+    shortName: string,
+    from: string,
+    to: string,
+    alongside: (suggested: SuggestedAlsoReadLink | undefined) => Promise<Decision | Change>,
+    afterwards?: () => Promise<Change>,
+  ): Promise<Change> {
+    return this.files.change(shortName, async (file) => {
+      const link = file.alsoRead.find(sameAlsoRead(from, to));
+      const outcome = await alongside(link === undefined ? undefined : { ...link });
+      if ("kind" in outcome) return outcome;
+      if (!link) throw new Error("a decision was returned for a suggested also-read link that is not in the suggestions file");
+      link.decision = { made: outcome.made, on: outcome.on };
+      return undefined;
+    }, afterwards);
+  }
+
+  /**
+   * The suggested case with this citation on a provision or rule group that
+   * the file holds undecided, whether or not its case is pinned from it: the
+   * one accepting is asked for, so accepting again completes what a stopped
+   * run left unmarked. Undefined when there is none, or the lawyer has decided.
+   */
+  undecidedCase(identity: string, citation: string): SuggestedCase | undefined {
+    const shortName = this.held.get(identity);
+    const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
+    return file?.cases.find((suggested) => sameCase(identity, citation)(suggested) && suggested.decision === undefined);
   }
 
   /**
@@ -244,6 +398,22 @@ export class Suggestions {
    * shown. One the lawyer has decided on is never shown, so it is no problem.
    */
   private notShown(file: SuggestionsFile, shortName: string): string[] {
+    return [...this.casesNotShown(file, shortName), ...this.alsoReadNotShown(file, shortName)];
+  }
+
+  private alsoReadNotShown(file: SuggestionsFile, shortName: string): string[] {
+    return file.alsoRead.flatMap((link) => {
+      if (link.decision) return [];
+      const named = `The suggested also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime}`;
+      const unheld = [link.from, link.to].filter((end) => !this.held.has(end.identity));
+      if (unheld.length > 0) return unheld.map((end) => `${named} names ${end.identity}, which is not in the Library.`);
+      const belongsTo = this.held.get(link.from.identity);
+      if (belongsTo !== shortName) return [`${named} is in the suggestions file for ${shortName}, but starts from ${link.from.identity}, a provision of ${belongsTo}. It is not shown.`];
+      return [];
+    });
+  }
+
+  private casesNotShown(file: SuggestionsFile, shortName: string): string[] {
     return file.cases.flatMap((suggested) => {
       if (suggested.decision) return [];
       const belongsTo = this.held.get(suggested.identity);
@@ -286,43 +456,45 @@ export function suggestedCaseDetailsOf(field: (name: keyof SuggestedCaseDetails)
   return { name, citation, court, decided, link, whyItMatters, citationCheck, agent };
 }
 
+/**
+ * Why a decision on a suggestion is refused when it no longer waits for the
+ * lawyer: it is not in the suggestions file, or the lawyer has decided on it,
+ * so a page shown before that decision changes nothing.
+ */
+export function noLongerWaiting(suggested: { decision?: Decision } | undefined): Change {
+  if (suggested?.decision) return refused(409, `That suggestion was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was changed.`);
+  return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
+}
+
+/**
+ * The agent's name and reason on a suggested also-read link, checked by form
+ * only; or the reason it is refused, for the agent to read. The reason has
+ * the limit of the lawyer's own also-read links, so accepting it as written
+ * makes a link the lawyer could have typed.
+ */
+export function suggestedAlsoReadDetailsOf(sentAgent: unknown, sentReason: unknown): { agent: string; reason: string } | string {
+  const agent = typeof sentAgent === "string" ? sentAgent.trim() : "";
+  const reason = typeof sentReason === "string" ? sentReason.trim() : "";
+  if (!isLine(agent, SUGGESTION_LIMITS.agent)) return `A suggestion needs the name of the agent that leaves it, on one line, up to ${SUGGESTION_LIMITS.agent} characters.`;
+  if (!isLine(reason, LONGEST_REASON)) return `A suggested also-read link needs a reason of one line, up to ${LONGEST_REASON} characters.`;
+  return { agent, reason };
+}
+
+/** Whether a suggested link is the one from one provision to another. There is at most one each way. */
+function sameAlsoRead(from: string, to: string): (link: SuggestedAlsoReadLink) => boolean {
+  return (link) => link.from.identity === from && link.to.identity === to;
+}
+
 /** Whether a suggested case is the one with this citation on this provision, however the citation is spaced, punctuated with periods or capitalised. */
 function sameCase(identity: string, citation: string): (suggested: SuggestedCase) => boolean {
   const key = sameCaseKey(identity, citation);
   return (suggested) => sameCaseKey(suggested.identity, suggested.citation) === key;
 }
 
-/**
- * What makes two suggested cases the same: the provision, and the citation
- * however it is written. Agents write one citation in more than one way:
- * "2026 TSPR 41", "2026  tspr 41" with a doubled or non-breaking space,
- * "2026 T.S.P.R. 41". So the key reads the citation with every run of spaces
- * as one space, without periods, and in small letters, after Unicode's
- * compatibility forms (a full-width digit, say) are read as the plain ones.
- * Periods only abbreviate in a citation, so dropping them joins no two that
- * differ. The spaces between its parts are kept: "2026 TSPR 4 1" is not
- * 2026 TSPR 41. A Court of Appeals docket number, which on CourtListener is
- * often a ruling's only citation (#68), is read without the spaces or hyphens
- * between its parts: KLAN202400781 and KLAN-2024-00781 are one case. No other
- * citation loses its hyphens. A citation is one line, so no other pair gives
- * the same key.
- */
+/** What makes two suggested cases the same: the provision, and the citation however it is written (citationKey). */
 function sameCaseKey(identity: string, citation: string): string {
   return `${identity}\n${citationKey(citation)}`;
 }
-
-function citationKey(citation: string): string {
-  const spaced = citation.normalize("NFKC").replace(/\./g, "").replace(/\s+/gu, " ").trim().toLowerCase();
-  return spaced.replace(APPEALS_DOCKET, "kl$1$2$3");
-}
-
-/**
- * A Court of Appeals docket number: KL and two letters for the kind of
- * appeal, the year, and a five-digit number, such as KLAN202400781 or
- * KLCE-2024-01352, with spaces or hyphens (of any of Unicode's kinds) between
- * the parts or none. Read in small letters.
- */
-const APPEALS_DOCKET = /\bkl([a-z]{2})[ \-\u2010-\u2015]*(\d{4})[ \-\u2010-\u2015]*(\d{5})\b/g;
 
 /** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
 function laidOut(file: SuggestionsFile): string {
@@ -331,6 +503,7 @@ function laidOut(file: SuggestionsFile): string {
       about:
         "The agents' suggestions, left through agent access for the lawyer to consider. Each is an agent's claim, unchecked: never the lawyer's judgment, and never the text of the law.",
       cases: file.cases,
+      alsoRead: file.alsoRead,
     },
     null,
     2,
@@ -346,11 +519,13 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
     return "it is not JSON.";
   }
   if (!isObject(value)) return "it is not a JSON object.";
-  const unknown = unknownFieldOf(value, ["about", "cases"]);
+  const unknown = unknownFieldOf(value, ["about", "cases", "alsoRead"]);
   if (unknown !== undefined) return `it has a field the tool does not know: "${unknown}".`;
   const cases: unknown = value.cases ?? [];
+  const links: unknown = value.alsoRead ?? [];
   if (!Array.isArray(cases)) return `"cases" is not a list.`;
-  const file: SuggestionsFile = { cases: [] };
+  if (!Array.isArray(links)) return `"alsoRead" is not a list.`;
+  const file: SuggestionsFile = { cases: [], alsoRead: [] };
   // Each case already read, by sameCaseKey, with where it is, so a file is read in one pass however many cases it holds.
   const read = new Map<string, { at: number; suggested: SuggestedCase }>();
   for (const [i, suggested] of cases.entries()) {
@@ -366,7 +541,43 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
     read.set(key, { at: i, suggested: checked });
     file.cases.push(checked);
   }
+  const readLinks = new Map<string, number>();
+  for (const [i, link] of links.entries()) {
+    const checked = suggestedAlsoReadOf(link);
+    if (typeof checked === "string") return `link ${i + 1} in "alsoRead" ${checked}`;
+    const key = `${checked.from.identity}\n${checked.to.identity}`;
+    const first = readLinks.get(key);
+    if (first !== undefined) {
+      const remove = (file.alsoRead[first].decision === undefined) === (checked.decision === undefined) ? "Remove one of them." : `Remove the one that has no "decision", so the lawyer's decision is kept.`;
+      return `link ${i + 1} in "alsoRead" is a second suggestion of the link from ${checked.from.addressAtTheTime} to ${checked.to.addressAtTheTime}. Link ${first + 1} is the same link. ${remove}`;
+    }
+    readLinks.set(key, file.alsoRead.length);
+    file.alsoRead.push(checked);
+  }
   return file;
+}
+
+const SUGGESTED_ALSO_READ_FIELDS = ["from", "to", "reason", "agent", "leftAt", "decision"];
+
+/** A suggested link as the file holds it, or what is wrong with it, said after "link 1 in "alsoRead"". */
+function suggestedAlsoReadOf(value: unknown): SuggestedAlsoReadLink | string {
+  const from = isObject(value) ? attachedOf(value.from) : undefined;
+  const to = isObject(value) ? attachedOf(value.to) : undefined;
+  if (!isObject(value) || !from || !to) return `does not have a "from" and a "to", each with an "identity" and an "addressAtTheTime".`;
+  const unknown = unknownFieldOf(value, SUGGESTED_ALSO_READ_FIELDS) ?? unknownFieldOf(value.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(value.to, ["identity", "addressAtTheTime"]);
+  if (unknown !== undefined) return `has a field the tool does not know: "${unknown}".`;
+  if (typeof value.agent !== "string" || typeof value.reason !== "string") return `has a field that is not text.`;
+  const details = suggestedAlsoReadDetailsOf(value.agent, value.reason);
+  if (typeof details === "string") return `cannot be read: ${details}`;
+  if (from.identity === to.identity) return `links ${from.addressAtTheTime} to itself.`;
+  if (!isTimestamp(value.leftAt)) return `does not have the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z.`;
+  const link: SuggestedAlsoReadLink = { from, to, reason: details.reason, agent: details.agent, leftAt: value.leftAt };
+  if (value.decision !== undefined) {
+    const decision = decisionOf(value.decision, ["accepted", "dismissed"]);
+    if (!decision) return `has a "decision" the tool does not know: it is not "accepted" or "dismissed" with the date it was made, written as 2026-11-29.`;
+    link.decision = decision;
+  }
+  return link;
 }
 
 const SUGGESTED_CASE_FIELDS = ["identity", "addressAtTheTime", ...DETAIL_FIELDS, "leftAt", "keptCopy", "noCopyBecause", "decision"];
@@ -393,16 +604,17 @@ function suggestedCaseOf(value: unknown): SuggestedCase | string {
     suggested.noCopyBecause = value.noCopyBecause;
   }
   if (value.decision !== undefined) {
-    const decision = decisionOf(value.decision);
-    if (!decision) return `has a "decision" the tool does not know: it is not "dismissed" with the date it was made, written as 2026-11-29.`;
+    const decision = decisionOf(value.decision, ["dismissed", "accepted"]);
+    if (!decision) return `has a "decision" the tool does not know: it is not "dismissed" or "accepted" with the date it was made, written as 2026-11-29.`;
     suggested.decision = decision;
   }
   return suggested;
 }
 
-/** A decision as the file holds it, or undefined when it is not one the tool knows. */
-function decisionOf(value: unknown): Decision | undefined {
+/** A decision as the file holds it, one of the kinds `known`, or undefined when it is not one the tool knows. */
+function decisionOf(value: unknown, known: Decision["made"][]): Decision | undefined {
   if (!isObject(value) || unknownFieldOf(value, ["made", "on"]) !== undefined) return undefined;
-  if (value.made !== "dismissed" || !isCalendarDate(value.on)) return undefined;
-  return { made: value.made, on: value.on };
+  const made = known.find((kind) => kind === value.made);
+  if (made === undefined || !isCalendarDate(value.on)) return undefined;
+  return { made, on: value.on };
 }
