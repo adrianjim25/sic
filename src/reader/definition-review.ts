@@ -1,0 +1,178 @@
+// The review page for a definition (issue #88, ADR 0007): where the lawyer
+// checks a new or changed definition's split against the base PDF before
+// signing its amendment register. It shows, in order, the trial build's
+// result; every heading the split found, each with its PDF page, rendered on
+// request; every line set aside, in full, under the rule that took it; the
+// compiler's notes and the front matter; what the check report lists for the
+// lawyer to check; the outside references, counted by body of law; the
+// fingerprints of the definition and the base PDF; and the register as it
+// will be signed. Nothing on it is served, and it writes nothing.
+
+import type { BaseTextReport, HeadingFound } from "../library/build.ts";
+import type { DefinitionUnderReview } from "../library/definition-review.ts";
+import { describeLaw } from "../library/register.ts";
+import type { RegisterLine } from "../library/served.ts";
+import { describeFailure } from "../library/trial.ts";
+import { escapeHtml, renderPage } from "./page.ts";
+
+export function definitionReviewPathOf(shortName: string): string {
+  return `/definition-review/${shortName}`;
+}
+
+/** Where one page of the base PDF the review page showed is rendered: only from bytes with that fingerprint. */
+function pageImagePathOf(shortName: string, sha256: string, page: number): string {
+  return `${definitionReviewPathOf(shortName)}/page/${page}.png?pdf=${sha256}`;
+}
+
+/** The list of bodies of law whose definition the review page is offered for. */
+export function renderDefinitionList(shortNames: string[]): string {
+  if (shortNames.length === 0) return "";
+  return `<h2>Definitions to review</h2>
+<p>A body of law whose definition or base PDF is new, or differs from the one its signed amendment register names. Open one to check its split against the PDF.</p>
+<ul class="definitions">
+${shortNames.map((shortName) => `<li><a href="${escapeHtml(definitionReviewPathOf(shortName))}">${escapeHtml(shortName)}</a></li>`).join("\n")}
+</ul>`;
+}
+
+export function renderDefinitionReviewPage(review: DefinitionUnderReview, registers: RegisterLine[]): string {
+  const { shortName, trial } = review;
+  const report = trial.report;
+  const sections = [
+    renderTrial(review),
+    renderHeadings(review),
+    renderSetAside(report),
+    renderNotes(review),
+    renderToCheck(report),
+    renderOutside(review),
+    renderFingerprints(review),
+    renderRegister(review),
+  ];
+  return renderPage(`Review the definition of ${shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers);
+}
+
+function renderTrial({ shortName, trial, offeredBecause }: DefinitionUnderReview): string {
+  const failures =
+    trial.failures.length === 0 ? "" : `\n<ul class="failures">\n${trial.failures.map((failure) => `<li>${escapeHtml(describeFailure(failure))}</li>`).join("\n")}\n</ul>`;
+  return `<section class="trial">
+<h2>Trial build of ${escapeHtml(shortName)}</h2>
+<p class="${trial.passed ? "approved" : "problem"}">Trial build: ${trial.passed ? "passed" : "failed"}.</p>${failures}
+<p class="not-library">Run again now, when this page was opened. It vouches for nothing and serves nothing; nothing on this page is in the Library.</p>
+<p>This page is offered because:</p>
+<ul class="offered">
+${offeredBecause.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("\n")}
+</ul>
+</section>`;
+}
+
+function renderHeadings({ shortName, trial, baseText }: DefinitionUnderReview): string {
+  const headings = trial.report?.headings;
+  if (headings === undefined) return `<section class="headings">\n<h2>Headings found</h2>\n<p class="problem">The split did not run, so no heading was found.</p>\n</section>`;
+  const pdf = baseText?.isPdf ? baseText : undefined;
+  const note = pdf
+    ? "Every structure heading, rule group and provision heading the split found, in order. Open a page to see it beside the heading, rendered from the signed PDF."
+    : "Every structure heading, rule group and provision heading the split found, in order, with its page. The base text is not a PDF, so no page can be shown.";
+  const item = (heading: HeadingFound) => {
+    const page = pdf
+      ? `<details><summary>PDF page ${heading.page}</summary><img loading="lazy" src="${escapeHtml(pageImagePathOf(shortName, pdf.sha256, heading.page))}" alt="Page ${heading.page} of ${escapeHtml(pdf.file)}"></details>`
+      : `<span class="page">page ${heading.page}</span>`;
+    return `<li class="heading depth-${Math.min(heading.depth, 4)}" data-kind="${escapeHtml(heading.kind)}" data-page="${heading.page}"><span class="name">${escapeHtml(describeHeading(heading))}</span> ${page}</li>`;
+  };
+  return `<section class="headings">
+<h2>Headings found</h2>
+<p>${note}</p>
+<ol class="headings">
+${headings.map(item).join("\n")}
+</ol>
+</section>`;
+}
+
+function describeHeading({ kind, level, number, title }: HeadingFound): string {
+  return `${level} ${number}. ${title}${kind === "rule group" ? ", a rule group" : ""}`;
+}
+
+function renderSetAside(report: BaseTextReport | undefined): string {
+  const rules = report?.setAside ?? [];
+  const groups = rules.map(
+    ({ kind, rule, taken }) => `<article class="rule" data-rule="${escapeHtml(rule.name)}">
+<h3>${escapeHtml(rule.name)}</h3>
+<p class="label">${escapeHtml(kind)}, ${rule.pages ? `pages ${rule.pages.first}–${rule.pages.last}` : "every page"}; ${taken.length === 1 ? "1 line" : `${taken.length} lines`} with words taken</p>
+${taken.length === 0 ? "" : `<ul class="lines">\n${taken.map(({ page, line, words }) => `<li>Page ${page}, line ${line}: <q>${escapeHtml(words)}</q></li>`).join("\n")}\n</ul>`}
+</article>`,
+  );
+  return `<section class="set-aside">
+<h2>Lines set aside</h2>
+<p>Every line a declared rule set aside, in full, under the rule that took it. These lines are in neither reading, so the mechanical check cannot see a word of the law among them: read each one.</p>
+${rules.length === 0 ? `<p class="nothing-found">No declared rule sets lines aside.</p>` : groups.join("\n")}
+</section>`;
+}
+
+function renderNotes({ trial }: DefinitionUnderReview): string {
+  const body = trial.body;
+  const inText = trial.report?.compilersNotesInText ?? [];
+  const list = (heading: string, items: string[]) =>
+    `<h3>${heading}</h3>\n${items.length === 0 ? `<p class="nothing-found">None.</p>` : `<ul>\n${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("\n")}\n</ul>`}`;
+  const whole = body
+    ? `${list("Front matter", body.frontMatter)}\n${list("Compiler's notes set aside by whole lines", body.compilersNotes)}`
+    : `<p class="problem">The front matter and the compiler's notes set aside by whole lines are shown once the trial build passes. Their lines are under "Lines set aside".</p>`;
+  return `<section class="notes">
+<h2>The compiler's notes and the front matter</h2>
+<p>In full: none of them is part of a provision's words.</p>
+${whole}
+${list("Compiler's notes found inside provisions", inText.map(({ address, page, markName, words }) => `${address}, page ${page} (${markName}): ${words}`))}
+</section>`;
+}
+
+function renderToCheck(report: BaseTextReport | undefined): string {
+  const list = (heading: string, items: string[]) =>
+    `<h3>${heading}</h3>\n${items.length === 0 ? `<p class="nothing-found">None.</p>` : `<ul>\n${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("\n")}\n</ul>`}`;
+  return `<section class="to-check">
+<h2>To check against the PDF</h2>
+${list("Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`))}
+${list("Headings read as a sentence's next line", (report?.readAsText ?? []).map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`))}
+${list("Inciso labels that skip ahead", (report?.skippedLabels ?? []).map(({ number, label, follows }) => `${number} ${label} follows ${follows}`))}
+</section>`;
+}
+
+function renderOutside({ trial, outside }: DefinitionUnderReview): string {
+  const found = trial.report?.crossReferences?.outside !== undefined;
+  const content = !found
+    ? `<p class="problem">References are found once the trial build passes.</p>`
+    : outside.length === 0
+      ? `<p class="nothing-found">None.</p>`
+      : `<ul class="outside">\n${outside.map(({ body, count }) => `<li data-body="${escapeHtml(body)}">${escapeHtml(body)}: ${count === 1 ? "1 reference" : `${count} references`}</li>`).join("\n")}\n</ul>`;
+  return `<section class="outside">
+<h2>Bodies of law the Library does not hold</h2>
+<p>References to them, counted by body of law: what this body of law leans on.</p>
+${content}
+</section>`;
+}
+
+function renderFingerprints({ definitionSha256, baseText }: DefinitionUnderReview): string {
+  return `<section class="fingerprints">
+<h2>What was reviewed</h2>
+<dl>
+<dt>Definition</dt><dd>${definitionSha256 === undefined ? "could not be read" : `definition.json, SHA-256 fingerprint <code>${escapeHtml(definitionSha256)}</code>`}</dd>
+<dt>Base text</dt><dd>${baseText === undefined ? "could not be read" : `${escapeHtml(baseText.file)}, SHA-256 fingerprint <code>${escapeHtml(baseText.sha256)}</code>, signed on ${escapeHtml(baseText.signedOn)}`}</dd>
+</dl>
+</section>`;
+}
+
+function renderRegister({ register: toSign }: DefinitionUnderReview): string {
+  if (toSign.kind === "problem") return `<section class="register">\n<h2>The amendment register as it will be signed</h2>\n<p class="problem">${escapeHtml(toSign.problem)}</p>\n</section>`;
+  const { register, language, problem } = toSign;
+  const base = register.baseTexts[language];
+  const laws = register.laws.map((law) => {
+    const { touches, link } = describeLaw(law, language);
+    return `<li>${escapeHtml(touches)}<br><a href="${escapeHtml(link)}" rel="noreferrer">${escapeHtml(link)}</a></li>`;
+  });
+  return `<section class="register">
+<h2>The amendment register as it will be signed</h2>
+${problem === undefined ? "" : `<p class="problem">${escapeHtml(problem)}</p>`}
+<dl>
+<dt>Register number</dt><dd>${register.number}</dd>
+<dt>Base text (${escapeHtml(language)})</dt><dd>${escapeHtml(base.file)}, SHA-256 fingerprint <code>${escapeHtml(base.sha256)}</code></dd>
+<dt>Provision identities</dt><dd>${register.identities.length}</dd>
+</dl>
+${laws.length === 0 ? `<p>Laws: none.</p>` : `<p>Laws (${laws.length}), latest last:</p>\n<ul class="laws">\n${laws.join("\n")}\n</ul>`}
+</section>`;
+}

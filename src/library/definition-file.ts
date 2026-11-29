@@ -26,6 +26,7 @@
 // definition.json is beside it: the read says it was set aside, and a folder
 // with no definition.json serves no text.
 
+import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -60,8 +61,13 @@ const PATTERN_FLAGS = "u";
  * sentence that says it was set aside.
  */
 export type DefinitionRead =
-  | { kind: "read"; definition: BodyOfLawDefinition; file: string; setAside?: string }
+  | { kind: "read"; definition: BodyOfLawDefinition; file: string; sha256: string; setAside?: string }
   | { kind: "refused"; problem: string; file: string; setAside?: string };
+
+/** The SHA-256 fingerprint of a definition file's bytes, as hexadecimal. */
+function sha256Of(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
 
 /** Reads the definition in a body of law's folder, or says why it is refused. */
 export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
@@ -77,7 +83,8 @@ export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
     return { kind: "refused", problem, file: DEFINITION_FILE, ...setAside };
   }
   try {
-    return { kind: "read", definition: parseDefinition(bytes), file: DEFINITION_FILE, ...setAside };
+    // The fingerprint of exactly the bytes parsed, which the review page shows and a signed register will name (ADR 0007).
+    return { kind: "read", definition: parseDefinition(bytes), file: DEFINITION_FILE, sha256: sha256Of(bytes), ...setAside };
   } catch (error) {
     if (error instanceof Refusal) return { kind: "refused", problem: `${DEFINITION_FILE} is refused: ${error.message}`, file: DEFINITION_FILE, ...setAside };
     throw error;

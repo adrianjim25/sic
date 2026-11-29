@@ -239,6 +239,34 @@ export async function readRegisterDraft(libraryDir: string, shortName: string): 
   return { kind: "draft", draft };
 }
 
+/**
+ * The register as it will be signed: the laws in its file as it now stands,
+ * the base text's fingerprint, the identity history and the next number. The
+ * register command and the review page (issue #88) both show it.
+ */
+export function registerToSign(
+  draft: RegisterDraft,
+  shortName: string,
+  baseText: { language: Language; file: string; sha256: string; addresses: string[]; source: string },
+  signedOn: string,
+): RegisterContents {
+  return {
+    bodyOfLaw: shortName,
+    number: (draft.number ?? 0) + 1,
+    signedOn,
+    baseTexts: perLanguage(() => ({ file: baseText.file, sha256: baseText.sha256 })),
+    laws: draft.laws,
+    // The identity history is kept for good once written (issue #1, "Addresses and provision identity").
+    identities: draft.identities ?? baseText.addresses.map((address) => `${address} from ${baseText.source}`),
+  };
+}
+
+/** A law in a register as the lawyer is shown it before signing: what it touches, then its link. */
+export function describeLaw(law: RegisterLaw, language: Language): { touches: string; link: string } {
+  const included = law.includedInBaseText[language] ? `in the ${language} base text` : `not in the ${language} base text`;
+  return { touches: `${law.law}, ${included}: ${law.touches.map(describeTouch).join("; ")}`, link: law.link };
+}
+
 /** Signs the register with the signing key made from the passphrase, and writes it. A passphrase that does not unlock the key is refused. */
 export async function signRegister(
   libraryDir: string,
