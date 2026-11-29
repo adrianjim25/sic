@@ -447,6 +447,12 @@ ${links.renderSidePanel(group)}
 </div>`;
 }
 
+/** The second cite a provision's heading prints, labelled with its name, on a line of its own; nothing when it has none (issue #59). */
+function renderSecondCite(body: BuiltBodyOfLaw, numbered: NumberedText): string {
+  if (!numbered.secondCite || body.secondCiteName === undefined) return "";
+  return `\n<p class="second-cite"><span class="label">${escapeHtml(body.secondCiteName)}</span> ${escapeHtml(numbered.secondCite.printed)}</p>`;
+}
+
 /** A heading: the provision word and number, then the title with its defined terms coloured. */
 function renderHeading(body: BuiltBodyOfLaw, numbered: NumberedText): string {
   let title = "";
@@ -546,7 +552,7 @@ function renderCard(
   const renumbered = moved.length > 0 ? `${renderRenumbered(body, moved, register)}\n` : "";
   return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
 <header class="card-head">
-${renderHeading(body, provision)}
+${renderHeading(body, provision)}${renderSecondCite(body, provision)}
 <div class="card-tools">
 ${renderStatus(status, formatAddress(provision.address), formatIdentity(provision.identity))}
 <a class="copy-link" href="${escapeHtml(provisionLink(provision.identity, provision.address))}" title="Copy a link that opens this provision, even after a renumbering">Copy link</a>

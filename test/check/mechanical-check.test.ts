@@ -21,6 +21,7 @@ import { checkWords } from "../../src/library/check.ts";
 import definition from "../fixtures/library/bodies/huertos/definition.ts";
 import { FIXTURE_LIBRARY } from "../fixtures/copy.ts";
 import { copyOfFixtureWithNotes } from "../fixtures/huertos-notes.ts";
+import { copyOfFixtureWithCites } from "../fixtures/huertos-cites.ts";
 
 const text = await readFile(join(FIXTURE_LIBRARY, "bodies", "huertos", "texto.txt"), "utf8");
 
@@ -162,4 +163,28 @@ test("the check reads around a note on its own, so a split that put a space wher
     assert.notDeepEqual(creacion[0].words, paragraphsOf(body, "4")[0].words);
     assert.equal(checkWords(definition, faulty, withCut).passed, false, `"${to}" fails the check`);
   }
+});
+
+// The main fixture with a second cite in its headings (issue #59).
+const withCites = await copyOfFixtureWithCites();
+const textWithCites = await readFile(join(withCites, "bodies", "huertos", "texto.txt"), "utf8");
+
+test("a second cite's words are accounted for: a cite changed, or dropped from its heading, makes the check fail", async () => {
+  const body = (await buildLibrary(withCites)).library.bodiesOfLaw.find((b) => b.shortName === "huertos");
+  assert.ok(body, "the Library with cites holds huertos");
+  assert.deepEqual(checkWords(definition, body, textWithCites), { passed: true });
+
+  const changed: BuiltBodyOfLaw = structuredClone(body);
+  const titulo = changed.provisions.find((p) => p.address.number === "1");
+  assert.ok(titulo?.secondCite);
+  titulo.secondCite = { ...titulo.secondCite, printed: "(99 L.P.R.A. § 109)" };
+  const outcome = checkWords(definition, changed, textWithCites);
+  assert.equal(outcome.passed, false);
+  assert.match(outcome.passed ? "" : outcome.difference, /the heading of huertos 1/);
+
+  const dropped: BuiltBodyOfLaw = structuredClone(body);
+  const proposito = dropped.provisions.find((p) => p.address.number === "2");
+  assert.ok(proposito);
+  delete proposito.secondCite;
+  assert.equal(checkWords(definition, dropped, textWithCites).passed, false);
 });

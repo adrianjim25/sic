@@ -558,6 +558,8 @@ class Answers {
       bodyOfLaw: body.title,
       heading: headingOf(body, numbered),
       title: withheld ? null : numbered.title,
+      // The second cite its heading prints, never its address (issue #59).
+      ...(numbered.secondCite && body.secondCiteName !== undefined ? { secondCite: { name: body.secondCiteName, ...numbered.secondCite } } : {}),
       readerLink: this.linkTo(numbered),
       words: withheld ? null : numbered.text.map((p) => ({ ...(p.inciso === undefined ? {} : { inciso: p.inciso }), depth: p.depth, words: p.words })),
       ...(withheld ? { wordingWithheld: withheld } : {}),
