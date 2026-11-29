@@ -48,6 +48,14 @@ function watchFileFollowing300(checkedAgo: number): object {
   };
 }
 
+/**
+ * A watch file for riego last checked an hour ago. Riego has none in the fixture, so opening the Reader starts a
+ * check; a test that must know which checks ran, or must take stock while none is running, gives it this one.
+ */
+function riegoCheckedAnHourAgo(): object {
+  return { lastCheck: { at: new Date(Date.now() - HOUR).toISOString() } };
+}
+
 /** The tool on a copy of the fixture, reading the stand-in, with these watch files for huertos and riego. Riego has none in the fixture: it was never checked. */
 async function toolWith(t: TestContext, site: LegislatureStandIn, watchFile?: object, riegoWatchFile?: object): Promise<{ tool: RunningTool; library: string }> {
   const library = await copyOfFixture();
@@ -252,6 +260,48 @@ test("opening the Reader does not run the watch when the last check is less than
   assert.notEqual((await watchFileOf(library)).lastCheck?.at, recent.lastCheck.at);
 });
 
+/** Waits until the stand-in has been asked for this page. */
+async function askedFor(site: LegislatureStandIn, path: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!site.requests.includes(path)) {
+    assert.ok(Date.now() < deadline, `the watch asked for ${path}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/** Waits until the tool has printed this line in its terminal. */
+async function printed(tool: RunningTool, line: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!tool.output().includes(line)) {
+    assert.ok(Date.now() < deadline, `the tool printed “${line}”:\n${tool.output()}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+test("check now, pressed while the check that opening the Reader started is still running, reads the legislature again once that check ends", async (t) => {
+  const measure = bill300();
+  const site = await legislatureStandIn(t, [measure]);
+  let answerThePage!: () => void;
+  site.slowPages.set(measure.id, new Promise((resolve) => (answerThePage = resolve)));
+  // Riego has never been checked, so opening the Reader starts a check.
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  assert.match(watchLinesOf(await readerPage(tool)), /The amendment watch is checking the legislature's record now\./);
+  // That check has read the bill's page while the bill was still in the House, and waits on the answer.
+  await askedFor(site, "/medidas/9300");
+
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" }, { name: "Ley 7-2026", date: "11/27/2026" });
+  const pressed = checkNow(tool);
+  // The tool says so once the press has reached the watch while the first check still waits on the page.
+  await printed(tool, "Check now: the amendment watch is already checking");
+  answerThePage();
+
+  assert.equal((await pressed).status, 303);
+  assert.equal(site.requests.filter((r) => r === "/medidas/9300").length, 2, `check now read the bill's page again:\n${site.requests.join("\n")}`);
+  assert.match(await readFile(join(library, "watch", "huertos.json"), "utf8"), /"becameLaw"/);
+  const enacted = statusOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.ok(enacted?.detail.includes("P. de la C. 300 became Ley 7-2026 on 2026-11-27"), enacted?.detail);
+});
+
 test("check now is refused unless it comes from the Reader's own pages", async (t) => {
   const site = await legislatureStandIn(t, [bill300()]);
   const { tool } = await toolWith(t, site, watchFileFollowing300(HOUR));
@@ -268,7 +318,8 @@ test("check now is refused unless it comes from the Reader's own pages", async (
 test("the watch changes no provision's words and writes nothing but its own file", async (t) => {
   const measure = bill300();
   const site = await legislatureStandIn(t, [measure]);
-  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  // No check runs on opening the Reader, so none is writing while the files are taken stock of.
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR), riegoCheckedAnHourAgo());
   const wordsOf = (page: string) => {
     const card = cardOf(page, "huertos 5");
     return [/<h3>[\s\S]*?<\/h3>/.exec(card)?.[0], /<div class="text">[\s\S]*?<\/div>/.exec(card)?.[0]].join("\n");
@@ -560,7 +611,8 @@ test("a notice of a kind of measure the watch does not name keeps the legislatur
       events: [{ name: "Radicado", date: "11/03/2026" }],
     },
   ]);
-  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  // No check runs on opening the Reader, so the page is read by the two presses alone.
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] }, riegoCheckedAnHourAgo());
   await checkNow(tool);
   await checkNow(tool);
   const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));

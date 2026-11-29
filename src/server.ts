@@ -787,7 +787,11 @@ export async function serve(
     if (!fromTheReader(request)) {
       return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. The legislature's record was not checked.\n");
     }
-    await amendmentWatch.checkNow();
+    const alreadyRunning = amendmentWatch.isRunning;
+    const checked = amendmentWatch.checkNow();
+    // Said in the terminal, since the lawyer waits longer: the check running may have read the legislature before the press.
+    if (alreadyRunning) console.log("Check now: the amendment watch is already checking, so another check starts as soon as that one ends.");
+    await checked;
     response.writeHead(303, { location: "/", "cache-control": "no-store" }).end();
   };
 

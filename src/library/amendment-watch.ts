@@ -54,6 +54,8 @@ export class AmendmentWatch {
   private readonly legislature: Legislature;
   private readonly now: () => Date;
   private running: Promise<void> | undefined;
+  /** The check a "check now" asked for while another was running, which starts when that one ends. */
+  private next: Promise<void> | undefined;
   /**
    * Checks the watch's file for a body of law does not record: one whose
    * outcome could not be written there, or that stopped before it could be.
@@ -96,10 +98,26 @@ export class AmendmentWatch {
     if (!this.running && !this.legislature.isOff && this.isStale()) void this.checkNow();
   }
 
-  /** Checks now, or waits for the check already running. Resolves when it has ended; a check that fails says so in the watch's files. */
+  /**
+   * Checks now. A check already running may have read the legislature's pages
+   * before this was asked for, so one more check starts as soon as it ends,
+   * and every "check now" asked for meanwhile waits for that one. Resolves
+   * when the check that reads after the asking has ended; a check that fails
+   * says so in the watch's files.
+   */
   checkNow(): Promise<void> {
+    if (this.running === undefined) return this.start();
+    this.next ??= this.running.then(() => {
+      this.next = undefined;
+      // Any check running by now started after the asking.
+      return this.running ?? this.start();
+    });
+    return this.next;
+  }
+
+  private start(): Promise<void> {
     const started = this.now();
-    this.running ??= this.check(started)
+    this.running = this.check(started)
       .catch((error: unknown) => {
         const reason = `the check stopped before it could be recorded: ${messageOf(error)}`;
         console.error(`The amendment watch ${reason}`);

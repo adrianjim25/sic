@@ -50,11 +50,13 @@ export interface LegislatureStandIn {
   wrongPages: Map<number, StandInMeasure>;
   /** While true, its search sends the first page whatever page is asked for, as a site that ignores the page asked for, or a stale cache, would. */
   ignoresPage: boolean;
+  /** Measures whose page it writes as the measure stands when asked for, but sends only once the promise settles, as a slow site would, by measure id. */
+  slowPages: Map<number, Promise<void>>;
 }
 
 /** Starts a stand-in holding these measures, stopped when the test ends. */
 export async function legislatureStandIn(t: TestContext, measures: StandInMeasure[]): Promise<LegislatureStandIn> {
-  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set(), linkAttributes: new Map(), linkAddresses: new Map(), wrongPages: new Map(), ignoresPage: false };
+  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set(), linkAttributes: new Map(), linkAddresses: new Map(), wrongPages: new Map(), ignoresPage: false, slowPages: new Map() };
   const server = createServer((request, response) => {
     const target = new URL(request.url ?? "/", "http://stand-in");
     site.requests.push(`${target.pathname}${target.search}`);
@@ -71,7 +73,11 @@ export async function legislatureStandIn(t: TestContext, measures: StandInMeasur
     }
     const measure = /^\/medidas\/(\d+)$/.exec(target.pathname);
     const held = measure && (site.wrongPages.get(Number(measure[1])) ?? site.measures.find((m) => m.id === Number(measure[1])));
-    if (held) return html(site.garbled.has(held.id) ? "<html><body><h1>Mantenimiento</h1></body></html>" : measurePage(held));
+    if (held) {
+      const page = site.garbled.has(held.id) ? "<html><body><h1>Mantenimiento</h1></body></html>" : measurePage(held);
+      const slow = site.slowPages.get(Number(measure[1]));
+      return slow ? void slow.then(() => html(page)) : html(page);
+    }
     response.writeHead(404, { "content-type": "text/plain" }).end("No encontrado\n");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
