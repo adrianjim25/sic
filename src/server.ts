@@ -96,8 +96,11 @@ export async function serve(
   // A kept copy is served while a pinned case or a pending suggestion names it.
   const keptFingerprints = () => [...additions.keptFingerprints(), ...suggestions.keptFingerprints()];
   const readerPage = async () => {
-    // Another copy of the tool may have received a suggestion since the page was last rendered.
+    // Another copy of the tool may have received a suggestion, or the lawyer may have changed an addition through
+    // it, since the page was last rendered (#69, #77). An unchanged file is not parsed again; a damaged one is
+    // reported, and nothing from it shown.
     await suggestions.refresh();
+    await additions.refresh();
     await additions.keptCopies.check(keptFingerprints());
     if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: render() };
     return rendered.page;
@@ -267,8 +270,10 @@ export async function serve(
   // A kept copy is served only while a pinned case or a pending suggestion names it, and only while it still has the
   // fingerprint it was kept under. It may be shown inside the Reader's own page, beside its provision, and nowhere else.
   const showKeptCopy = async (response: ServerResponse, sha256: string) => {
-    // The suggestions file may have been changed since it was last read, by another copy of the tool or by hand.
+    // The suggestions and additions files may have been changed since they were last read, by another copy of the
+    // tool or by hand: a case pinned through another copy keeps its copy served here too (#77).
     await suggestions.refresh();
+    await additions.refresh();
     if (!keptFingerprints().includes(sha256)) return send(response, 404, "text/plain; charset=utf-8", "No pinned case or suggestion keeps that copy.\n");
     const kept = await additions.keptCopies.read(sha256);
     await additions.keptCopies.check([sha256]);

@@ -1,8 +1,9 @@
 // The shared plain-file store (src/library/plain-files.ts) on its own. This
 // test reaches inside the module, which CODING_STANDARDS.md allows only when
 // neither agreed place can observe the behaviour: here, that the Reader's
-// reading the suggestions files again before every page (#69) parses a file
-// only when its text has changed. Over HTTP an unchanged file looks the same
+// reading the suggestions files again before every page (#69), and the
+// additions files before every page and every agent answer (#77), parses a
+// file only when its text has changed. Over HTTP an unchanged file looks the same
 // whether it was parsed again or not, and how long a page takes is no
 // deterministic test. So this counts the parses of a kind made for the test.
 
