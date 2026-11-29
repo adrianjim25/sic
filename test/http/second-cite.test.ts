@@ -25,7 +25,8 @@ const agent = new Client({ name: "test-agent", version: "1.0.0" });
 await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));
 test.after(() => agent.close());
 
-const page = await (await fetch(tool.url)).text();
+// Each body of law has a page of its own (issue #58); huertos' cards are on huertos' page.
+const page = await (await fetch(new URL("/?body=huertos", tool.url))).text();
 
 /** A card's second cite, as visible text, or undefined when it shows none. */
 function citeOn(card: string): string | undefined {
@@ -41,6 +42,12 @@ test("the card shows the second cite with its label, apart from the title", () =
 
 test("a card whose heading prints no cite shows none", () => {
   assert.equal(citeOn(cardOf(page, "huertos 5")), undefined);
+});
+
+test("a body of law whose definition declares no second cite shows none on its page", async () => {
+  const riego = await (await fetch(new URL("/?body=riego", tool.url))).text();
+  assert.match(riego, /data-address="riego /, "riego's page shows its cards");
+  assert.doesNotMatch(riego, /class="second-cite"/);
 });
 
 test("agent fetch returns the second cite with the provision, named, as printed and in its parts", async () => {
