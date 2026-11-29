@@ -220,15 +220,29 @@ export function suggestedCaseDetailsOf(field: (name: keyof SuggestedCaseDetails)
   return { name, citation, court, decided, link, whyItMatters, citationCheck, agent };
 }
 
-/** Whether a suggested case is the one with this citation on this provision, whatever its capitals. */
+/** Whether a suggested case is the one with this citation on this provision, however the citation is spaced, punctuated with periods or capitalised. */
 function sameCase(identity: string, citation: string): (suggested: SuggestedCase) => boolean {
   const key = sameCaseKey(identity, citation);
   return (suggested) => sameCaseKey(suggested.identity, suggested.citation) === key;
 }
 
-/** What makes two suggested cases the same: the provision and the citation, whatever its capitals. A citation is one line, so no other pair gives the same key. */
+/**
+ * What makes two suggested cases the same: the provision, and the citation
+ * however it is written. Agents write one citation in more than one way:
+ * "2026 TSPR 41", "2026  tspr 41" with a doubled or non-breaking space,
+ * "2026 T.S.P.R. 41". So the key reads the citation with every run of spaces
+ * as one space, without periods, and in small letters, after Unicode's
+ * compatibility forms (a full-width digit, say) are read as the plain ones.
+ * Periods only abbreviate in a citation, so dropping them joins no two that
+ * differ. The spaces between its parts are kept: "2026 TSPR 4 1" is not
+ * 2026 TSPR 41. A citation is one line, so no other pair gives the same key.
+ */
 function sameCaseKey(identity: string, citation: string): string {
-  return `${identity}\n${citation.toLowerCase()}`;
+  return `${identity}\n${citationKey(citation)}`;
+}
+
+function citationKey(citation: string): string {
+  return citation.normalize("NFKC").replace(/\./g, "").replace(/\s+/gu, " ").trim().toLowerCase();
 }
 
 /** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
@@ -258,14 +272,19 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
   const cases: unknown = value.cases ?? [];
   if (!Array.isArray(cases)) return `"cases" is not a list.`;
   const file: SuggestionsFile = { cases: [] };
-  // Each case already read, by sameCaseKey, so a file is read in one pass however many cases it holds.
-  const read = new Set<string>();
+  // Each case already read, by sameCaseKey, with where it is, so a file is read in one pass however many cases it holds.
+  const read = new Map<string, { at: number; suggested: SuggestedCase }>();
   for (const [i, suggested] of cases.entries()) {
     const checked = suggestedCaseOf(suggested);
     if (typeof checked === "string") return `case ${i + 1} in "cases" ${checked}`;
     const key = sameCaseKey(checked.identity, checked.citation);
-    if (read.has(key)) return `case ${i + 1} in "cases" is a second suggestion of ${checked.citation} on ${checked.addressAtTheTime}.`;
-    read.add(key);
+    const first = read.get(key);
+    if (first) {
+      // The file is left as it is until the lawyer removes one, so a dismissal in it is never lost; the message says which to remove.
+      const remove = (first.suggested.decision === undefined) === (checked.decision === undefined) ? "Remove one of them." : `Remove the one that has no "decision", so the lawyer's decision is kept.`;
+      return `case ${i + 1} in "cases" is a second suggestion of ${checked.citation} on ${checked.addressAtTheTime}. Case ${first.at + 1} is the same case. ${remove}`;
+    }
+    read.set(key, { at: i, suggested: checked });
     file.cases.push(checked);
   }
   return file;

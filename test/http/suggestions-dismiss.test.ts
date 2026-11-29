@@ -221,6 +221,70 @@ test("leaving a dismissed suggestion again does not bring it back, and the agent
   assert.equal(trayOf(cardOf(await readerPage(tool), "huertos 5"))?.summary, "Suggestions from agents, unchecked (1)");
 });
 
+test("the same citation written with other spacing or with periods is the same suggestion: dismissed, it stays out of the tray", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const agent = await connect(tool, t);
+
+  // While it waits, the same case written another way is not a second suggestion.
+  await suggest(agent);
+  assert.deepEqual(await suggest(agent, { citation: "2026 T.S.P.R. 41", agent: "Codex" }), { text: RECEIVED, isError: false });
+  assert.equal(trayOf(cardOf(await readerPage(tool), "huertos 6"))?.summary, "Suggestions from agents, unchecked (1)");
+
+  await submit(tool, dismissFormFor(cardOf(await readerPage(tool), "huertos 6"), "2026 TSPR 41"));
+  const file = join(library, "suggestions", "huertos.json");
+  const fileBefore = await readFile(file, "utf8");
+
+  // Repeated spaces, a non-breaking space, a narrow one, periods and capitals: each is the dismissed case.
+  for (const citation of ["2026  TSPR 41", "2026\u00a0TSPR\u00a041", "2026 TSPR\u202f41", "2026 T.S.P.R. 41", "2026   t.s.p.r.  41"]) {
+    assert.deepEqual(await suggest(agent, { citation, agent: "Codex" }), { text: RECEIVED, isError: false }, JSON.stringify(citation));
+  }
+  const page = await readerPage(tool);
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "it does not come back to the tray");
+  assert.equal(waitingOf(page), undefined, "nor to the counts");
+  assert.equal(await readFile(file, "utf8"), fileBefore, "the file is unchanged");
+
+  // The same case on another provision is still its own suggestion.
+  assert.deepEqual(await suggest(agent, { address: "huertos 5", citation: "2026  TSPR 41" }), { text: RECEIVED, isError: false });
+  const elsewhere = trayOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.equal(elsewhere?.summary, "Suggestions from agents, unchecked (1)");
+});
+
+test("a suggestions file holding a dismissed case and the same case written another way cannot be read, is left as it is, and says which entry to keep", async (t) => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "suggestions"));
+  const entry = {
+    identity: "huertos 6 from compilacion-2025",
+    addressAtTheTime: "huertos 6",
+    name: "Comunidad Los Huertos v. Junta de Riego",
+    citation: "2026 TSPR 41",
+    court: "Tribunal Supremo de Puerto Rico",
+    decided: "2026-03-12",
+    link: COURTLISTENER_LINK,
+    whyItMatters: "Aplica el quórum del artículo 4-A a la revocación de un permiso.",
+    citationCheck: "CourtListener's citation check found 2026 TSPR 41.",
+    agent: "Claude Code",
+    leftAt: "2026-11-28T14:05:00.000Z",
+  };
+  const file = join(library, "suggestions", "huertos.json");
+  const written = JSON.stringify({ cases: [{ ...entry, decision: { made: "dismissed", on: "2026-11-29" } }, { ...entry, citation: "2026  T.S.P.R. 41", agent: "Codex" }] }, null, 2);
+  await writeFile(file, written);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const agent = await connect(tool, t);
+
+  assert.match(
+    tool.output(),
+    /The suggestions file for huertos could not be read: case 2 in "cases" is a second suggestion of 2026 {2}T\.S\.P\.R\. 41 on huertos 6\. Case 1 is the same case\. Remove the one that has no "decision", so the lawyer's decision is kept\./,
+  );
+  const page = await readerPage(tool);
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "the waiting copy is not shown");
+  // The tool never rewrites a file it cannot read, so the dismissal stays on disk.
+  assert.equal((await suggest(agent, { address: "huertos 5" })).isError, true);
+  assert.equal(await readFile(file, "utf8"), written, "left as it is");
+});
+
 test("a dismiss request that does not come from the Reader's pages, or comes from another origin, is refused and changes nothing", async (t) => {
   const library = await copyOfFixture();
   const tool = await startTool(library);
