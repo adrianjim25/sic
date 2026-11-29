@@ -9,7 +9,7 @@
     "start": "node src/main.ts",
     "start:fixture": "node src/main.ts test/fixtures/library",
     "passphrase": "node src/passphrase.ts",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node scripts/run-tests.ts",
     "typecheck": "tsc -p .",
     "check": "tsc -p . && node scripts/check-code.ts && npm test"
   },

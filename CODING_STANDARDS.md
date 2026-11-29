@@ -1,6 +1,6 @@
 # Coding standards
 
-Read during review. Each rule here is a judgement call. The mechanical rules are checks instead, run by `npm run check`: types, no `any` or `!` (`scripts/check-code.ts`), the tests, and the test that only a body of law's definition knows its shape.
+Read during review. Each rule here is a judgement call. The mechanical rules are checks instead, run by `npm run check`: types, no `any` or `!` and no temporary folder in a test outside `temporaryFolder()` (`scripts/check-code.ts`), the tests, and the test that only a body of law's definition knows its shape.
 
 ## The decisions in `docs/adr/` bind the code
 
