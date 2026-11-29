@@ -263,6 +263,12 @@ export function renderAdditionAnswer(message: string, back: Address | undefined,
   return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>${typed}\n${link}`, registers);
 }
 
+/** The answer to a decision on a suggestion that was refused (issue #70): why, and the way back to the card it was on. */
+export function renderSuggestionAnswer(message: string, back: Address | undefined, registers: RegisterLine[]): string {
+  const link = back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
+  return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${link}`, registers);
+}
+
 function linkTo(body: BuiltBodyOfLaw, numbered: NumberedText): string {
   return `<a href="${hrefOf(numbered)}">${escapeHtml(body.provisionWord)} ${escapeHtml(numbered.address.number)}</a>`;
 }
@@ -740,7 +746,8 @@ ${list}
  * One suggested case in a tray: marked as an agent's and unchecked, by whom
  * and when, where it was left if a renumbering has moved its provision since,
  * the case and the link to its opinion, and the agent's own words on why it
- * matters and on CourtListener's citation check.
+ * matters and on CourtListener's citation check. Its one button dismisses it
+ * (issue #70), naming it as the file does: its provision and its citation.
  */
 function renderSuggestedCase(suggested: SuggestedCase, addressToday: string): string {
   const moved =
@@ -751,6 +758,7 @@ function renderSuggestedCase(suggested: SuggestedCase, addressToday: string): st
 <div class="case"><span class="case-name">${escapeHtml(suggested.name)}</span>, <span class="citation">${escapeHtml(suggested.citation)}</span> (<span class="court">${escapeHtml(suggested.court)}</span>, <time datetime="${escapeHtml(suggested.decided)}">${escapeHtml(suggested.decided)}</time>) <a href="${escapeHtml(suggested.link)}" target="_blank" rel="noopener noreferrer">${site}</a></div>
 <div class="why">Why it matters, as the agent says: ${escapeHtml(suggested.whyItMatters)}</div>
 <div class="citation-check">CourtListener's citation check, as the agent reports it: ${escapeHtml(suggested.citationCheck)}</div>
+<form class="dismiss-suggestion" method="post" action="/suggestions/dismiss"><input type="hidden" name="identity" value="${escapeHtml(suggested.identity)}"><input type="hidden" name="citation" value="${escapeHtml(suggested.citation)}"><button type="submit" title="Keeps it in the suggestions file, marked as dismissed with today's date, and stops showing it">Dismiss</button></form>
 </li>`;
 }
 

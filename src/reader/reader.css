@@ -509,6 +509,7 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75
 .suggestions .left-on { color: var(--muted); }
 .suggestions .case-name { font-style: italic; }
 .suggestions a { color: var(--accent); }
+.suggestions form.dismiss-suggestion { margin: 0.2rem 0 0; }
 main > p.suggestions-waiting { margin: 0 0 0.75rem; padding: 0.3rem 0.7rem; border-left: 3px dashed var(--agents); color: var(--agents); }
 main > p.suggestions-waiting a { color: var(--accent); }
 
