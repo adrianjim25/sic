@@ -178,7 +178,7 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
       if (!whole) {
         fail(`the cross-reference pattern "${pattern.name}" does not match the whole of its example "${example.phrase}".`);
       }
-      // An example naming another body of law is read as that body numbers it, once every definition is known (checkExamplesOfOtherBodies).
+      // An example naming another body of law is read as that body numbers it, once every definition is known, if the Library holds it (checkExamplesOfOtherBodies).
       if (namesAnotherBody(definition, pattern, example.body)) {
         if (matches[0].groups.body?.text !== example.body) fail(misread(pattern, example, readMatch(definition, matches[0])));
         continue;
@@ -218,10 +218,16 @@ function misread(pattern: CrossReferencePattern, example: CrossReferenceExample,
 
 /**
  * Reads each example that names another body of law by number as that body
- * numbers it: with its definition when the Library holds it, whether or not
- * its text is served, and with the example's own definition when it does not,
- * as an outside reference is read. A definition is the tool's own code, so
- * one that fails stops the build.
+ * numbers it, with its definition, when the Library holds it, whether or not
+ * its text is served. A definition is the tool's own code, so one that fails
+ * stops the build.
+ *
+ * An example naming a body the Library does not hold is not read here: how
+ * that body numbers is unknown, and reading its numbers as the referring body
+ * numbers would hold it to the wrong numbering and stop the whole build.
+ * What can be known of it is checked by checkPatterns: the pattern matches
+ * the whole phrase and captures the body's name as the example gives it.
+ * Words naming such a body are an outside reference, whatever their numbers.
  */
 function checkExamplesOfOtherBodies(definitions: BodyOfLawDefinition[], bodyNamed: (name: string) => BodyOfLawDefinition | undefined): void {
   for (const definition of definitions) {
@@ -230,7 +236,8 @@ function checkExamplesOfOtherBodies(definitions: BodyOfLawDefinition[], bodyName
         if (!namesAnotherBody(definition, pattern, example.body)) continue;
         const match = matchesOf(pattern, example.phrase)[0];
         if (!match) continue;
-        const numbering = bodyNamed(example.body ?? "") ?? definition;
+        const numbering = bodyNamed(example.body ?? "");
+        if (!numbering) continue;
         const reading = readMatch(numbering, match, definition.crossReferences.range);
         if (!readsAsSaid(reading, example)) throw new BuildError(`The definition of ${definition.shortName}: ${misread(pattern, example, reading)}`);
       }
