@@ -605,8 +605,16 @@ class Answers {
       switch (reference.kind) {
         case "outside":
           return [{ namingWords: reference.words, statement: `Outside reference: the Library does not hold ${reference.body}.` }];
-        case "body of law":
-          return [{ namingWords: reference.words, statement: `A reference to ${reference.bodyOfLaw} as a whole.` }];
+        case "body of law": {
+          const named = this.library.held.bodiesOfLaw.find((body) => body.shortName === reference.bodyOfLaw);
+          return [{ namingWords: reference.words, statement: `A reference to ${named ? `${named.title} (${named.shortName})` : reference.bodyOfLaw} as a whole.` }];
+        }
+        case "set aside": {
+          // Its text is not served, so nothing of it is given; the reason is the check report's (issue #60).
+          const setAside = this.library.notServed().find((body) => body.shortName === reference.bodyOfLaw);
+          const named = setAside ? `${setAside.title} (${setAside.shortName})` : reference.bodyOfLaw;
+          return [{ namingWords: reference.words, statement: `The Library holds ${named}, but its text is not served: ${setAside?.problem ?? "its base text was not checked."} What these words name cannot be looked up.` }];
+        }
         case "points back":
           return [{ namingWords: reference.words, statement: "These words point back to an earlier reference." }];
         case "refers":
@@ -702,6 +710,7 @@ class Answers {
     const withheld = this.withheld(body, from);
     return {
       address: formatAddress(from.address),
+      bodyOfLaw: body.title,
       heading: headingOf(body, from),
       readerLink: this.linkTo(from),
       // The naming words are the referring provision's own words, given only where those are current.

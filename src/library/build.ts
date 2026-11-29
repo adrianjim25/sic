@@ -319,6 +319,8 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
 
   const found = linkCrossReferences(
     bodiesOfLaw.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
+    // A body of law whose text is set aside is still held: a reference that names it says so (issue #60).
+    [...definitions.values()].filter((definition) => !bodiesOfLaw.some((body) => body.shortName === definition.shortName)),
   );
   // A reference a renumbering left behind is flagged, with both candidate provisions (issue #15).
   flagReferencesLeftBehind(
