@@ -86,6 +86,8 @@ export async function serve(
   let rendered = { version: versionNow(), page: render() };
   const readerPage = async () => {
     await additions.keptCopies.check(additions.keptFingerprints());
+    // Another copy of the tool may have received a suggestion since the page was last rendered.
+    await suggestions.refresh();
     if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: render() };
     return rendered.page;
   };

@@ -69,8 +69,11 @@ export class Suggestions {
   /** The body of law each provision and rule group the Library holds belongs to, by its identity. */
   private readonly held: Map<string, string>;
   private readonly files: PlainFiles<SuggestionsFile>;
+  /** The short name of every body of law the Library holds, each with a file. */
+  private readonly shortNames: string[];
 
   private constructor(libraryDir: string, library: Library) {
+    this.shortNames = library.bodiesOfLaw.map((body) => body.shortName);
     this.held = new Map(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => [formatIdentity(n.identity), body.shortName] as const)));
     this.files = new PlainFiles(libraryDir, {
       folder: SUGGESTIONS_FOLDER,
@@ -85,8 +88,17 @@ export class Suggestions {
   /** Reads the suggestions file of each body of law the Library holds. A missing file is a body of law with no suggestions. */
   static async read(libraryDir: string, library: Library): Promise<Suggestions> {
     const suggestions = new Suggestions(libraryDir, library);
-    await suggestions.files.read(library.bodiesOfLaw.map((body) => body.shortName));
+    await suggestions.files.read(suggestions.shortNames);
     return suggestions;
+  }
+
+  /**
+   * Reads every file again, before the Reader shows them: another copy of the
+   * tool may have received a suggestion since, and a file may have been
+   * damaged or put right by hand.
+   */
+  refresh(): Promise<void> {
+    return this.files.refresh(this.shortNames);
   }
 
   /** Rises at every change, so a page rendered before it can be rendered again. */

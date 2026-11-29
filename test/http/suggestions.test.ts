@@ -335,6 +335,51 @@ test("an unreadable suggestions file is reported and left as it is, and the Read
   assert.equal(fetched.address, "huertos 6");
 });
 
+test("a suggestion another copy of the tool receives shows in this copy's Reader at the next page load", async (t) => {
+  const library = await copyOfFixture();
+  const shown = await startTool(library);
+  t.after(() => shown.stop());
+  const other = await startTool(library);
+  t.after(() => other.stop());
+  assert.equal(trayOf(cardOf(await readerPage(shown), "huertos 6")), undefined, "none yet");
+
+  const agent = await connect(other, t);
+  assert.deepEqual(await suggest(agent), { text: RECEIVED, isError: false });
+
+  const page = await readerPage(shown);
+  assert.equal(trayOf(cardOf(page, "huertos 6"))?.summary, "Suggestions from agents, unchecked (1)");
+  assert.deepEqual(waitingOf(page), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "#huertos-6" });
+});
+
+test("a suggestions file damaged while the tool runs is reported at the next page load, its suggestions are no longer shown, and everything else keeps serving", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const agent = await connect(tool, t);
+  await suggest(agent);
+  await suggest(agent, { address: "riego 3" });
+  assert.equal(trayOf(cardOf(await readerPage(tool), "huertos 6"))?.summary, "Suggestions from agents, unchecked (1)");
+
+  const file = join(library, "suggestions", "huertos.json");
+  const damaged = (await readFile(file, "utf8")).replace('"cases"', '"casos"');
+  await writeFile(file, damaged);
+
+  const page = await readerPage(tool);
+  const section = /<section class="body-of-law" data-body-of-law="huertos">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+  assert.match(section, /<p class="problem">The agents' suggestions file for this body of law could not be read: it has a field the tool does not know: &quot;casos&quot;\. None of its suggestions are shown/);
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "what the file held before is no longer shown");
+  assert.equal(trayOf(cardOf(page, "riego 3"))?.summary, "Suggestions from agents, unchecked (1)", "the other body of law's still are");
+  assert.deepEqual(waitingOf(page), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "#riego-3" });
+  assert.equal(JSON.parse((await call(agent, "get_provision", { address: "huertos 6" })).text).address, "huertos 6");
+  assert.equal(await readFile(file, "utf8"), damaged, "left as it is");
+
+  // Once it is put right, it shows again.
+  await writeFile(file, damaged.replace('"casos"', '"cases"'));
+  const mended = await readerPage(tool);
+  assert.equal(trayOf(cardOf(mended, "huertos 6"))?.summary, "Suggestions from agents, unchecked (1)");
+  assert.doesNotMatch(mended, /suggestions file for this body of law could not be read/);
+});
+
 test("a suggestion filed under another body of law is reported, kept in its file and not shown: each file vouches for its own body of law", async (t) => {
   const library = await copyOfFixture();
   await mkdir(join(library, "suggestions"));
