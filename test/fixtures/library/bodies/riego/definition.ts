@@ -97,11 +97,12 @@ const definition: BodyOfLawDefinition = {
         examples: [{ phrase: "dicha norma", names: [] }],
       },
       // An Artículo of huertos named by the L.P.R.A. cite its heading prints (issue #61). No line of
-      // this text names one; tests add one to a copy.
+      // this text names one; tests add one to a copy. A number that runs on, as 103A, 103.1 or 103-1,
+      // is another number: the cite ends where its number does, before a sentence's punctuation.
       {
         name: "An article of the Ley de Huertos by its L.P.R.A. cite",
         reads: "second cite",
-        pattern: /\b(?<cite>\d+\s+L\.P\.R\.A\.\s+sec\.\s+\d+[a-z]?)/u,
+        pattern: /\b(?<cite>\d+\s+L\.P\.R\.A\.\s+sec\.\s+\d+[a-z]?)(?![\p{L}\p{N}]|[.-][\p{L}\p{N}])/u,
         examples: [{ phrase: "99 L.P.R.A. sec. 103", names: ["99 L.P.R.A. sec. 103"] }],
       },
       {

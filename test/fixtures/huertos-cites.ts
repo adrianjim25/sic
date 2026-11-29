@@ -83,7 +83,18 @@ export const RESPACED_CITES: [string, string][] = [
  * Cites in a declared style with a number no provision carries: Artículo 5
  * prints none, nothing is in title 98, and a number must match exactly.
  */
-export const CITES_NOT_HELD = ["99 L.P.R.A. § 105", "98 L.P.R.A. § 103", "99 LPRA sec. 1030", "99 L.P.R.A. sec. 10", "99 L.P.R.A. § 0103", "99 L.P.R.A. § 104A"];
+export const CITES_NOT_HELD = [
+  "99 L.P.R.A. § 105",
+  "98 L.P.R.A. § 103",
+  "99 LPRA sec. 1030",
+  "99 L.P.R.A. sec. 10",
+  "99 L.P.R.A. § 0103",
+  "99 L.P.R.A. § 104A",
+  // A number that runs on past a held section is another number.
+  "99 LPRA sec. 103A",
+  "99 L.P.R.A. § 103.1",
+  "99 L.P.R.A. sec. 103-1",
+];
 
 /** Words that are no cite in a declared style, though each is near one. Each reaches nothing. */
 export const UNDECLARED_STYLES = [
@@ -102,12 +113,27 @@ const RIEGO_NORMA_1 = "Estas normas rigen el riego de las parcelas comunitarias.
 /** Norma 1 as a copy prints it, naming Artículo 3 of huertos by its cite in the Rules' style. */
 export const NAMED_BY_CITE = "Estas normas rigen el riego de las parcelas comunitarias, según el 99 L.P.R.A. sec. 103.\n";
 
+/** Norma 1 naming, in the Rules' style, numbers that run on past Artículo 3's section 103: none is its cite. */
+export const NUMBERS_RUNNING_ON = ["99 L.P.R.A. sec. 103A", "99 L.P.R.A. sec. 103.1", "99 L.P.R.A. sec. 103-1"];
+
+/** Norma 1's words, naming `cite` and ending with `after`. */
+export function norma1Naming(cite: string, after = "."): string {
+  return `Estas normas rigen el riego de las parcelas comunitarias, según el ${cite}${after}\n`;
+}
+
 /**
  * A copy of the fixture library with huertos' cites, whose riego base text
  * prints `norma1` in place of Norma 1's words, signed with the test passphrase.
+ * `changeDefinition` changes riego's definition in the copy; a definition is
+ * not signed.
  */
-export async function copyOfFixtureWithCiteReference(norma1: string = NAMED_BY_CITE): Promise<string> {
+export async function copyOfFixtureWithCiteReference(
+  norma1: string = NAMED_BY_CITE,
+  changeDefinition: (definition: string) => string = (definition) => definition,
+): Promise<string> {
   const library = await copyOfFixtureWithCites();
+  const definition = join(library, "bodies", "riego", "definition.ts");
+  await writeFile(definition, changeDefinition(await readFile(definition, "utf8")));
   const baseText = join(library, "bodies", "riego", "texto.txt");
   const text = await readFile(baseText, "utf8");
   assert.equal(text.split(RIEGO_NORMA_1).length, 2, "riego's text holds Norma 1's words once");

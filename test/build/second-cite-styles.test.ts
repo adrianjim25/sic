@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { buildLibrary } from "../../src/library/build.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
 import { copyOfFixtureWithMercados } from "../fixtures/mercados-copy.ts";
-import { copyOfFixtureWithCiteReference, copyOfFixtureWithCites } from "../fixtures/huertos-cites.ts";
+import { NUMBERS_RUNNING_ON, copyOfFixtureWithCiteReference, copyOfFixtureWithCites, norma1Naming } from "../fixtures/huertos-cites.ts";
 
 test("a cross-reference that names a provision of another body of law by its second cite resolves to it, on the cite's own words", async () => {
   const { library, checkReport } = await buildLibrary(await copyOfFixtureWithCiteReference());
@@ -118,4 +118,85 @@ test("the built body of law keeps the written styles its definition declares; on
     "{title} LPRA sec. {section}",
   ]);
   assert.equal("secondCiteStyles" in (library.bodiesOfLaw.find((b) => b.shortName === "riego") ?? {}), false);
+});
+
+test("two provisions of two bodies of law carrying the same cite clash though their bodies declare no written style in common", async () => {
+  // Huertos accepts its cites only in the compilation's style; mercados only in the Judiciary's.
+  const library = await copyOfFixtureWithMercados(["Sección 1.4.- Otra sección. (99 L.P.R.A. § 101)", "    Texto."], { into: await copyOfFixtureWithCites() });
+  await keepOnlyStyle(join(library, "bodies", "huertos", "definition.ts"), "{title} L.P.R.A. § {section}");
+  await keepOnlyStyle(join(library, "bodies", "mercados", "definition.ts"), "{title} LPRA sec. {section}");
+  const { library: built, checkReport } = await buildLibrary(library);
+  assert.deepEqual(built.bodiesOfLaw.map((b) => b.shortName), ["riego"]);
+  for (const shortName of ["huertos", "mercados"]) {
+    const problem = checkReport.bodiesOfLaw.find((r) => r.shortName === shortName)?.problem ?? "";
+    assert.match(problem, /huertos 1 and mercados 1\.4 would carry the same L\.P\.R\.A\. cite, 99 L\.P\.R\.A\. § 101\./, `${shortName}: ${problem}`);
+  }
+});
+
+/** Changes a fixture definition in a copy so that it declares one written style only. */
+async function keepOnlyStyle(path: string, style: string): Promise<void> {
+  const definition = await readFile(path, "utf8");
+  const changed = definition.replace(/styles: \[[^\]]*\]/u, `styles: [${JSON.stringify(style)}]`);
+  assert.notEqual(changed, definition);
+  await writeFile(path, changed);
+}
+
+/** Riego's Norma 1 as built, with its words naming `cite` and ending with `after`, perhaps under a changed definition. */
+async function norma1(cite: string, after = ".", changeDefinition?: (definition: string) => string) {
+  const { library, checkReport } = await buildLibrary(await copyOfFixtureWithCiteReference(norma1Naming(cite, after), changeDefinition));
+  const riego = library.bodiesOfLaw.find((b) => b.shortName === "riego");
+  const huertos3 = library.bodiesOfLaw.find((b) => b.shortName === "huertos")?.provisions.find((p) => p.address.number === "3");
+  return { provision: riego?.provisions.find((p) => p.address.number === "1"), huertos3, report: checkReport.bodiesOfLaw.find((r) => r.shortName === "riego") };
+}
+
+/** Every address a provision's references link to. */
+function linkedFrom(provision: { crossReferences: { kind: string; targets?: { address: { bodyOfLaw: string; number: string } }[] }[] } | undefined): string[] {
+  return (provision?.crossReferences ?? []).flatMap((r) => (r.kind === "refers" ? (r.targets ?? []).map((t) => `${t.address.bodyOfLaw} ${t.address.number}`) : []));
+}
+
+test("a number that runs on past a held section, as 103A, 103.1 or 103-1, names no provision by cite", async () => {
+  for (const cite of NUMBERS_RUNNING_ON) {
+    const { provision } = await norma1(cite);
+    assert.deepEqual(linkedFrom(provision), [], cite);
+  }
+});
+
+test("a cite followed by a sentence's punctuation still names its provision", async () => {
+  for (const after of [".", ",", ";", ")"]) {
+    const { provision } = await norma1("99 L.P.R.A. sec. 103", `${after} y nada más.`);
+    assert.deepEqual(linkedFrom(provision), ["huertos 3"], `followed by "${after}"`);
+  }
+});
+
+test("even under a pattern that stops short of a number's end, a number that runs on links nothing, and the check report lists it", async () => {
+  // The fixture's pattern refuses a number that runs on; this one, without its last guard, would take "103" of "103A".
+  const withoutGuard = (definition: string) => {
+    const changed = definition.replace(/\(\?!\[\\p\{L\}\\p\{N\}\]\|\[\.-\]\[\\p\{L\}\\p\{N\}\]\)/u, "");
+    assert.notEqual(changed, definition, "the fixture's pattern ends with its guard");
+    return changed;
+  };
+  for (const [cite, runsOn] of [["99 L.P.R.A. sec. 103A", "99 L.P.R.A. sec. 103A"], ["99 L.P.R.A. sec. 103.1", "99 L.P.R.A. sec. 103.1"], ["99 L.P.R.A. sec. 103-1", "99 L.P.R.A. sec. 103-1"]]) {
+    const { provision, report } = await norma1(cite, ".", withoutGuard);
+    assert.deepEqual(linkedFrom(provision), [], cite);
+    assert.deepEqual(
+      provision?.crossReferences.map((r) => (r.kind === "cite not held" ? r.cite : r.kind)),
+      [runsOn],
+      cite,
+    );
+    assert.deepEqual(report?.crossReferences?.citesNotHeld, [{ from: "riego 1", words: "99 L.P.R.A. sec. 103" }], cite);
+  }
+  // A sentence's period after the number is no part of it.
+  assert.deepEqual(linkedFrom((await norma1("99 L.P.R.A. sec. 103", ". Fin.", withoutGuard)).provision), ["huertos 3"]);
+});
+
+test("two provisions carrying the same numbers in a written style both bodies declare clash, though the bodies name the cite differently", async () => {
+  const library = await copyOfFixtureWithMercados(["Sección 1.4.- Otra sección. (99 L.P.R.A. § 101)", "    Texto."], { into: await copyOfFixtureWithCites() });
+  const path = join(library, "bodies", "mercados", "definition.ts");
+  const definition = await readFile(path, "utf8");
+  const changed = definition.replace('name: "L.P.R.A.",', 'name: "LPRA",');
+  assert.notEqual(changed, definition);
+  await writeFile(path, changed);
+  const { library: built, checkReport } = await buildLibrary(library);
+  assert.deepEqual(built.bodiesOfLaw.map((b) => b.shortName), ["riego"]);
+  assert.match(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.problem ?? "", /huertos 1 and mercados 1\.4 would carry the same L\.P\.R\.A\. cite/);
 });

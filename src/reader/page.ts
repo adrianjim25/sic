@@ -327,8 +327,9 @@ export function withNotice(page: string, notice: string): string {
 /**
  * The answer to a typed jump that lands on no card (issue #58): nothing was
  * typed, the Library holds no body of law with the short name typed, the
- * body named or being read has no provision with that number, or no
- * provision carries the second cite typed (issue #61). Never a near guess.
+ * body named or being read has no provision with that number, no provision
+ * carries the second cite typed, or the words are none of these (issue #61).
+ * Never a near guess.
  * The page's boxes stay on the body that was being read.
  */
 export function renderJumpAnswer(build: LibraryBuild, jumped: Exclude<Jump, { kind: "found" }>, reading: string | undefined): string {
@@ -339,7 +340,9 @@ export function renderJumpAnswer(build: LibraryBuild, jumped: Exclude<Jump, { ki
         ? noSuchBody(build, jumped.shortName)
         : jumped.kind === "cite not held"
           ? escapeHtml(citeNotHeld(jumped.cite, jumped.name))
-          : `No provision is numbered “${escapeHtml(jumped.number)}” in ${escapeHtml(jumped.body.title)}.`;
+          : jumped.kind === "not reached"
+            ? `“${escapeHtml(jumped.typed)}” is not a provision number in ${escapeHtml(jumped.body.title)}, an address, or a second cite in a written style the Library accepts.`
+            : `No provision is numbered “${escapeHtml(jumped.number)}” in ${escapeHtml(jumped.body.title)}.`;
   const back = reading === undefined ? backToReader : `<p><a href="${escapeHtml(readerHref(reading, firstBodyOf(build)))}">Back to the Reader</a></p>`;
   return renderPage("Jump", `<p class="nothing-found">${what} The Reader has not moved.</p>\n${back}`, registersOf(build), "", "", mastheadOf(build, reading));
 }

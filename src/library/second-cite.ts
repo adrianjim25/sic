@@ -89,34 +89,52 @@ export function findByCite(bodies: readonly BuiltBodyOfLaw[], typed: string): Ci
 }
 
 /**
- * Every two provisions or rule groups, in the bodies of law given, that one
- * typed cite would reach: the same title and section, in a written style
- * both bodies of law declare, spacing apart. Each comes with what to say.
+ * Every two provisions or rule groups, in the bodies of law given, that
+ * carry the same cite: the same title and section in the same citation
+ * system, which the cite's name gives ("L.P.R.A."), whatever written styles
+ * their bodies of law declare; or the same title and section in a written
+ * style both declare, whatever they name the cite, since one typed cite would
+ * reach both. Each comes with what to say.
  */
 export function citeClashes(bodies: readonly BuiltBodyOfLaw[]): { shortNames: string[]; problem: string }[] {
   const carriers = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
   const clashes = new Map<string, { shortNames: string[]; problem: string }>();
   for (const body of bodies) {
-    for (const style of body.secondCiteStyles ?? []) {
-      for (const numbered of [...body.ruleGroups, ...body.provisions]) {
-        const cite = numbered.secondCite;
-        if (!cite) continue;
-        const key = [style.replace(/\s+/g, ""), cite.title, cite.section].join("\u0000");
+    const name = body.secondCiteName;
+    if (name === undefined) continue;
+    for (const numbered of [...body.ruleGroups, ...body.provisions]) {
+      const cite = numbered.secondCite;
+      if (!cite) continue;
+      const ways = [`name ${name}`, ...(body.secondCiteStyles ?? []).map((style) => `style ${style.replace(/\s+/g, "")}`)];
+      for (const way of ways) {
+        const key = [way, cite.title, cite.section].join("\u0000");
         const first = carriers.get(key);
         if (!first) {
           carriers.set(key, { body, numbered });
           continue;
         }
-        const [a, b] = [formatAddress(first.numbered.address), formatAddress(numbered.address)];
-        if (a === b || clashes.has(`${a}\u0000${b}`)) continue;
-        clashes.set(`${a}\u0000${b}`, {
+        const pair = `${formatAddress(first.numbered.address)} and ${formatAddress(numbered.address)}`;
+        if (clashes.has(pair)) continue;
+        // Named in the first carrier's first written style.
+        const style = first.body.secondCiteStyles?.[0];
+        clashes.set(pair, {
           shortNames: [...new Set([first.body.shortName, body.shortName])],
-          problem: `${a} and ${b} would carry the same ${body.secondCiteName ?? "second"} cite, ${written(style, cite)}. A second cite must reach one provision; check both headings against the PDF.`,
+          problem: `${pair} would carry the same ${first.body.secondCiteName ?? name} cite, ${style === undefined ? cite.printed : written(style, cite)}. A second cite must reach one provision; check both headings against the PDF.`,
         });
       }
     }
   }
   return [...clashes.values()];
+}
+
+/**
+ * Whether the words right after a cite continue its last number, as "A" or
+ * ".1" or "-1" continue "103" in "103A", "103.1" and "103-1": then the words
+ * write another number, and name no provision that carries 103. A sentence's
+ * punctuation, a space or the end of the words does not continue it.
+ */
+export function numberRunsOn(after: string): string | undefined {
+  return /^(?:[\p{L}\p{N}]|[.\-](?=[\p{L}\p{N}]))+/u.exec(after)?.[0];
 }
 
 /** A written style in pieces. Its words keep no spaces: spacing is forgiven between any two of their characters. */

@@ -14,7 +14,7 @@ import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferencePattern, IncisoForm } from "./definition.ts";
-import { findByCite } from "./second-cite.ts";
+import { findByCite, numberRunsOn } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
 export interface Place {
@@ -251,7 +251,7 @@ export function linkCrossReferences(
 
           let reference: CrossReference | undefined;
           if (match.pattern.reads === "second cite") {
-            reference = byCite(match, base, paragraph, heldBodies);
+            reference = byCite(match, base, paragraph, text, heldBodies);
             if (reference.kind === "cite not held") report.citesNotHeld?.push({ from, words: match.words });
           } else if (match.pattern.reads === "points back") {
             reference = { ...base, kind: "points back" };
@@ -440,8 +440,11 @@ class HeldBody {
  * definition declares, on the cite's own words (issue #61); or that no held
  * provision carries it.
  */
-function byCite(match: Match, base: { words: string; at: Place; pattern: string }, paragraph: number, bodies: readonly BuiltBodyOfLaw[]): CrossReference {
+function byCite(match: Match, base: { words: string; at: Place; pattern: string }, paragraph: number, text: string, bodies: readonly BuiltBodyOfLaw[]): CrossReference {
   const cite = match.groups.cite ?? { text: match.words, start: match.start };
+  // A pattern that stops short of the end of a number, as at "103" of "103A", names no provision that carries 103.
+  const runsOn = numberRunsOn(text.slice(cite.start + cite.text.length));
+  if (runsOn !== undefined) return { ...base, kind: "cite not held", cite: cite.text + runsOn };
   const found = findByCite(bodies, cite.text);
   if (found?.kind !== "found") return { ...base, kind: "cite not held", cite: cite.text };
   const at = { paragraph, start: cite.start, end: cite.start + cite.text.length };

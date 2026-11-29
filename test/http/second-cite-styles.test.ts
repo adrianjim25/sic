@@ -12,10 +12,12 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import {
   CITES_NOT_HELD,
+  NUMBERS_RUNNING_ON,
   RESPACED_CITES,
   UNDECLARED_STYLES,
   WRITTEN_CITES,
   copyOfFixtureWithCiteReference,
+  norma1Naming,
 } from "../fixtures/huertos-cites.ts";
 import { cardOf, visibleText } from "./cards.ts";
 import { startTool } from "./tool.ts";
@@ -188,4 +190,26 @@ test("words far longer than any cite reach nothing, at once, by jump or by agent
   assert.match(said(await call("get_provision", { address: long(20_000) })), /^No provision or rule group has the address/u);
   assert.match(said(await call("check_quote", { address: long(20_000), words: "Junta" })), /No words were checked\.$/u);
   assert.ok(Date.now() - started < 5_000, `answered in ${Date.now() - started} ms`);
+});
+
+test("a number that runs on past a held section links to nothing, and adds nothing to that provision's \"Referred to by\"", async (t) => {
+  for (const cite of NUMBERS_RUNNING_ON) {
+    const other = await startTool(await copyOfFixtureWithCiteReference(norma1Naming(cite)));
+    t.after(() => other.stop());
+    const riego = await (await fetch(new URL("/?body=riego", other.url))).text();
+    assert.doesNotMatch(cardOf(riego, "riego 1"), /<a\b[^>]*class="xref/, cite);
+    const huertos = await (await fetch(new URL("/", other.url))).text();
+    const referredTo = /<div\b[^>]*class="referred-to-by"[^>]*>([\s\S]*?)<\/div>/.exec(cardOf(huertos, "huertos 3"));
+    assert.match(visibleText(referredTo?.[1] ?? ""), /Referred to by: none/, cite);
+  }
+});
+
+test("words in no declared style, typed in the jump box, are not described as a number of the body being read", async () => {
+  const response = await jump("99 LPRA § 103", "riego");
+  assert.equal(response.status, 404);
+  const page = visibleText(await response.text());
+  assert.ok(
+    page.includes("“99 LPRA § 103” is not a provision number in Reglamento de Riego de los Huertos de Villa Inventada, an address, or a second cite in a written style the Library accepts. The Reader has not moved."),
+    page,
+  );
 });

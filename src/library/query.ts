@@ -39,6 +39,8 @@ export type Jump =
   | { kind: "nothing typed" }
   | { kind: "no such body"; shortName: string }
   | { kind: "not held"; number: string; body: BuiltBodyOfLaw }
+  /** Words with a space in them that are no number, address or name of a body of law, nor a cite in a declared written style, such as "3 LPRA § 9655". */
+  | { kind: "not reached"; typed: string; body: BuiltBodyOfLaw }
   /** A second cite in a declared written style that no provision carries (issue #61). */
   | Extract<CiteAnswer, { kind: "cite not held" }>;
 
@@ -60,7 +62,8 @@ export function jumpTarget(library: Library, typed: string, reading: BuiltBodyOf
   const cited = findByCite(library.bodiesOfLaw, trimmed);
   if (cited) return cited;
   const named = /^(\p{L}[\p{L}\p{N}_-]*) (.+)$/u.exec(trimmed);
-  if (!named) return { kind: "not held", number: here, body: reading };
+  // No provision number holds a space: words that do, and name no body of law, are no number at all.
+  if (!named) return /\s/u.test(here) ? { kind: "not reached", typed: here, body: reading } : { kind: "not held", number: here, body: reading };
   const [, first, rest] = named;
   const byShortName = library.bodiesOfLaw.find((body) => body.shortName === first);
   if (byShortName) {
