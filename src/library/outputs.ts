@@ -300,6 +300,10 @@ function formatCrossReferences(report: NonNullable<BaseTextReport["crossReferenc
     "Outside references, to bodies of law the Library does not hold:",
     report.outside?.map(({ from, words, body }) => `- ${from}: "${words}" names ${body}`),
   );
+  list(
+    "Second cites named that no provision in the Library carries in a declared written style. Check each against the PDF:",
+    report.citesNotHeld?.map(({ from, words }) => `- ${from}: "${words}"`),
+  );
   return out;
 }
 

@@ -14,9 +14,13 @@ const MERCADOS = fileURLToPath(new URL("./layout-library/bodies/mercados", impor
 // The last line of words on mercados' second page.
 const LAST_LINE = " (b) El Alcalde podrá extender el horario en días de fiesta.\n";
 
-/** A copy of the fixture library with mercados in it, `lines` added after its last provision, each printed a column further right as that page is. */
-export async function copyOfFixtureWithMercados(lines: string[] = []): Promise<string> {
-  const library = await copyOfFixture();
+/**
+ * A copy of the fixture library with mercados in it, `lines` added after its
+ * last provision, each printed a column further right as that page is. With
+ * `into`, mercados is added to that copy of the fixture library instead.
+ */
+export async function copyOfFixtureWithMercados(lines: string[] = [], { into }: { into?: string } = {}): Promise<string> {
+  const library = into ?? (await copyOfFixture());
   const folder = join(library, "bodies", "mercados");
   await cp(MERCADOS, folder, { recursive: true });
   const baseText = join(folder, "texto.txt");

@@ -74,6 +74,14 @@ _Avoid_: ID, key, permalink
 The section of Leyes de Puerto Rico Anotadas under which a provision of a statute is codified, such as 3 L.P.R.A. § 9655. It is a second way to name the provision and is not its address.
 _Avoid_: alias, code section, alternate ID
 
+**Second cite**:
+A cite a body of law's base text prints in a provision's heading besides its address, such as the L.P.R.A. cite. The definition names it and gives the pattern of the printed cite. A provision can be reached by it, but the tool always names the provision by its address.
+_Avoid_: alias, alternate address
+
+**Written style**:
+One way a second cite is written, declared in the definition with the places of its numbers, such as "{title} L.P.R.A. § {section}" or "{title} LPRA sec. {section}". A cite reaches a provision only in a declared written style, with its numbers exactly; spacing may differ.
+_Avoid_: format, variant
+
 **Provision identity**:
 What stays the same about a provision when a law renumbers it: the body of law, the number it had when it first entered the Library, and the source that brought it in.
 _Avoid_: ID, key, internal identifier

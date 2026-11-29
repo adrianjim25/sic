@@ -124,6 +124,17 @@ export interface SecondCiteForm {
    * next, so long as that line holds nothing else.
    */
   pattern: string;
+  /**
+   * Each written style a cite is accepted in, by a typed jump, an agent's
+   * fetch or quote check, and a cross-reference pattern that reads a second
+   * cite (issue #61): the cite as written, with `{title}` and `{section}`
+   * where its numbers go, each once and with words between them, as
+   * "{title} L.P.R.A. § {section}". A cite reaches a provision when it writes
+   * one of these styles with that provision's numbers exactly; spacing may
+   * differ anywhere but inside a number, and nothing else is forgiven. At
+   * least one.
+   */
+  styles: readonly string[];
 }
 
 /** The words that open and close a compiler's note, exactly as printed: "[Nota:" and "]". */
@@ -271,6 +282,8 @@ export type WhereItApplies = "body of law" | "defining provision";
  * - `body`: the name of a body of law. When it is not a name the Library holds
  *   (a definition's title or `citedAs`), what the words name is an outside
  *   reference.
+ * - `cite`: a provision's second cite, read by a pattern that reads
+ *   "second cite".
  *
  * Wherever two items stand apart by words that `range` matches whole, they are
  * the two ends of a range, expanded against the Library's own order and never
@@ -328,6 +341,16 @@ export type CrossReferencePattern =
   | (PatternBase & {
       /** Words that point back to an earlier reference, such as "the said provision". They are listed, never linked. */
       reads: "points back";
+    })
+  | (PatternBase & {
+      /**
+       * A provision of a body of law the Library holds, named by its second
+       * cite in the group `cite`, as "3 L.P.R.A. sec. 9655" (issue #61). The
+       * cite must be one a held provision carries, in a written style its
+       * body of law's definition declares. Each example's `names` gives the
+       * cite as written.
+       */
+      reads: "second cite";
     });
 
 interface PatternBase {

@@ -8,6 +8,7 @@
 // nearest ones (issue #1, "Verbatim, or nothing").
 
 import type { BuiltBodyOfLaw, Library, NumberedText } from "./build.ts";
+import { findByCite, type CiteAnswer } from "./second-cite.ts";
 
 /** A provision or rule group, with the body of law that holds it. */
 export interface Found {
@@ -37,15 +38,20 @@ export type Jump =
   | { kind: "found"; found: Found }
   | { kind: "nothing typed" }
   | { kind: "no such body"; shortName: string }
-  | { kind: "not held"; number: string; body: BuiltBodyOfLaw };
+  | { kind: "not held"; number: string; body: BuiltBodyOfLaw }
+  /** Words with a space in them that are no number, address or name of a body of law, nor a cite in a declared written style, such as "3 LPRA § 9655". */
+  | { kind: "not reached"; typed: string; body: BuiltBodyOfLaw }
+  /** A second cite in a declared written style that no provision carries (issue #61). */
+  | Extract<CiteAnswer, { kind: "cite not held" }>;
 
 /**
  * Where a jump typed while reading a body of law lands: a number in the body
  * being read, with its provision word or without; an address with a short
  * name from any body, such as "lpau 3.14"; or a number after another body's
- * provision word, when exactly one body uses that word.
- * Never a near guess: a short name the Library does not hold, or a number the
- * body named does not have, is said so.
+ * provision word, when exactly one body uses that word; or a provision's
+ * second cite, in a written style its body of law declares (issue #61).
+ * Never a near guess: a short name the Library does not hold, a number the
+ * body named does not have, or a cite no provision carries, is said so.
  */
 export function jumpTarget(library: Library, typed: string, reading: BuiltBodyOfLaw): Jump {
   const trimmed = typed.trim().replace(/\s+/g, " ");
@@ -53,8 +59,11 @@ export function jumpTarget(library: Library, typed: string, reading: BuiltBodyOf
   const here = withoutProvisionWord(trimmed, reading.provisionWord);
   const inReading = numberedIn(reading, here);
   if (inReading) return { kind: "found", found: { body: reading, numbered: inReading } };
+  const cited = findByCite(library.bodiesOfLaw, trimmed);
+  if (cited) return cited;
   const named = /^(\p{L}[\p{L}\p{N}_-]*) (.+)$/u.exec(trimmed);
-  if (!named) return { kind: "not held", number: here, body: reading };
+  // No provision number holds a space: words that do, and name no body of law, are no number at all.
+  if (!named) return /\s/u.test(here) ? { kind: "not reached", typed: here, body: reading } : { kind: "not held", number: here, body: reading };
   const [, first, rest] = named;
   const byShortName = library.bodiesOfLaw.find((body) => body.shortName === first);
   if (byShortName) {
