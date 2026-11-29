@@ -25,3 +25,20 @@ export function unescapeHtml(html: string): string {
 export function visibleText(html: string): string {
   return unescapeHtml(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
 }
+
+/** The two fixture bodies of law, each read on its own page of the Reader (issue #58). */
+export const FIXTURE_BODIES = ["huertos", "riego"] as const;
+
+/**
+ * Every fixture body of law's Reader page, one after another, for a test that
+ * reads cards from both bodies: since issue #58 the Reader shows one body of
+ * law per page, "/" for the first and "/?body=<short name>" for another.
+ */
+export async function everyBodyPage(url: string): Promise<string> {
+  const pages = await Promise.all(FIXTURE_BODIES.map(async (shortName) => {
+    const response = await fetch(new URL(shortName === FIXTURE_BODIES[0] ? "/" : `/?body=${shortName}`, url));
+    assert.equal(response.status, 200, shortName);
+    return response.text();
+  }));
+  return pages.join("\n");
+}

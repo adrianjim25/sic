@@ -26,7 +26,7 @@ import { relative } from "node:path";
 import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
-import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
+import { findByAddress, findByNumber, jumpTarget, searchWords, type Jump } from "./library/query.ts";
 import { notTheCopySeen, samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
 import { CANNOT_BE_ACCEPTED_UNSEEN, noLongerWaiting, type Decision, type Opened, type Suggestions } from "./library/suggestions.ts";
 import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
@@ -43,9 +43,15 @@ import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
   anchorOf,
+  cardHref,
+  firstBodyOf,
+  holdsBody,
+  notServedReason,
   quoteOnPage,
   renderAdditionAnswer,
   renderJumpAnswer,
+  renderNoSuchBody,
+  renderNotServedAnswer,
   renderOpenedNotice,
   renderReaderPage,
   renderSearchAnswer,
@@ -91,20 +97,27 @@ export async function serve(
   // The page is rendered again only after the lawyer changes an addition, an agent leaves a suggestion,
   // a kept copy is found changed, or the amendment watch starts or ends a check.
   const versionNow = () => `${additions.version}/${suggestions.version}/${additions.keptCopies.version}/${amendmentWatch.version}/${amendmentWatch.isRunning}`;
-  const render = (quote?: QuoteOnPage, shown?: string) => renderReaderPage(build, watch, additions, suggestions, quote, shown, amendmentWatch.isRunning);
-  let rendered = { version: versionNow(), page: render() };
+  const render = (reading: string | undefined, quote?: QuoteOnPage, shown?: string) => renderReaderPage(build, watch, additions, suggestions, reading, quote, shown, amendmentWatch.isRunning);
+  // Each body of law's page as last rendered, by its short name (issue #58).
+  const rendered = new Map<string | undefined, { version: string; page: string }>();
   // A kept copy is served while a pinned case or a pending suggestion names it.
   const keptFingerprints = () => [...additions.keptFingerprints(), ...suggestions.keptFingerprints()];
-  const readerPage = async () => {
+  const readerPage = async (reading: string | undefined) => {
     // Another copy of the tool may have received a suggestion, or the lawyer may have changed an addition through
     // it, since the page was last rendered (#69, #77). An unchanged file is not parsed again; a damaged one is
     // reported, and nothing from it shown.
     await suggestions.refresh();
     await additions.refresh();
     await additions.keptCopies.check(keptFingerprints());
-    if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: render() };
-    return rendered.page;
+    const last = rendered.get(reading);
+    if (last?.version === versionNow()) return last.page;
+    const page = render(reading);
+    rendered.set(reading, { version: versionNow(), page });
+    return page;
   };
+  // Where a card is: "/#rpc-52.2" for the first body of law held, "/?body=lpau#lpau-3.14" for another.
+  const first = firstBodyOf(build);
+  const cardAt = (held: Held | undefined, fields: [string, string][] = []) => (held ? cardHref(held.numbered.address, first, fields) : undefined);
   const registers = registersOf(build);
   const notices = supersededNoticesOf(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
@@ -205,22 +218,37 @@ export async function serve(
     } else if (path.startsWith("/page/")) {
       void renderOfficialPage(build, path, response);
     } else if (path === "/jump") {
-      jump(response, target.searchParams.get("to") ?? "");
+      jump(response, target.searchParams.get("to") ?? "", target.searchParams.get("in") ?? undefined);
     } else if (path === "/search") {
-      send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? ""), registers, notices));
+      // A search covers the body of law named, or every one when none is named or "all" is (issue #58).
+      const scope = target.searchParams.get("in") ?? "all";
+      const only = scope === "all" ? undefined : scope;
+      if (only !== undefined && !holdsBody(build, only)) send(response, 404, "text/html; charset=utf-8", renderNoSuchBody(build, only));
+      else if (only !== undefined && notServedReason(build, only) !== undefined) send(response, 404, "text/html; charset=utf-8", renderNotServedAnswer(build, "Search", only));
+      else {
+        // The body of law the search was typed on, which the answer's boxes stay on; one the Library does not hold is left out.
+        const from = target.searchParams.get("from") ?? undefined;
+        const reading = from !== undefined && holdsBody(build, from) ? from : undefined;
+        send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(build, searchWords(build.library, target.searchParams.get("q") ?? "", only), notices, only, reading));
+      }
     } else if (path === "/") {
       void answerOrReportFailure(response, "the Reader's page", async () => {
         // Opening the Reader runs the amendment watch when its last check is more than a day old (issue #27).
         amendmentWatch.runIfStale();
+        // One body of law per page: the one named, or the one a link opens, or the first held (issue #58).
+        const named = target.searchParams.get("body") ?? undefined;
+        if (named !== undefined && !holdsBody(build, named)) return send(response, 404, "text/html; charset=utf-8", renderNoSuchBody(build, named));
         // A link or jump that opened the Reader may come with a notice of a renumbering (ADR 0003).
         const link = linkOf(target.searchParams);
+        // A link that names a provision opens its body's page, so its card is always on the page shown.
+        const reading = bodyOpenedBy(build, link) ?? named ?? first;
         const notice = target.search === "" ? "" : renderOpenedNotice(build, link);
         // A quote link's page is made for it, with the quoted words highlighted on their card; so is the page
         // shown just after a case is pinned, with its kept copy open beside its provision.
         const copy = target.searchParams.get("shown") ?? "";
-        const page = await readerPage();
-        const shown =
-          link.quote !== undefined || isFingerprint(copy) ? render(quoteOnPage(build, link), isFingerprint(copy) ? copy : undefined) : page;
+        // Read first in every case: it reads the suggestions again and checks the kept copies, which a page made for a link shows too.
+        const page = await readerPage(reading);
+        const shown = link.quote !== undefined || isFingerprint(copy) ? render(reading, quoteOnPage(build, link), isFingerprint(copy) ? copy : undefined) : page;
         send(response, 200, "text/html; charset=utf-8", withNotice(shown, notice));
       });
     } else if (path === "/reader.css") {
@@ -364,7 +392,7 @@ export async function serve(
   const writeAddition = async (request: IncomingMessage, response: ServerResponse, what: string) => {
     let draft: string | undefined;
     const refuse = (status: number, message: string, back?: Held) =>
-      send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, back?.numbered.address, registers, draft));
+      send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, cardAt(back), registers, draft));
     try {
       if (!fromTheReader(request)) {
         request.resume();
@@ -423,7 +451,7 @@ export async function serve(
         });
       }
       if (change.kind === "refused") return refuse(change.status, change.reason, from);
-      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(from.numbered.address))}`, "cache-control": "no-store" }).end();
+      response.writeHead(303, { location: cardAt(from), "cache-control": "no-store" }).end();
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Changing an addition (${what}) failed: ${error instanceof Error ? error.message : error}`);
@@ -456,8 +484,7 @@ export async function serve(
     // A copy kept for a pin that is then refused stays where it is. Copies are named by their fingerprint, so another
     // pinned case, perhaps written by another copy of the tool, may keep the same file; it is served only while one does.
     if (change.kind === "refused") return refuse(change.status, change.reason, on);
-    const shown = pinned.keptCopy ? `?shown=${pinned.keptCopy.sha256}` : "";
-    response.writeHead(303, { location: `/${shown}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
+    response.writeHead(303, { location: cardAt(on, pinned.keptCopy ? [["shown", pinned.keptCopy.sha256]] : []), "cache-control": "no-store" }).end();
   };
 
   /**
@@ -471,7 +498,7 @@ export async function serve(
    * tray say why, and that the suggestion cannot be accepted unseen.
    */
   const openSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
       if (!fromTheReader(request)) {
         request.resume();
@@ -486,8 +513,7 @@ export async function serve(
       const on = heldWithIdentity(build, form.get("identity") ?? "");
       if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was fetched.");
       const identity = formatIdentity(on.numbered.identity);
-      const backToCard = `#${encodeURIComponent(anchorOf(on.numbered.address))}`;
-      const shownAt = (sha256: string) => response.writeHead(303, { location: `/?shown=${sha256}${backToCard}`, "cache-control": "no-store" }).end();
+      const shownAt = (sha256: string) => response.writeHead(303, { location: cardAt(on, [["shown", sha256]]), "cache-control": "no-store" }).end();
       // Another copy of the tool, or a hand edit, may have changed the suggestion since the page was shown.
       await suggestions.refresh();
       const citation = (form.get("citation") ?? "").trim();
@@ -551,7 +577,7 @@ export async function serve(
    * pinning nothing twice.
    */
   const acceptSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
       if (!fromTheReader(request)) {
         request.resume();
@@ -607,7 +633,7 @@ export async function serve(
         }),
       );
       if (change.kind === "refused") return refuse(change.status, change.reason, on);
-      response.writeHead(303, { location: `/?shown=${keptCopy.sha256}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
+      response.writeHead(303, { location: cardAt(on, [["shown", keptCopy.sha256]]), "cache-control": "no-store" }).end();
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Accepting a suggested case failed: ${error instanceof Error ? error.message : error}`);
@@ -623,7 +649,7 @@ export async function serve(
    * own pages; agent access has no way to do it.
    */
   const dismissSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
       if (!fromTheReader(request)) {
         request.resume();
@@ -639,7 +665,7 @@ export async function serve(
       if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was changed.");
       const change = await suggestions.dismissCase(on.body.shortName, formatIdentity(on.numbered.identity), form.get("citation") ?? "", today());
       if (change.kind === "refused") return refuse(change.status, change.reason, on);
-      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
+      response.writeHead(303, { location: cardAt(on), "cache-control": "no-store" }).end();
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Dismissing a suggestion failed: ${error instanceof Error ? error.message : error}`);
@@ -694,7 +720,7 @@ export async function serve(
    * a dismissal, and is completed by accepting again or by removing the link.
    */
   const decideSuggestedAlsoRead = async (request: IncomingMessage, response: ServerResponse, decision: LinkDecision) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
       if (!fromTheReader(request)) {
         request.resume();
@@ -742,7 +768,7 @@ export async function serve(
         });
       }
       if (change.kind === "refused") return refuse(change.status, change.reason, from);
-      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(from.numbered.address))}`, "cache-control": "no-store" }).end();
+      response.writeHead(303, { location: cardAt(from), "cache-control": "no-store" }).end();
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Deciding on a suggested also-read link (${decision.called}) failed: ${error instanceof Error ? error.message : error}`);
@@ -767,12 +793,22 @@ export async function serve(
 
   // A number held once goes straight to its card. Any other answer is a page
   // that says what was found, and never sends the lawyer to a near guess.
-  const jump = (response: ServerResponse, typed: string) => {
-    const found = findByNumber(build.library, typed);
-    if (found.length === 1) {
-      response.writeHead(303, { location: openingAt(build, { address: formatAddress(found[0].numbered.address) }, found[0].numbered.address) }).end();
+  const jump = (response: ServerResponse, typed: string, reading: string | undefined) => {
+    // A number is looked for in the body of law being read: the one the jump box names, or the first held.
+    if (reading !== undefined && !holdsBody(build, reading)) return send(response, 404, "text/html; charset=utf-8", renderNoSuchBody(build, reading));
+    // A body of law whose text is set aside is never stood in for by another: the answer says why it serves none.
+    const shortName = reading ?? first;
+    const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
+    if (!body) return send(response, 404, "text/html; charset=utf-8", renderNotServedAnswer(build, "Jump", shortName));
+    const jumped: Jump = jumpTarget(build.library, typed, body);
+    if (jumped.kind === "no such body" && notServedReason(build, jumped.shortName) !== undefined) {
+      return send(response, 404, "text/html; charset=utf-8", renderNotServedAnswer(build, "Jump", jumped.shortName));
+    }
+    if (jumped.kind === "found") {
+      const { numbered } = jumped.found;
+      response.writeHead(303, { location: openingAt(build, { address: formatAddress(numbered.address) }, numbered.address) }).end();
     } else {
-      send(response, found.length === 0 ? 404 : 200, "text/html; charset=utf-8", renderJumpAnswer(typed, found, registers));
+      send(response, 404, "text/html; charset=utf-8", renderJumpAnswer(build, jumped, reading ?? first));
     }
   };
 
@@ -861,8 +897,9 @@ function openedFormerHolder(build: LibraryBuild, address: string | undefined) {
 
 /** Where a link or jump lands: the card, and the link itself when the Reader has a notice or quoted words to show for it. */
 function openingAt(build: LibraryBuild, link: ProvisionLink, address: { bodyOfLaw: string; number: string }): string {
+  if (link.quote === undefined && renderOpenedNotice(build, link) === "") return cardHref(address, firstBodyOf(build));
+  // The link itself names the provision, and so its body of law, whose page the Reader then shows.
   const anchor = `#${encodeURIComponent(anchorOf(address))}`;
-  if (link.quote === undefined && renderOpenedNotice(build, link) === "") return `/${anchor}`;
   const query = new URLSearchParams();
   if (link.identity !== undefined) query.set("identity", link.identity);
   if (link.address !== undefined) query.set("address", link.address);
@@ -871,6 +908,16 @@ function openingAt(build: LibraryBuild, link: ProvisionLink, address: { bodyOfLa
     query.set("quote", link.quote);
   }
   return `/?${query.toString().replace(/\+/g, "%20")}${anchor}`;
+}
+
+/**
+ * The body of law whose page a link opens: the one holding the provision its
+ * identity names, or else the one its address names by short name.
+ */
+function bodyOpenedBy(build: LibraryBuild, link: ProvisionLink): string | undefined {
+  const byIdentity = link.identity === undefined ? undefined : heldWithIdentity(build, link.identity)?.body.shortName;
+  const named = link.address?.trim().split(/\s+/)[0];
+  return byIdentity ?? (named !== undefined && holdsBody(build, named) ? named : undefined);
 }
 
 /** What a link names: an identity, an address, or both; for a quote link, the language and the words quoted as well. */

@@ -47,7 +47,9 @@ test("a base text swapped for one that does not match its signed fingerprint ser
   assert.match(visibleText(huertos), /No text of this body of law is served\. texto\.txt does not match its signed fingerprint\./);
   assert.match(tool.output(), /No text of huertos is served: texto\.txt does not match its signed fingerprint\./);
 
-  const other = /<section\b[^>]*data-body-of-law="otro"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+  // otro is read on its own page (issue #58).
+  const otroPage = await (await fetch(new URL("/?body=otro", tool.url))).text();
+  const other = /<section\b[^>]*data-body-of-law="otro"[^>]*>([\s\S]*?)<\/section>/.exec(otroPage)?.[1] ?? "";
   assert.match(other, /<article\b[^>]*data-address="otro 4-A"/, "the other base text is still served");
   assert.ok(other.includes("Tres miembros constituirán quórum."));
 });

@@ -548,7 +548,8 @@ test("a run stopped after the case was pinned and before the suggestion was mark
   assert.equal(trayOf(card), undefined, "the suggestion whose case is pinned from it waits no longer");
   assert.match(pinnedOf(card), /Began as a suggestion left by Claude Code/);
   assert.equal(waitingOf(page), "1 suggestion from an agent is waiting, unchecked. Go to the first", "only the one on riego 3 is counted");
-  assert.ok(trayOf(cardOf(page, "riego 3")), "a case pinned on another provision settles nothing here");
+  // riego is read on its own page (issue #58).
+  assert.ok(trayOf(cardOf(await readerPage(tool, "/?body=riego"), "riego 3")), "a case pinned on another provision settles nothing here");
   assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 200, "the copy is served for the pinned case");
 
   // It is not dismissed from a page shown before the run stopped: it was accepted.

@@ -19,7 +19,8 @@ import { visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const tool = await startTool(await copyOfFixtureWithRuleGroupReferences());
-const page = await (await fetch(tool.url)).text();
+// riego, the body of law with the rule group, is read on its own page (issue #58).
+const page = await (await fetch(new URL("/?body=riego", tool.url))).text();
 test.after(() => tool.stop());
 
 const MEMBERS = ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7", "2.8", "2.9", "2.10", "2.11", "2.12"];
@@ -37,7 +38,7 @@ test("a rule group's card lists its members in order, each a link to its card, a
 test("a typed jump to \"Norma 2\" lands on the rule group's card", async () => {
   // A bare "2" is also an Artículo of huertos; the Rules' own test jumps to a bare "36".
   const jump = await fetch(new URL(`/jump?to=${encodeURIComponent("Norma 2")}`, tool.url), { redirect: "manual" });
-  assert.equal(jump.headers.get("location"), "/#riego-2");
+  assert.equal(jump.headers.get("location"), "/?body=riego#riego-2");
   assert.match(page, /<div class="rule-group" id="riego-2"/);
 });
 
@@ -132,7 +133,7 @@ test("a member whose amendment is not approved arrives in its group's fetch with
 test("in the rule group's member list, a member whose amendment is not approved shows the superseded notice beside its title", async (t) => {
   const amended = await startTool(await withNorma23Replaced());
   t.after(() => amended.stop());
-  const html = await (await fetch(amended.url)).text();
+  const html = await (await fetch(new URL("/?body=riego", amended.url))).text();
   const list = /<div\b[^>]*\bdata-rule-group="riego 2"[^>]*>[\s\S]*?<ul\b[^>]*class="members"[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
   const entries = [...list.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map(([, inner]) => inner);
   const third = entries.find((e) => e.includes("Norma 2.3"));

@@ -33,13 +33,13 @@ test("the lawyer may type the provision word before the number", async () => {
 });
 
 test("an unknown number says so and does not jump to a near guess", async () => {
-  // The fixture has 4 and 4-A, and nothing after 6.
-  for (const typed of ["4-B", "4A", "7", "4.1", "Artículo 7"]) {
+  // The fixture has 4 and 4-A, and nothing after 6. A jump with no body of law named looks in the first one held.
+  for (const [typed, number] of [["4-B", "4-B"], ["4A", "4A"], ["7", "7"], ["4.1", "4.1"], ["Artículo 7", "7"]]) {
     const response = await ask("/jump?to=" + encodeURIComponent(typed));
     assert.equal(response.status, 404, `jumping to ${typed}`);
     assert.equal(response.headers.get("location"), null, `jumping to ${typed}`);
     const page = visibleText(await response.text());
-    assert.ok(page.includes(`No provision is numbered “${typed}”. The Reader has not moved.`), page);
+    assert.ok(page.includes(`No provision is numbered “${number}” in Ley de Huertos Comunitarios de Villa Inventada. The Reader has not moved.`), page);
     assert.doesNotMatch(page, /Artículo 4-A|Artículo 6/, `no guess is offered for ${typed}`);
   }
 });
@@ -128,11 +128,11 @@ test("the rail lists the outermost units of structure and jumps to each one's he
   const rail = /<nav class="rail"[^>]*>([\s\S]*?)<\/nav>/.exec(page)?.[1] ?? "";
   const links = [...rail.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, href, text]) => ({ href, text: visibleText(text) }));
   assert.deepEqual(links, [
+    { href: "/", text: "Ley de Huertos Comunitarios de Villa Inventada" },
     { href: "#huertos-titulo-I", text: "Título I DISPOSICIONES GENERALES" },
     { href: "#huertos-titulo-II", text: "Título II ADMINISTRACIÓN DE LOS HUERTOS" },
-    // The fixture Library also holds riego, the second fixture body of law.
-    { href: "#riego-capitulo-I", text: "Capítulo I DISPOSICIONES GENERALES" },
-    { href: "#riego-capitulo-II", text: "Capítulo II EXCEPCIONES Y SANCIONES" },
+    // The fixture Library also holds riego, the second fixture body of law, whose chapters are on its own page's rail (issue #58).
+    { href: "/?body=riego", text: "Reglamento de Riego de los Huertos de Villa Inventada" },
   ]);
   assert.match(page, /<h2\b[^>]*\bid="huertos-titulo-I"[^>]*>[\s\S]*?DISPOSICIONES GENERALES/);
   assert.match(page, /<h2\b[^>]*\bid="huertos-titulo-II"[^>]*>[\s\S]*?ADMINISTRACIÓN DE LOS HUERTOS/);

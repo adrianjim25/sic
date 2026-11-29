@@ -22,7 +22,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { approveLaw7 } from "../fixtures/renumbering.ts";
-import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { cardOf, everyBodyPage, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 /** A suggested also-read link as an agent leaves it, from huertos 6 to huertos 4-A, in the tool's own words for each field. */
@@ -61,10 +61,9 @@ async function suggest(agent: Client, changes: Record<string, string | undefined
   return call(agent, "leave_suggestion", args);
 }
 
+/** Both fixture bodies of law's Reader pages, one after another: since issue #58 each is on its own page. */
 async function readerPage(tool: RunningTool): Promise<string> {
-  const response = await fetch(tool.url);
-  assert.equal(response.status, 200);
-  return response.text();
+  return everyBodyPage(tool.url);
 }
 
 /** A card's tray of suggestions: its summary and what it holds, as visible text, and its HTML; undefined when it has none. It ends with its list. */
@@ -507,7 +506,7 @@ test("after the renumbering fixture is applied, a suggested link is still on the
   assert.ok(toMoved.text.includes("Also read Norma 4"), toMoved.text);
   assert.match(toMoved.html, /<a\b[^>]*href="#riego-4"/, "it names the same provision, under its number today");
   assert.ok(toMoved.text.includes("(riego 3 when it was left)"), toMoved.text);
-  assert.deepEqual(waitingOf(page), { text: "2 suggestions from agents are waiting, unchecked. Go to the first", href: "#riego-1" });
+  assert.deepEqual(waitingOf(page), { text: "2 suggestions from agents are waiting, unchecked. Go to the first", href: "/?body=riego#riego-1" });
 });
 
 test("a suggestions file holding the same link twice, or a link with a field the tool does not know, cannot be read, is reported and left as it is", async (t) => {

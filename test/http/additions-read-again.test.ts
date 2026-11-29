@@ -24,7 +24,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { cardOf, everyBodyPage, unescapeHtml, visibleText } from "./cards.ts";
 import { inventedPdf } from "./opinion-pdf.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -63,10 +63,9 @@ async function twoCopies(t: TestContext): Promise<{ library: string; first: Runn
   return { library, first, second };
 }
 
+/** Both fixture bodies of law's Reader pages, one after another: since issue #58 each is on its own page. */
 async function readerPage(tool: RunningTool): Promise<string> {
-  const response = await fetch(tool.url);
-  assert.equal(response.status, 200);
-  return response.text();
+  return everyBodyPage(tool.url);
 }
 
 /** A form of a class on a card: its action and every field as the page fills it. */
@@ -227,7 +226,9 @@ test("an additions file replaced by a named pipe after start is reported as unre
   const page = await response.text();
   assert.match(visibleText(page), /Your additions file for this body of law could not be read: it is not a plain file, so it was not read\. None of its additions are shown, and it will not be changed until it can be read\./);
   assert.ok(!visibleText(cardOf(page, "huertos 6")).includes(NOTE), "nothing from the pipe's body of law is shown");
-  assert.ok(visibleText(cardOf(page, "riego 3")).includes(RIEGO_NOTE), "the other body of law's additions are still shown");
+  // riego is read on its own page (issue #58).
+  const riegoPage = await (await fetch(new URL("/?body=riego", first.url), quickly)).text();
+  assert.ok(visibleText(cardOf(riegoPage, "riego 3")).includes(RIEGO_NOTE), "the other body of law's additions are still shown");
 
   // Agent access answers at once, for both bodies of law.
   const huertos = await agent.callTool({ name: "get_provision", arguments: { address: "huertos 6" } }, undefined, { timeout: 5_000 });
@@ -265,10 +266,11 @@ test("an additions file and a suggestions file larger than the most a plain file
 
   const response = await fetch(first.url, quickly);
   assert.equal(response.status, 200);
-  const page = visibleText(await response.text());
+  // The suggestions file reported is riego's, which is read on its own page (issue #58).
+  const page = visibleText(`${await response.text()}${await (await fetch(new URL("/?body=riego", first.url), quickly)).text()}`);
   assert.match(page, /Your additions file for this body of law could not be read: it is larger than 8 MB, the most a plain file of the tool may hold, so it was not read\. None of its additions are shown/);
   assert.match(page, /The agents' suggestions file for this body of law could not be read: it is larger than 8 MB, the most a plain file of the tool may hold, so it was not read\. None of its suggestions are shown/);
-  const html = await (await fetch(first.url, quickly)).text();
+  const html = `${await (await fetch(first.url, quickly)).text()}${await (await fetch(new URL("/?body=riego", first.url), quickly)).text()}`;
   assert.ok(!visibleText(cardOf(html, "huertos 6")).includes(NOTE), "nothing from the oversized additions file is shown");
   assert.ok(visibleText(cardOf(html, "riego 3")).includes(RIEGO_NOTE), "the other body of law's additions are still shown");
   assert.ok(visibleText(cardOf(html, "huertos 6")).includes("La Junta podrá revocar un permiso por voto unánime de sus miembros"), "the provision's words are still served");
