@@ -147,3 +147,19 @@ test("changing one word of the front matter makes the check fail", async () => {
   assert.equal(outcome.passed, false);
   assert.match(outcome.passed ? "" : outcome.difference, /front matter/);
 });
+
+test("the check reads around a note on its own, so a split that put a space where a note was cut out fails it", async () => {
+  const library = await copyOfFixtureWithNotes((text) => text.replace("miembros nombrados por el Alcalde.", "miembros nom[Nota: dos]brados por el Alcalde[Nota: tres]."));
+  const withCut = await readFile(join(library, "bodies", "huertos", "texto.txt"), "utf8");
+  const body = (await buildLibrary(library)).library.bodiesOfLaw.find((b) => b.shortName === "huertos");
+  assert.ok(body, "the Library holds huertos");
+  assert.deepEqual(checkWords(definition, body, withCut), { passed: true });
+
+  for (const [from, to] of [["nombrados", "nom brados"], ["el Alcalde.", "el Alcalde ."]]) {
+    const faulty: BuiltBodyOfLaw = structuredClone(body);
+    const creacion = paragraphsOf(faulty, "4");
+    creacion[0] = { ...creacion[0], words: creacion[0].words.replace(from, to) };
+    assert.notDeepEqual(creacion[0].words, paragraphsOf(body, "4")[0].words);
+    assert.equal(checkWords(definition, faulty, withCut).passed, false, `"${to}" fails the check`);
+  }
+});

@@ -557,16 +557,22 @@ function splitBodyOfLaw(
   let previousWasHeading = false;
 
   const cutter = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
-  // The notes that opened on the line just read. Each goes with the provision
-  // that line leaves current, so a note on a heading's line goes with that
-  // heading's provision.
+  // The notes in the line just read. Each goes with the provision that line
+  // leaves current, so a note on a heading's line goes with that heading's
+  // provision.
   let opened: MarkedCompilersNote[] = [];
+  // The page of the line just read, when a note took some of its words. The
+  // provision the note is kept with came from that page too, though none of
+  // the words left may show it.
+  let notePage: number | undefined;
   const keepOpenedNotes = () => {
     for (const note of opened) {
       if (!current) throw new BuildError(`${where(note)}: a compiler's note outside any provision: "${note.words}"`);
       current.compilersNotes.push(note);
     }
+    if (current && notePage !== undefined) current.lastPage = Math.max(current.lastPage, notePage);
     opened = [];
+    notePage = undefined;
   };
 
   for (const read of withSpacingFixed(linesOf(rawText), definition)) {
@@ -584,10 +590,8 @@ function splitBodyOfLaw(
     // Its page is still one the provision came from, since the note is kept with the provision.
     const cut = cutter.cut(read);
     opened = cut.opened;
-    if (!cut.line) {
-      if (current && read.words !== "") current.lastPage = read.page;
-      continue;
-    }
+    if (cut.line !== read && read.words !== "") notePage = read.page;
+    if (!cut.line) continue;
     const line = cut.line;
 
     if (line.words === "") {

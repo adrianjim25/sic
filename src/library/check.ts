@@ -17,9 +17,9 @@
 import type { BuiltBodyOfLaw, NumberedText, StructureUnit } from "./build.ts";
 import { unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
-import type { BodyOfLawDefinition, HeadingForm, SetAsideRule } from "./definition.ts";
-import type { MarkedCompilersNote, SetAsideKind } from "./lines.ts";
-import { CompilersNoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
+import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
+import type { SetAsideKind } from "./lines.ts";
+import { linesOf, setAsideRules, takes } from "./lines.ts";
 
 export type CheckOutcome = { passed: true } | { passed: false; difference: string };
 
@@ -54,22 +54,17 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
   };
   const rules = setAsideRules(definition);
   const takingFrom = new Map<SetAsideRule, number>();
-  // A note found by its marks is cut out of the lines no rule takes, as the split cuts it.
-  const cutter = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
-  const compilersNotes: MarkedCompilersNote[] = [];
-  for (const read of linesOf(text)) {
-    const taker = rules.find(({ rule }) => takes(rule, read, takingFrom));
+  // The lines no rule takes, which hold the provisions and the notes marked inside them.
+  const provisionLines: { page: number; words: string }[] = [];
+  for (const line of linesOf(text)) {
+    const taker = rules.find(({ rule }) => takes(rule, line, takingFrom));
     const part = taker ? into[taker.kind] : "provisions";
-    if (part === undefined) continue;
-    const { line, opened } = part === "provisions" ? cutter.cut(read) : { line: read, opened: [] };
-    compilersNotes.push(...opened);
-    if (line === undefined) continue;
-    for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}` });
+    if (part === "provisions") provisionLines.push(line);
+    else if (part !== undefined) for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}` });
   }
-  // Notes never overlap, so their words in the order they open are their words in the order of the text.
-  for (const note of compilersNotes) {
-    for (const word of wordsIn(note.words)) words["compiler's notes inside provisions"].push({ word, where: `page ${note.page}` });
-  }
+  const read = readAroundNotes(provisionLines, definition.markedCompilersNotes ?? []);
+  words.provisions = read.outside;
+  words["compiler's notes inside provisions"] = read.notes;
   return words;
 }
 
@@ -111,6 +106,72 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
     "compiler's notes": aside(body.compilersNotes, "compiler's notes"),
     "compiler's notes inside provisions": compilersNotesInside,
   };
+}
+
+/**
+ * The words of lines read as one run of text, each line break a space, with
+ * the compiler's notes found by their marks taken out: the words outside every
+ * note, and the notes' words. This reads apart from the split's cutter, so the
+ * check catches a split that cuts a note out wrongly, as by putting a space
+ * where none was printed. A note ends at the first closing words after it
+ * opens; one that never closes runs to the end.
+ */
+function readAroundNotes(lines: { page: number; words: string }[], marks: readonly CompilersNoteMarks[]): { outside: Word[]; notes: Word[] } {
+  // The run of text, and the offset in it at which each line starts.
+  const starts: number[] = [];
+  let run = "";
+  for (const line of lines) {
+    starts.push(run.length);
+    run += `${line.words}\n`;
+  }
+  const pageAt = (offset: number) => lines[lastAtOrBefore(starts, offset)]?.page ?? 0;
+  // The stretches of the run outside notes, kept touching each other, and the notes.
+  const outside: { text: string; from: number }[] = [];
+  const notes: Word[] = [];
+  let at = 0;
+  while (at < run.length) {
+    const opening = marks
+      .map((m) => ({ index: run.indexOf(m.opens, at), marks: m }))
+      .filter(({ index }) => index !== -1)
+      .sort((a, b) => a.index - b.index)[0];
+    if (!opening) {
+      outside.push({ text: run.slice(at), from: at });
+      break;
+    }
+    outside.push({ text: run.slice(at, opening.index), from: at });
+    const close = run.indexOf(opening.marks.closes, opening.index + opening.marks.opens.length);
+    const end = close === -1 ? run.length : close + opening.marks.closes.length;
+    for (const word of wordsIn(run.slice(opening.index, end))) notes.push({ word, where: `page ${pageAt(opening.index)}` });
+    at = end;
+  }
+  // Words are found in the stretches joined as they stand, so two pieces of a word either side of a note are one word.
+  const joined = outside.map(({ text }) => text).join("");
+  // Where each stretch starts in the joined text, to find a word's place in the run.
+  const joinedStarts: number[] = [];
+  let length = 0;
+  for (const { text } of outside) {
+    joinedStarts.push(length);
+    length += text.length;
+  }
+  const words: Word[] = [];
+  for (const match of joined.matchAll(/\S+/gu)) {
+    const stretch = lastAtOrBefore(joinedStarts, match.index);
+    const offset = (outside[stretch]?.from ?? 0) + match.index - (joinedStarts[stretch] ?? 0);
+    words.push({ word: match[0], where: `page ${pageAt(offset)}` });
+  }
+  return { outside: words, notes };
+}
+
+/** The index of the last of ascending numbers that is at most `value`, or 0. */
+function lastAtOrBefore(ascending: number[], value: number): number {
+  let low = 0;
+  let high = ascending.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (ascending[middle] <= value) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
 /** A heading as the base text prints it: word, number and separator, then the name. */

@@ -87,3 +87,31 @@ test("a page that holds only the rest of a provision's note is one of the pages 
   assert.deepEqual(revocacion?.compilersNotes, ["[Nota: Este Artículo no ha sido enmendado.]"]);
   assert.deepEqual(revocacion?.pages, [2, 3]);
 });
+
+test("a note inside a heading's title that runs on to the next line leaves the whole title, and the text after it as it was", async () => {
+  const library = await copyOfFixtureWithNotes((text) => text.replace("Artículo 6.- Revocación.\n", "Artículo 6.- Revocación [Nota: comentario\ncontinuado] de permisos.\n"));
+  const { library: rebuilt, checkReport } = await buildLibrary(library);
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem, undefined);
+  const revocacion = rebuilt.bodiesOfLaw.find((body) => body.shortName === "huertos")?.provisions.find((p) => p.address.number === "6");
+  assert.equal(revocacion?.title, "Revocación de permisos.");
+  assert.deepEqual(revocacion?.text.map((p) => p.words), [
+    "La Junta podrá revocar un permiso por voto unánime de sus miembros cuando el huerto quede abandonado por más de seis meses.",
+  ]);
+  assert.deepEqual(revocacion?.compilersNotes, ["[Nota: comentario continuado]"]);
+});
+
+test("cutting a note out puts no space where there was none, and keeps one where there was", async () => {
+  const library = await copyOfFixtureWithNotes((text) =>
+    text
+      .replace("compuesta  por cinco\nmiembros nombrados por el Alcalde.", "compuesta  por [Nota: uno]  cinco\nmiembros nom[Nota: dos]brados por el Alcalde[Nota: tres].")
+      .replace("Artículo 4.- Creación de la Junta.\n", "Artículo 4.- Creación de la Jun[Nota: cuatro\ncinco]ta.\n"),
+  );
+  const { library: rebuilt, checkReport } = await buildLibrary(library);
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem, undefined);
+  const creacion = rebuilt.bodiesOfLaw.find((body) => body.shortName === "huertos")?.provisions.find((p) => p.address.number === "4");
+  assert.equal(creacion?.title, "Creación de la Junta.");
+  assert.deepEqual(creacion?.text.map((p) => p.words), [
+    "Se crea la Junta de Huertos Comunitarios, compuesta por cinco miembros nombrados por el Alcalde.",
+  ]);
+  assert.deepEqual(creacion?.compilersNotes, ["[Nota: cuatro cinco]", "[Nota: uno]", "[Nota: dos]", "[Nota: tres]"]);
+});
