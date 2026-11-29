@@ -32,6 +32,49 @@ export function findByNumber(library: Library, typed: string): Found[] {
   return found;
 }
 
+/** Where a typed jump lands (issue #58), or why it lands nowhere. */
+export type Jump =
+  | { kind: "found"; found: Found }
+  | { kind: "nothing typed" }
+  | { kind: "no such body"; shortName: string }
+  | { kind: "not held"; number: string; body: BuiltBodyOfLaw };
+
+/**
+ * Where a jump typed while reading a body of law lands: a number in the body
+ * being read, with its provision word or without; an address with a short
+ * name from any body, such as "lpau 3.14"; or a number after another body's
+ * provision word, when exactly one body uses that word.
+ * Never a near guess: a short name the Library does not hold, or a number the
+ * body named does not have, is said so.
+ */
+export function jumpTarget(library: Library, typed: string, reading: BuiltBodyOfLaw): Jump {
+  const trimmed = typed.trim().replace(/\s+/g, " ");
+  if (trimmed === "") return { kind: "nothing typed" };
+  const here = withoutProvisionWord(trimmed, reading.provisionWord);
+  const inReading = numberedIn(reading, here);
+  if (inReading) return { kind: "found", found: { body: reading, numbered: inReading } };
+  const named = /^(\p{L}[\p{L}\p{N}_-]*) (.+)$/u.exec(trimmed);
+  if (!named) return { kind: "not held", number: here, body: reading };
+  const [, first, rest] = named;
+  const byShortName = library.bodiesOfLaw.find((body) => body.shortName === first);
+  if (byShortName) {
+    const found = findByAddress(library, trimmed);
+    return found ? { kind: "found", found } : { kind: "not held", number: rest, body: byShortName };
+  }
+  if (first.toLocaleLowerCase("es") === reading.provisionWord.toLocaleLowerCase("es")) return { kind: "not held", number: here, body: reading };
+  const byWord = library.bodiesOfLaw.filter((body) => body.provisionWord.toLocaleLowerCase("es") === first.toLocaleLowerCase("es"));
+  if (byWord.length === 1) {
+    const numbered = numberedIn(byWord[0], rest);
+    return numbered ? { kind: "found", found: { body: byWord[0], numbered } } : { kind: "not held", number: rest, body: byWord[0] };
+  }
+  return { kind: "no such body", shortName: first };
+}
+
+/** The provision or rule group a body of law numbers exactly so today. */
+function numberedIn(body: BuiltBodyOfLaw, number: string): NumberedText | undefined {
+  return [...body.ruleGroups, ...body.provisions].find((numbered) => numbered.address.number === number);
+}
+
 function withoutProvisionWord(typed: string, word: string): string {
   const start = typed.slice(0, word.length);
   const rest = typed.slice(word.length);
@@ -62,7 +105,8 @@ export interface SearchAnswer {
 
 /**
  * Every sentence of a provision's or rule group's title or words where the
- * given words appear together, starting at the start of a word. Accents and
+ * given words appear together, starting at the start of a word, in the body
+ * of law with the short name `only` when it is given, or in every one. Accents and
  * capital letters are ignored, and so is how much space there is between
  * words; nothing else is. Front matter and compiler's notes are not searched,
  * since they are not the text of any provision.
@@ -72,13 +116,14 @@ export interface SearchAnswer {
  * a sentence were wrongly cut after "Núm.". The sentence is cut out only to
  * show the words in.
  */
-export function searchWords(library: Library, typed: string): SearchAnswer {
+export function searchWords(library: Library, typed: string, only?: string): SearchAnswer {
   const words = typed.trim().replace(/\s+/g, " ");
   const wanted = fold(words).text;
   if (wanted === "") return { words: "", hits: [] };
 
   const hits: Hit[] = [];
   for (const body of library.bodiesOfLaw) {
+    if (only !== undefined && body.shortName !== only) continue;
     for (const numbered of inTextOrder(body)) {
       for (const paragraph of [numbered.title, ...numbered.text.map((p) => p.words)]) {
         for (const excerpt of excerptsOf(paragraph, placesIn(paragraph, wanted))) {
@@ -91,7 +136,7 @@ export function searchWords(library: Library, typed: string): SearchAnswer {
 }
 
 /** A body of law's rule groups and provisions, each rule group just before its first member. */
-function inTextOrder(body: BuiltBodyOfLaw): NumberedText[] {
+export function inTextOrder(body: BuiltBodyOfLaw): NumberedText[] {
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
   return body.provisions.flatMap((provision) => {
     const group = groupStartingAt.get(provision.address.number);

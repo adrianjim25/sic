@@ -45,8 +45,9 @@ async function submit(tool: RunningTool, form: { action: string; fields: URLSear
   return fetch(new URL(form.action, tool.url), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body, redirect: "manual" });
 }
 
-async function readerPage(tool: RunningTool): Promise<string> {
-  return (await fetch(tool.url)).text();
+/** A body of law's Reader page (issue #58): the first body's when none is named. */
+async function readerPage(tool: RunningTool, body?: string): Promise<string> {
+  return (await fetch(new URL(body === undefined ? "/" : `/?body=${body}`, tool.url))).text();
 }
 
 /** The "Also read" block at the top of a card, its label and links without the form that adds one, as visible text, or "" when there is none. */
@@ -269,11 +270,11 @@ test("a rule group takes also-read links too", async (t) => {
   const tool = await startTool(library);
   t.after(() => tool.stop());
 
-  const group = new RegExp(`<div\\b[^>]*data-rule-group="riego 2"[^>]*>[\\s\\S]*?(?:<div class="(?:text|rule-group)|<article)`).exec(await readerPage(tool))?.[0] ?? "";
+  const group = new RegExp(`<div\\b[^>]*data-rule-group="riego 2"[^>]*>[\\s\\S]*?(?:<div class="(?:text|rule-group)|<article)`).exec(await readerPage(tool, "riego"))?.[0] ?? "";
   const response = await submit(tool, formOn(group, "add-also-read"), { to: "riego 4", reason: "Las sanciones por regar fuera de turno." });
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), "/#riego-2");
-  const alsoRead = ruleGroupAlsoReadOf(await readerPage(tool), "riego 2");
+  assert.equal(response.headers.get("location"), "/?body=riego#riego-2");
+  const alsoRead = ruleGroupAlsoReadOf(await readerPage(tool, "riego"), "riego 2");
   assert.ok(alsoRead.includes("Norma 4") && alsoRead.includes("Las sanciones por regar fuera de turno."), alsoRead);
 });
 
@@ -337,12 +338,12 @@ test("after a law renumbers provisions, each addition stays on its provision and
     }),
   );
   const before = await startTool(library);
-  await submit(before, formOn(cardOf(await readerPage(before), "riego 3"), "record-comparison"));
+  await submit(before, formOn(cardOf(await readerPage(before, "riego"), "riego 3"), "record-comparison"));
   await before.stop();
   await approveLaw7(library);
   const tool = await startTool(library);
   t.after(() => tool.stop());
-  const page = await readerPage(tool);
+  const page = await readerPage(tool, "riego");
 
   const moved = cardOf(page, "riego 4");
   assert.ok(alsoReadOf(moved).includes("La prueba de una excepción."), alsoReadOf(moved));
@@ -415,7 +416,7 @@ test("a link added from a page shown before a renumbering is refused, so a reuse
   const library = await copyOfFixture();
   const before = await startTool(library);
   // The lawyer's tab shows Norma 3 as the exceptions, before Ley 7-2026 moves them to Norma 4 and gives the number 3 to a new provision.
-  const shown = formOn(cardOf(await readerPage(before), "riego 1"), "add-also-read");
+  const shown = formOn(cardOf(await readerPage(before, "riego"), "riego 1"), "add-also-read");
   await before.stop();
   await approveLaw7(library);
   const tool = await startTool(library);
@@ -435,7 +436,7 @@ test("a link added from a page shown before a renumbering is refused, so a reuse
   assert.equal(unnamed.status, 409, "a link that does not name the numbering the page showed is refused too");
 
   // From the page as it is now, the same link goes where the lawyer means.
-  const added = await submit(tool, formOn(cardOf(await readerPage(tool), "riego 1"), "add-also-read"), { to: "riego 4", reason: "Las excepciones al alcance." });
+  const added = await submit(tool, formOn(cardOf(await readerPage(tool, "riego"), "riego 1"), "add-also-read"), { to: "riego 4", reason: "Las excepciones al alcance." });
   assert.equal(added.status, 303);
 });
 

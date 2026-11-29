@@ -59,7 +59,8 @@ test("a failed mechanical check serves no text of that body of law, and the Read
   assert.doesNotMatch(page, /<article\b[^>]*data-address="huertos /, "no provision card of huertos is served");
   // The reason quotes the few words where the two readings part, so the lawyer
   // can find them in the PDF. No other word of the body of law is on the page.
-  const outsideTheReason = page.replace(/<p class="problem">[\s\S]*?<\/p>/, "");
+  // The reason is on the page twice: in the body of law's section and beside its name on the rail (issue #58).
+  const outsideTheReason = page.replace(/<p class="(?:problem|rail-note)">[\s\S]*?<\/p>/g, "");
   assert.ok(!outsideTheReason.includes("constituirán"), "no words of the body of law are served");
   const section = /<section\b[^>]*data-body-of-law="huertos"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
   assert.match(visibleText(section), /Ley de Huertos Comunitarios de Villa Inventada/);

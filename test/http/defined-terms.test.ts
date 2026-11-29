@@ -13,13 +13,15 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { cardOf, everyBodyPage, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const tool = await startTool(await copyOfFixture());
 test.after(() => tool.stop());
 
 const page = async () => (await fetch(tool.url)).text();
+// Each body of law is on its own page (issue #58): the cards of both, for a test that reads cards from each.
+const bothPages = () => everyBodyPage(tool.url);
 
 /** Each coloured defined term in a card's words: the term it is a form of, and the words coloured. */
 function colouredIn(card: string): { term: string; words: string }[] {
@@ -31,7 +33,7 @@ function colouredIn(card: string): { term: string; words: string }[] {
 }
 
 test("a term defined for the whole body of law is coloured wherever its words use it, in the singular or the plural", async () => {
-  const html = await page();
+  const html = await bothPages();
   assert.deepEqual(colouredIn(cardOf(html, "huertos 3")), [{ term: "huerto", words: "huerto" }]);
   assert.deepEqual(colouredIn(cardOf(html, "huertos 5")), [{ term: "huerto", words: "huerto" }]);
   assert.deepEqual(colouredIn(cardOf(html, "huertos 6")), [{ term: "huerto", words: "huerto" }]);
@@ -42,7 +44,7 @@ test("a term defined for the whole body of law is coloured wherever its words us
 });
 
 test("a term defined for one provision is coloured only in that provision", async () => {
-  const html = await page();
+  const html = await bothPages();
   assert.deepEqual(colouredIn(cardOf(html, "riego 3")), [
     { term: "parcela", words: "parcela" },
     { term: "parcela", words: "parcelas" },
@@ -69,7 +71,7 @@ function definitionsIn(panel: string): { summary: string; open: boolean; words: 
 }
 
 test("each card's side panel holds the definition of every defined term its words use, collapsed, in the defining provision's own words", async () => {
-  const html = await page();
+  const html = await bothPages();
   const definition = {
     summary: "huerto defined in Artículo 3, for the whole body of law",
     open: false,
