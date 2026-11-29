@@ -53,6 +53,8 @@ const definition: BodyOfLawDefinition = {
   },
   // Artículo 3 defines "huerto" for the whole Ley. "Huertos" in the name of the Junta is not a form of it.
   definedTerms: [{ term: "huerto", forms: ["huerto", "huertos"], definedIn: "3", appliesIn: "body of law" }],
+  // The words a measure's title names this law by, for the amendment watch.
+  measureTitles: ["Huertos Comunitarios"],
 };
 
 export default definition;

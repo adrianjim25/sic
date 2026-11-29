@@ -26,7 +26,7 @@ import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
-import type { Watch } from "./library/watch.ts";
+import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
   anchorOf,
@@ -37,6 +37,7 @@ import {
   renderReaderPage,
   renderSearchAnswer,
   supersededNoticesOf,
+  type QuoteOnPage,
   withNotice,
 } from "./reader/page.ts";
 
@@ -62,13 +63,17 @@ export interface ServeOptions {
 }
 
 /** Serves the given build's Library, which must be the result of the build run at this start. */
-export async function serve(libraryDir: string, build: LibraryBuild, watch: Watch, additions: Additions, port: number, options: ServeOptions = {}): Promise<ServingTool> {
-  // The page is rendered again only after the lawyer changes an addition, or a kept copy is found changed.
-  const versionNow = () => `${additions.version}/${additions.keptCopies.version}`;
-  let rendered = { version: versionNow(), page: renderReaderPage(build, watch, additions) };
+export async function serve(libraryDir: string, build: LibraryBuild, amendmentWatch: AmendmentWatch, additions: Additions, port: number, options: ServeOptions = {}): Promise<ServingTool> {
+  // The watch's files as last read; a check of the legislature's record replaces their entries when it ends.
+  const watch = amendmentWatch.watch;
+  // The page is rendered again only after the lawyer changes an addition, a kept copy is found changed,
+  // or the amendment watch starts or ends a check.
+  const versionNow = () => `${additions.version}/${additions.keptCopies.version}/${amendmentWatch.version}/${amendmentWatch.isRunning}`;
+  const render = (quote?: QuoteOnPage, shown?: string) => renderReaderPage(build, watch, additions, quote, shown, amendmentWatch.isRunning);
+  let rendered = { version: versionNow(), page: render() };
   const readerPage = async () => {
     await additions.keptCopies.check(additions.keptFingerprints());
-    if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: renderReaderPage(build, watch, additions) };
+    if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: render() };
     return rendered.page;
   };
   const registers = registersOf(build);
@@ -107,6 +112,14 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       void writeAddition(request, response, adding[1]);
       return;
     }
+    if (target?.pathname === "/watch/check") {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void checkNow(request, response);
+      return;
+    }
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { allow: "GET, HEAD" }).end();
       return;
@@ -135,6 +148,8 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       send(response, 200, "text/html; charset=utf-8", renderSearchAnswer(searchWords(build.library, target.searchParams.get("q") ?? ""), registers, notices));
     } else if (path === "/") {
       void answerOrReportFailure(response, "the Reader's page", async () => {
+        // Opening the Reader runs the amendment watch when its last check is more than a day old (issue #27).
+        amendmentWatch.runIfStale();
         // A link or jump that opened the Reader may come with a notice of a renumbering (ADR 0003).
         const link = linkOf(target.searchParams);
         const notice = target.search === "" ? "" : renderOpenedNotice(build, link);
@@ -143,7 +158,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
         const copy = target.searchParams.get("shown") ?? "";
         const page = await readerPage();
         const shown =
-          link.quote !== undefined || isFingerprint(copy) ? renderReaderPage(build, watch, additions, quoteOnPage(build, link), isFingerprint(copy) ? copy : undefined) : page;
+          link.quote !== undefined || isFingerprint(copy) ? render(quoteOnPage(build, link), isFingerprint(copy) ? copy : undefined) : page;
         send(response, 200, "text/html; charset=utf-8", withNotice(shown, notice));
       });
     } else if (path === "/reader.css") {
@@ -377,6 +392,20 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
     if (change.kind === "refused") return refuse(change.status, change.reason, on);
     const shown = pinned.keptCopy ? `?shown=${pinned.keptCopy.sha256}` : "";
     response.writeHead(303, { location: `/${shown}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
+  };
+
+  /**
+   * Runs the amendment watch at the lawyer's "check now", and returns them to
+   * the Reader once it has ended, where the outcome is shown. It writes the
+   * watch's files, so it is refused unless it comes from the Reader's own pages.
+   */
+  const checkNow = async (request: IncomingMessage, response: ServerResponse) => {
+    request.resume();
+    if (!fromTheReader(request)) {
+      return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. The legislature's record was not checked.\n");
+    }
+    await amendmentWatch.checkNow();
+    response.writeHead(303, { location: "/", "cache-control": "no-store" }).end();
   };
 
   // A number held once goes straight to its card. Any other answer is a page

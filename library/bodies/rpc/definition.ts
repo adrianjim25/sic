@@ -180,6 +180,9 @@ const definition: BodyOfLawDefinition = {
     { term: "resolución", forms: ["resolución", "resoluciones", "Resolución", "Resoluciones"], definedIn: "42.1", appliesIn: "body of law" },
     { term: "fondos sobrantes", forms: ["fondos sobrantes", "Fondos sobrantes"], definedIn: "20.6", appliesIn: "defining provision" },
   ],
+  // The words a measure's title on SUTRA names the Rules by: titles say "Reglas de Procedimiento Civil" and
+  // also "la Regla 23.1 de las de Procedimiento Civil de 2009", which no name in `citedAs` holds.
+  measureTitles: ["Procedimiento Civil"],
 };
 
 export default definition;

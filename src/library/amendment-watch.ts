@@ -1,0 +1,349 @@
+// The amendment watch (GLOSSARY.md; issue #1, "Amendment watch"; issue #27):
+// a check of the legislature's record for measures that touch a body of law
+// the Library holds. It is a script with fixed rules and no model in it
+// (ADR 0002), and the tool's other kind of outside call (ADR 0001).
+//
+// For each body of law it searches the legislature's site for measures whose
+// title names the body of law, in the words its definition gives
+// (`measureTitles`), because the legislature's "amends" field is not always
+// filled in. A measure found that the watch's file does not know becomes a
+// notice. Then it re-reads the page of every bill and notice it follows that
+// has not reached a final stage, to see whether its stage changed.
+//
+// It writes the watch's file and nothing else (watch.ts). It can set and
+// clear flags and advance the "checked through" date; it never changes a
+// provision's words, and it never writes the amendment register: a new law
+// enters the register only when the lawyer signs it in.
+//
+// The "checked through" date advances only when every read for that body of
+// law succeeded. A check with any failed read keeps what it did learn, records
+// that it failed and why, and leaves the date where it was, so the date never
+// claims more than was checked.
+//
+// It runs when the Reader is opened and the last check is more than a day old,
+// and when the lawyer presses "check now". There is no schedule.
+
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { BODIES_FOLDER, type Library } from "./build.ts";
+import { calendarDate } from "./calendar.ts";
+import type { BodyOfLawDefinition } from "./definition.ts";
+import { billOfCode, codeOfBill, folded, sameMeasure, type FoundMeasure, type Legislature, type MeasureStage, type Read } from "./legislature.ts";
+import { isObject } from "./record.ts";
+import { LONGEST_FAILURE, LONGEST_MEASURE_TITLE, readWatch, readWatchFile, watchFilePath, type LastCheck, type Stage, type Watch } from "./watch.ts";
+
+/** How old the last check may be before opening the Reader runs the watch again. */
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Stages after which a measure's page is not read again. A veto is not one:
+ * the legislature may override it, and the bill may still become law.
+ */
+const FINAL: readonly Stage[] = ["law"];
+
+/** The amendment watch for one running tool: the watch's files as last read, and the check, when one is running. */
+export class AmendmentWatch {
+  /** The watch's file for each body of law, as last read. The Reader and agent access read it; the watch replaces its entries after each check. */
+  readonly watch: Watch;
+  /** Goes up by one each time a check ends, so the Reader's page is rendered again. */
+  version = 0;
+  private readonly libraryDir: string;
+  private readonly library: Library;
+  private readonly legislature: Legislature;
+  private readonly now: () => Date;
+  private running: Promise<void> | undefined;
+  /**
+   * Checks the watch's file for a body of law does not record: one whose
+   * outcome could not be written there, or that stopped before it could be.
+   * Each stands in for the file's last check, so the Reader says the check
+   * failed, until a later check of that body of law is written.
+   */
+  private readonly unrecorded = new Map<string, LastCheck>();
+
+  constructor(libraryDir: string, library: Library, watch: Watch, legislature: Legislature, now: () => Date = () => new Date()) {
+    this.libraryDir = libraryDir;
+    this.library = library;
+    this.watch = watch;
+    this.legislature = legislature;
+    this.now = now;
+  }
+
+  /** Whether a check is running now. */
+  get isRunning(): boolean {
+    return this.running !== undefined;
+  }
+
+  /**
+   * Whether the last check is more than a day old: some body of law has no
+   * check recorded, or its last one was more than a day ago. A body of law
+   * whose watch file cannot be read is left out: the Reader reports the file,
+   * and a check could not record anything in it.
+   */
+  isStale(): boolean {
+    const now = this.now().getTime();
+    return this.library.bodiesOfLaw.some((body) => {
+      const entry = this.watch.get(body.shortName);
+      if (entry?.unreadable !== undefined) return false;
+      const at = entry?.lastCheck?.at;
+      return at === undefined || now - new Date(at).getTime() > DAY_MS;
+    });
+  }
+
+  /** Starts a check, without waiting for it, when the last one is more than a day old and none is running. */
+  runIfStale(): void {
+    if (!this.running && !this.legislature.isOff && this.isStale()) void this.checkNow();
+  }
+
+  /** Checks now, or waits for the check already running. Resolves when it has ended; a check that fails says so in the watch's files. */
+  checkNow(): Promise<void> {
+    const started = this.now();
+    this.running ??= this.check(started)
+      .catch((error: unknown) => {
+        const reason = `the check stopped before it could be recorded: ${messageOf(error)}`;
+        console.error(`The amendment watch ${reason}`);
+        for (const body of this.library.bodiesOfLaw) this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: cut(reason, LONGEST_FAILURE) });
+      })
+      .finally(async () => {
+        const read = await readWatch(this.libraryDir, this.library).catch(() => undefined);
+        if (read) for (const [shortName, entry] of read) this.watch.set(shortName, entry);
+        // A file that cannot be read is already reported as such, and says why nothing was recorded.
+        for (const [shortName, last] of this.unrecorded) {
+          const entry = this.watch.get(shortName);
+          if (entry && entry.unreadable === undefined) entry.lastCheck = last;
+        }
+        this.running = undefined;
+        this.version++;
+      });
+    return this.running;
+  }
+
+  private async check(started: Date): Promise<void> {
+    const bodies = await Promise.all(
+      this.library.bodiesOfLaw.map(async (body) => ({ shortName: body.shortName, names: await measureTitlesOf(this.libraryDir, body.shortName), file: await readWatchFile(this.libraryDir, body.shortName) })),
+    );
+
+    // First every read, for every body of law; then each file is read again and changed at once, so an edit
+    // made by hand during the reads is kept.
+    const searches = new Map<string, Read<FoundMeasure[]>>();
+    for (const phrase of new Set(bodies.flatMap((b) => b.names))) searches.set(phrase, await this.legislature.search(phrase));
+    const pages = new Set<string>();
+    for (const body of bodies) {
+      if (body.file.kind === "unreadable") continue;
+      const found = foundFor(body.names, searches).measures;
+      const known = body.file.kind === "read" ? [...body.file.contents.pendingBills, ...body.file.contents.notices] : [];
+      for (const entry of known) {
+        if (isSettled(entry)) continue;
+        const page = entry.page ?? pageOf(entry.bill, found);
+        if (page !== undefined) pages.add(page);
+      }
+      for (const measure of found) if (!known.some((entry) => isSame(entry, measure))) pages.add(measure.page);
+    }
+    const stages = new Map<string, Read<MeasureStage>>();
+    for (const page of pages) stages.set(page, await this.legislature.stageOf(page));
+
+    // Each body of law's outcome is recorded on its own: one that cannot be written stops none of the others.
+    for (const body of bodies) {
+      try {
+        const outcome = await this.record(body.shortName, foundFor(body.names, searches), stages, started);
+        if (outcome.recorded) this.unrecorded.delete(body.shortName);
+        else this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: outcome.failed });
+        if (outcome.failed !== undefined) console.error(`The amendment watch's check of ${body.shortName} failed: ${outcome.failed}`);
+      } catch (error) {
+        const failed = cut(`what it found could not be written to the watch's file: ${messageOf(error)}`, LONGEST_FAILURE);
+        this.unrecorded.set(body.shortName, { at: started.toISOString(), failed });
+        console.error(`The amendment watch's check of ${body.shortName} failed: ${failed}`);
+      }
+    }
+  }
+
+  /** Records what the reads found in one body of law's watch file. Says whether it was written, and why the check failed, when it did. */
+  private async record(
+    shortName: string,
+    found: { measures: FoundMeasure[]; failures: string[] },
+    stages: Map<string, Read<MeasureStage>>,
+    started: Date,
+  ): Promise<{ recorded: true; failed?: string } | { recorded: false; failed: string }> {
+    const file = await readWatchFile(this.libraryDir, shortName);
+    // A file that cannot be read is evidence of something; it is reported by the Reader and never overwritten.
+    if (file.kind === "unreadable") return { recorded: false, failed: cut(`what it found could not be recorded, because the watch's file could not be read: ${file.reason}`, LONGEST_FAILURE) };
+    const raw: Record<string, unknown> = file.kind === "read" ? parsedObject(file.text) : {};
+    const failures = [...found.failures];
+    const today = calendarDate(started);
+
+    // Each bill and notice in the file, as its raw entry, so that fields the watch does not read are kept.
+    const bills = rawList(raw, "pendingBills");
+    const notices = rawList(raw, "notices");
+    const contents = file.kind === "read" ? file.contents : { pendingBills: [], notices: [] };
+    const entries = [
+      ...contents.pendingBills.map((parsed, i) => ({ parsed, raw: bills[i], followed: true })),
+      ...contents.notices.map((parsed, i) => ({ parsed, raw: notices[i], followed: false })),
+    ];
+    for (const { parsed, raw: entry, followed } of entries) {
+      if (isSettled(parsed)) continue;
+      const page = parsed.page ?? pageOf(parsed.bill, found.measures);
+      if (page === undefined) {
+        failures.push(`${parsed.bill} was not found among the measures whose title names this body of law, so where it stands was not read. Enter its "page" on the legislature's site in the watch's file.`);
+        continue;
+      }
+      const read = stages.get(page);
+      if (read === undefined) failures.push(`${parsed.bill} was entered during the check, so where it stands was not read.`);
+      else if (read.kind === "failed") failures.push(read.reason);
+      else {
+        const mismatch = wrongPageReason(parsed.bill, page, read.value);
+        if (mismatch !== undefined) failures.push(mismatch);
+        else if (followed && movedBack(parsed, read.value)) {
+          // Fixed rules may misread a page whose wording changed; a flag is never cleared on such a reading.
+          failures.push(`${parsed.bill} is entered as sent to the Governor, but its page, ${page}, shows no event sending it there, so it was left as entered. Read its page, and set its "stage" by hand if it is still in the legislature.`);
+        } else Object.assign(entry, { page }, stageFields(read.value));
+      }
+    }
+
+    for (const measure of found.measures) {
+      if (entries.some(({ parsed }) => isSame(parsed, measure))) continue;
+      const notice: Record<string, unknown> = { bill: billOfCode(measure.code), page: measure.page, title: cut(measure.title, LONGEST_MEASURE_TITLE) };
+      if (measure.filedOn !== undefined) notice.filedOn = measure.filedOn;
+      notice.foundOn = today;
+      // A new notice takes a stage only from its own page; on any other, it is kept with no stage, and read again next time.
+      const read = stages.get(measure.page);
+      const mismatch = read?.kind === "read" ? wrongPageReason(billOfCode(measure.code), measure.page, read.value) : undefined;
+      if (read?.kind === "read" && mismatch === undefined) Object.assign(notice, stageFields(read.value));
+      else failures.push(mismatch ?? (read?.kind === "failed" ? read.reason : `${notice.bill} was found during the check, so where it stands was not read.`));
+      notices.push(notice);
+    }
+
+    raw.pendingBills = bills;
+    if (notices.length > 0) raw.notices = notices;
+    if (failures.length === 0) raw.amendmentsCheckedThrough = today;
+    raw.lastCheck = { at: started.toISOString(), ...(failures.length === 0 ? {} : { failed: summary(failures) }) };
+    await writeAtomically(watchFilePath(this.libraryDir, shortName), `${JSON.stringify(raw, null, 2)}\n`);
+    return failures.length === 0 ? { recorded: true } : { recorded: true, failed: summary(failures) };
+  }
+}
+
+/**
+ * The words a measure's title names a body of law by on the legislature's
+ * site: its definition's `measureTitles`, or else its title and the names it
+ * is cited by. A definition is the tool's own code (ADR 0004).
+ */
+async function measureTitlesOf(libraryDir: string, shortName: string): Promise<string[]> {
+  const module = await import(pathToFileURL(join(libraryDir, BODIES_FOLDER, shortName, "definition.ts")).href);
+  const definition: BodyOfLawDefinition = module.default;
+  return [...new Set(definition.measureTitles ?? [definition.title, ...definition.citedAs])];
+}
+
+/**
+ * The measures whose title names the body of law, from the searches for its
+ * names, and the searches that failed. The legislature's search matches loosely,
+ * so each title is checked here for one of the names, whole.
+ */
+function foundFor(names: string[], searches: Map<string, Read<FoundMeasure[]>>): { measures: FoundMeasure[]; failures: string[] } {
+  const measures = new Map<string, FoundMeasure>();
+  const failures: string[] = [];
+  for (const name of names) {
+    const read = searches.get(name);
+    if (read === undefined) continue;
+    if (read.kind === "failed") {
+      failures.push(read.reason);
+      continue;
+    }
+    for (const measure of read.value) {
+      if (names.some((n) => folded(measure.title).includes(folded(n)))) measures.set(measure.page, measure);
+    }
+  }
+  return { measures: [...measures.values()], failures };
+}
+
+/** Whether a bill or notice needs no more reading: it reached a final stage, or the lawyer dismissed it. */
+function isSettled(entry: { stage?: Stage; dismissed?: boolean }): boolean {
+  return entry.dismissed === true || (entry.stage !== undefined && FINAL.includes(entry.stage));
+}
+
+/** The page of the measure a bill's number names, among those found. */
+function pageOf(bill: string, found: FoundMeasure[]): string | undefined {
+  const code = codeOfBill(bill);
+  return code === undefined ? undefined : found.find((measure) => sameMeasure(measure.code, code))?.page;
+}
+
+/** Whether an entry in the watch's file is the measure found: the same page, or the same number. */
+function isSame(entry: { bill: string; page?: string }, measure: FoundMeasure): boolean {
+  if (entry.page !== undefined) return entry.page === measure.page;
+  const code = codeOfBill(entry.bill);
+  return code !== undefined && sameMeasure(code, measure.code);
+}
+
+/**
+ * Why a page read for a bill is not that bill's own page, when it is not: the
+ * number in its heading names another measure, or the bill's number cannot be
+ * compared with it. A stage is never taken from such a page, even one entered
+ * by hand: a stage taken from another measure's page would put its law under
+ * this bill.
+ */
+function wrongPageReason(bill: string, page: string, read: MeasureStage): string | undefined {
+  const code = codeOfBill(bill);
+  if (code === undefined) {
+    return `${bill} is not a measure's number the watch can compare with its page, ${page}, so where it stands was not read from it. Write its "bill" as the legislature prints it, such as "P. de la C. 887", or as the legislature's site numbers it, such as "PC0887".`;
+  }
+  return sameMeasure(code, read.code) ? undefined : `${page} is the page of ${billOfCode(read.code)}, not of ${bill}.`;
+}
+
+/** What the watch writes of where a measure stands. */
+function stageFields(stage: MeasureStage): Record<string, unknown> {
+  return {
+    stage: stage.stage,
+    ...(stage.sentToGovernor === undefined ? {} : { sentToGovernor: stage.sentToGovernor }),
+    ...(stage.becameLaw === undefined ? {} : { becameLaw: stage.becameLaw }),
+  };
+}
+
+/** The reasons a check failed, as one line short enough to keep: as many whole reasons as fit, and how many more there were. */
+function summary(failures: string[]): string {
+  const reasons = failures.map((f) => f.replace(/\s+/g, " "));
+  for (let shown = reasons.length; shown > 1; shown--) {
+    const more = shown < reasons.length ? ` (and ${reasons.length - shown} more)` : "";
+    const line = `${reasons.slice(0, shown).join(" ")}${more}`;
+    if (line.length <= LONGEST_FAILURE) return line;
+  }
+  const more = reasons.length > 1 ? ` (and ${reasons.length - 1} more)` : "";
+  return `${cut(reasons[0], LONGEST_FAILURE - more.length)}${more}`;
+}
+
+function messageOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ");
+}
+
+/** Text no longer than the watch's file keeps it: whole, or its start, marked as cut. */
+function cut(text: string, longest: number): string {
+  return text.length <= longest ? text : `${text.slice(0, longest - 1)}…`;
+}
+
+/**
+ * Whether a reading puts a followed bill back before the Governor: it was
+ * entered as sent to the Governor (by the watch, or by hand with no stage),
+ * and its page now shows no event sending it there.
+ */
+function movedBack(entry: { stage?: Stage; sentToGovernor?: string }, read: MeasureStage): boolean {
+  const entered = entry.stage === undefined || entry.stage === "sent to the Governor";
+  return entered && read.stage === "in the legislature";
+}
+
+/** A watch file's text, already checked by readWatchFile, as an object whose fields can be changed. */
+function parsedObject(text: string): Record<string, unknown> {
+  const value: unknown = JSON.parse(text);
+  return isObject(value) ? value : {};
+}
+
+/** The objects in a list in the watch file. readWatchFile has checked that each one is an object. */
+function rawList(raw: Record<string, unknown>, key: string): Record<string, unknown>[] {
+  const list = raw[key];
+  return Array.isArray(list) ? list.filter(isObject) : [];
+}
+
+/** Writes a file whole or not at all: another reader never sees half of it. */
+async function writeAtomically(path: string, text: string): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  const temporary = `${path}.${process.pid}.writing`;
+  await writeFile(temporary, text);
+  await rename(temporary, path);
+}
