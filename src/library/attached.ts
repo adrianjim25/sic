@@ -1,4 +1,4 @@
-// The checks every entry on the lawyer's side of the Library shares: an
+// The checks an entry kept beside the Library's text shares with others: an
 // addition (additions.ts) and an agent's suggestion (#4) each attach to a
 // provision identity and record its address at the time (ADR 0003), hold
 // lines of text, and know their own fields. Each value is checked as it is

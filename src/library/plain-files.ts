@@ -1,5 +1,5 @@
-// The plain files the lawyer's side of the Library writes: one file to each
-// body of law, <library>/<folder>/<short name>.json, laid out to be read
+// The plain files the tool writes beside the Library, apart from its text:
+// one file to each body of law, <library>/<folder>/<short name>.json, laid out to be read
 // without the tool and committed, so git holds their history. The additions
 // keep theirs in this way (additions.ts); a second kind of file, such as the
 // agents' suggestions (#4), keeps its own the same way, in a folder of its own.
@@ -20,7 +20,7 @@ import { join } from "node:path";
 
 import { isObject } from "./record.ts";
 
-/** The outcome of a change the lawyer asked for: made, or refused with the reason. */
+/** The outcome of a change asked for: made, or refused with the reason. */
 export type Change = { kind: "made" } | { kind: "refused"; status: number; reason: string };
 
 export function refused(status: number, reason: string): Change {
@@ -41,7 +41,7 @@ export interface PlainFileKind<T> {
   /** The folder of the Library that holds the files, such as "additions". */
   folder: string;
   /** What one of the files is called in a message to the lawyer, such as "additions file". */
-  name: string;
+  calledInMessages: string;
   /** What a body of law with no file holds. */
   empty(): T;
   /** The file's contents, or what is wrong with them. */
@@ -88,7 +88,7 @@ export class PlainFiles<T> {
   }
 
   /** Every file that could be read, as last read or written. */
-  held(): T[] {
+  readable(): T[] {
     return [...this.files.values()];
   }
 
@@ -103,7 +103,7 @@ export class PlainFiles<T> {
       await mkdir(this.dir, { recursive: true });
       const release = await lock(this.pathOf(shortName));
       if (!release) {
-        return refused(503, `Another copy of the tool has been changing the ${this.kind.name} for ${shortName} for too long. Try again. Nothing was changed.`);
+        return refused(503, `Another copy of the tool has been changing the ${this.kind.calledInMessages} for ${shortName} for too long. Try again. Nothing was changed.`);
       }
       try {
         return await this.changeLocked(shortName, apply);
@@ -124,7 +124,7 @@ export class PlainFiles<T> {
       this.files.delete(shortName);
       this.setUnreadable(shortName, read);
       this.version++;
-      return refused(409, `The ${this.kind.name} for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
+      return refused(409, `The ${this.kind.calledInMessages} for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
     }
     const refusal = apply(read);
     if (refusal) {

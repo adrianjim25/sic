@@ -98,16 +98,16 @@ export type AdditionsProblems = FileProblems;
  */
 export class Additions {
   private readonly held: Set<string>;
-  private readonly store: PlainFiles<AdditionsFile>;
+  private readonly files: PlainFiles<AdditionsFile>;
   /** The pinned cases' kept copies of their opinions. */
   readonly keptCopies: KeptCopies;
 
   private constructor(libraryDir: string, library: Library) {
     this.keptCopies = new KeptCopies(join(libraryDir, ADDITIONS_FOLDER));
     this.held = new Set(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => formatIdentity(n.identity))));
-    this.store = new PlainFiles(libraryDir, {
+    this.files = new PlainFiles(libraryDir, {
       folder: ADDITIONS_FOLDER,
-      name: "additions file",
+      calledInMessages: "additions file",
       empty: () => ({ alsoRead: [], notes: [], pinnedCases: [], comparedWithPage: [] }),
       parse: parseAdditionsFile,
       layOut: laidOut,
@@ -118,30 +118,30 @@ export class Additions {
   /** Reads the additions file of each body of law the Library holds. A missing file is a body of law with no additions. */
   static async read(libraryDir: string, library: Library): Promise<Additions> {
     const additions = new Additions(libraryDir, library);
-    await additions.store.read(library.bodiesOfLaw.map((body) => body.shortName));
+    await additions.files.read(library.bodiesOfLaw.map((body) => body.shortName));
     await additions.keptCopies.check(additions.keptFingerprints());
     return additions;
   }
 
   /** Rises at every change, so a page rendered before it can be rendered again. */
   get version(): number {
-    return this.store.version;
+    return this.files.version;
   }
 
   /** What could not be used in each body of law's file. */
   problems(): AdditionsProblems[] {
-    return this.store.problems();
+    return this.files.problems();
   }
 
   /** The also-read links that start from a provision, in the order they were added. */
   alsoReadFrom(identity: string): AlsoReadLink[] {
-    return this.store.held().flatMap((file) => file.alsoRead.filter((link) => link.from.identity === identity && this.held.has(identity)));
+    return this.files.readable().flatMap((file) => file.alsoRead.filter((link) => link.from.identity === identity && this.held.has(identity)));
   }
 
   /** The lawyer's note on a provision, if they have written one. */
   noteOn(identity: string): Note | undefined {
     if (!this.held.has(identity)) return undefined;
-    for (const file of this.store.held()) {
+    for (const file of this.files.readable()) {
       const found = file.notes.find((note) => note.identity === identity);
       if (found) return found;
     }
@@ -151,18 +151,18 @@ export class Additions {
   /** The cases pinned to a provision, in the order they were pinned. */
   pinnedTo(identity: string): PinnedCase[] {
     if (!this.held.has(identity)) return [];
-    return this.store.held().flatMap((file) => file.pinnedCases.filter((pinned) => pinned.identity === identity));
+    return this.files.readable().flatMap((file) => file.pinnedCases.filter((pinned) => pinned.identity === identity));
   }
 
   /** The fingerprint of every kept copy a pinned case shown names. */
   keptFingerprints(): string[] {
-    return this.store.held().flatMap((file) => file.pinnedCases.flatMap((pinned) => (pinned.keptCopy && this.held.has(pinned.identity) ? [pinned.keptCopy.sha256] : [])));
+    return this.files.readable().flatMap((file) => file.pinnedCases.flatMap((pinned) => (pinned.keptCopy && this.held.has(pinned.identity) ? [pinned.keptCopy.sha256] : [])));
   }
 
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
   comparisonOf(identity: string): PageComparison | undefined {
     if (!this.held.has(identity)) return undefined;
-    for (const file of this.store.held()) {
+    for (const file of this.files.readable()) {
       const found = file.comparedWithPage.find((c) => c.identity === identity);
       if (found) return found;
     }
@@ -173,7 +173,7 @@ export class Additions {
     const reason = checkReason(link.reason);
     if (reason) return Promise.resolve(reason);
     if (link.from.identity === link.to.identity) return Promise.resolve(refused(400, "A provision cannot be linked to itself. Nothing was changed."));
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       if (file.alsoRead.some(sameLink(link.from.identity, link.to.identity))) {
         return refused(409, `There is already an also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime}. Edit its reason instead. Nothing was changed.`);
       }
@@ -185,7 +185,7 @@ export class Additions {
   editAlsoRead(shortName: string, from: string, to: string, reason: string): Promise<Change> {
     const wrong = checkReason(reason);
     if (wrong) return Promise.resolve(wrong);
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       const link = file.alsoRead.find(sameLink(from, to));
       if (!link) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
       link.reason = reason.trim();
@@ -194,7 +194,7 @@ export class Additions {
   }
 
   removeAlsoRead(shortName: string, from: string, to: string): Promise<Change> {
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       const at = file.alsoRead.findIndex(sameLink(from, to));
       if (at < 0) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
       file.alsoRead.splice(at, 1);
@@ -205,7 +205,7 @@ export class Additions {
   addNote(shortName: string, note: Note): Promise<Change> {
     const text = noteText(note.text);
     if (typeof text !== "string") return Promise.resolve(text);
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       if (file.notes.some((n) => n.identity === note.identity)) {
         return refused(409, `There is already a note on ${note.addressAtTheTime}. Edit it instead. Nothing was changed.`);
       }
@@ -223,7 +223,7 @@ export class Additions {
   editNote(shortName: string, identity: string, seen: string, typed: string): Promise<Change> {
     const text = noteText(typed);
     if (typeof text !== "string") return Promise.resolve(text);
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       const note = file.notes.find((n) => n.identity === identity);
       if (!note) return refused(404, "That note is not in the additions file. Nothing was changed.");
       if (noteFingerprintOf(note.text) !== seen) return NOTE_CHANGED;
@@ -234,7 +234,7 @@ export class Additions {
 
   /** Removes a note, only if it is still the note the page showed (`seen`, as for editNote). */
   removeNote(shortName: string, identity: string, seen: string): Promise<Change> {
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       const at = file.notes.findIndex((n) => n.identity === identity);
       if (at < 0) return refused(404, "That note is not in the additions file. Nothing was changed.");
       if (noteFingerprintOf(file.notes[at].text) !== seen) return NOTE_CHANGED;
@@ -251,7 +251,7 @@ export class Additions {
   addPinnedCase(shortName: string, pinned: PinnedCase): Promise<Change> {
     const problem = pinnedCaseOf(pinned);
     if (typeof problem === "string") return Promise.resolve(refused(500, `The pinned case could not be kept: it ${problem} Nothing was changed.`));
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       if (file.pinnedCases.some(samePinnedCase(pinned.identity, pinned.citation))) {
         return refused(409, `${pinned.citation} is already pinned to ${pinned.addressAtTheTime}. Nothing was changed.`);
       }
@@ -262,7 +262,7 @@ export class Additions {
 
   /** Records that the lawyer compared a provision with its page on the given day. A later record replaces an earlier one; git keeps the history. */
   recordComparison(shortName: string, comparison: PageComparison): Promise<Change> {
-    return this.store.change(shortName, (file) => {
+    return this.files.change(shortName, (file) => {
       file.comparedWithPage = [...file.comparedWithPage.filter((c) => c.identity !== comparison.identity), comparison];
       return undefined;
     });
