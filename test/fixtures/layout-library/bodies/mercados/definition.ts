@@ -39,6 +39,8 @@ const definition: BodyOfLawDefinition = {
     hangingIncisos: { hang: 4 },
   },
   sentenceEnd: /[.:;]$/,
+  // "Véase el apartado Núm." ends a line without ending its sentence.
+  abbreviations: ["Núm."],
   incisos: {
     open: "(",
     close: ")",

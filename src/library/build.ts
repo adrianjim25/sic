@@ -609,7 +609,7 @@ function splitBodyOfLaw(
     }
 
     // A heading never continues a sentence.
-    const mayBeHeading = previous === undefined || previousWasHeading || definition.sentenceEnd.test(previous);
+    const mayBeHeading = previous === undefined || previousWasHeading || endsSentence(definition, previous);
 
     const levelIndex = levelHeadings.findIndex((pattern) => readHeading(pattern, line.words) !== undefined);
     const levelHeading = levelIndex === -1 ? undefined : readHeading(levelHeadings[levelIndex], line.words);
@@ -676,12 +676,13 @@ function splitBodyOfLaw(
     }
     current.lastPage = line.page;
     const last = current.paragraphs.at(-1);
-    // A line at the indent a hanging inciso continues at continues it, even
-    // one that opens with a label: a hanging inciso's own label stands
-    // further left, so a label printed there is a wrapped reference, as in
-    // "Véase el apartado Núm." followed by "(b) del reglamento."
+    // A line at the indent a hanging inciso continues at continues it, unless
+    // it opens an inciso where a sentence may begin. So "Véase el apartado
+    // Núm." followed by "(b) del reglamento." is one inciso, where the
+    // definition declares the abbreviation, and "Incluye:" followed by "(1)"
+    // opens a nested one.
     const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
-    const starts = !continuesHanging && (opensInciso || (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
+    const starts = opensInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
     if (starts || !last) {
       current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}) });
     } else last.lines.push(line.words);
@@ -935,6 +936,16 @@ function toRoman(value: number): string {
 /** Lines joined into running text. Line breaks and runs of spaces left by justified text are not significant. */
 function joinLines(lines: string[]): string {
   return lines.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/** Whether a line ends a sentence: it ends as `sentenceEnd` says, and not with one of the definition's abbreviations standing as a word. */
+function endsSentence(definition: BodyOfLawDefinition, line: string): boolean {
+  if (!definition.sentenceEnd.test(line)) return false;
+  return !(definition.abbreviations ?? []).some((abbreviation) => {
+    if (!line.endsWith(abbreviation)) return false;
+    const before = line.slice(0, line.length - abbreviation.length);
+    return before === "" || !/[\p{L}\p{N}]$/u.test(before);
+  });
 }
 
 /** The number and name of a heading line, or undefined when the line is not one. */

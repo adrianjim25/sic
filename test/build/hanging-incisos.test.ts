@@ -107,7 +107,7 @@ async function remision(change: (text: string) => string): Promise<Paragraph[] |
   return rebuilt.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4")?.text;
 }
 
-test("a label printed where a hanging inciso's lines continue continues it, though the line before ends with an abbreviation's period", async () => {
+test("a label where a hanging inciso's lines continue, after a line ending with a declared abbreviation, is a wrapped reference that continues it", async () => {
   const added = (text: string) => {
     assert.equal(text.split(LAST_LINE).length, 2);
     return text.replace(LAST_LINE, () => LAST_LINE + WRAPPED);
@@ -124,4 +124,35 @@ test("after a wrapped reference, a real label at the inciso's own column opens t
     { inciso: "(a)", depth: 0, words: "(a) Véase el apartado Núm. (b) del reglamento." },
     { inciso: "(b)", depth: 0, words: "(b) Otro." },
   ]);
+});
+
+/** Sección 1.4 added to the end of the second page, as `lines` (each printed a column further right, as that page is). */
+function withSeccion14(lines: string[]): (text: string) => string {
+  return (text) => {
+    assert.equal(text.split(LAST_LINE).length, 2);
+    return text.replace(LAST_LINE, () => `${LAST_LINE}\n${lines.map((line) => ` ${line}`).join("\n")}\n`);
+  };
+}
+
+test("labels at a hanging inciso's continuation column after a line that ends a sentence open nested incisos", async () => {
+  assert.deepEqual(
+    await remision(withSeccion14(["Sección 1.4.- Prueba.", "(a) Incluye:", "    (1) Primero;", "    (2) Segundo.", "(b) Otro."])),
+    [
+      { inciso: "(a)", depth: 0, words: "(a) Incluye:" },
+      { inciso: "(a)(1)", depth: 0, words: "(1) Primero;" },
+      { inciso: "(a)(2)", depth: 0, words: "(2) Segundo." },
+      { inciso: "(b)", depth: 0, words: "(b) Otro." },
+    ],
+  );
+});
+
+test("a heading's form after a line that ends with a declared abbreviation is read as text, and the check report lists it", async () => {
+  const { library: rebuilt, checkReport } = await buildLibrary(
+    await libraryWithMercados(withSeccion14(["Sección 1.4.- Remisión.", "(a) Véase el apartado Núm.", "Sección 1.2.- de esta Ordenanza."])),
+  );
+  const report = checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados");
+  assert.equal(report?.problem, undefined);
+  assert.deepEqual(report?.readAsText.map((r) => r.words), ["Sección 1.2.- de esta Ordenanza."]);
+  const remitida = rebuilt.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4");
+  assert.deepEqual(remitida?.text, [{ inciso: "(a)", depth: 0, words: "(a) Véase el apartado Núm. Sección 1.2.- de esta Ordenanza." }]);
 });
