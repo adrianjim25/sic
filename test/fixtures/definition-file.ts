@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import type { LibraryBuild } from "../../src/library/build.ts";
+
 export type Json = string | number | boolean | null | Json[] | JsonObject;
 export interface JsonObject {
   [field: string]: Json;
@@ -45,4 +47,18 @@ export function objectIn(value: Json | undefined, what: string): JsonObject {
 export function listIn(value: Json | undefined, what: string): Json[] {
   assert.ok(Array.isArray(value), `${what} is a list`);
   return value;
+}
+
+/**
+ * Checks that a build refused one body of law's definition: none of its text is
+ * served, the check report says why in words that match `problem`, and every
+ * other body of law in the fixture library is still served.
+ */
+export function assertRefused(build: LibraryBuild, shortName: string, problem: RegExp): void {
+  const served = build.library.bodiesOfLaw.map((body) => body.shortName);
+  assert.ok(!served.includes(shortName), `no text of ${shortName} is served`);
+  for (const other of ["huertos", "riego"].filter((s) => s !== shortName)) assert.ok(served.includes(other), `${other} is still served`);
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
+  assert.match(report?.problem ?? "", /^definition\.json is refused: /u);
+  assert.match(report?.problem ?? "", problem);
 }

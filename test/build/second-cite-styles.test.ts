@@ -11,6 +11,7 @@ import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { assertRefused } from "../fixtures/definition-file.ts";
 import { copyOfFixtureWithMercados } from "../fixtures/mercados-copy.ts";
 import { NAMED_IN_EACH_STYLE, NUMBERS_RUNNING_ON, TITLES_RUNNING_ON, copyOfFixtureWithCiteReference, copyOfFixtureWithCites, norma1Naming } from "../fixtures/huertos-cites.ts";
 
@@ -84,7 +85,7 @@ test("two provisions of two bodies of law that would carry the same cite set bot
   }
 });
 
-test("a definition's written style must name the title and the section once each, apart, or the build stops", async () => {
+test("a definition's written style must name the title and the section once each, apart, or that definition is refused and the other body of law is still served", async () => {
   for (const [style, problem] of [
     ["{title} L.P.R.A. §", /names no part "section"/],
     ["{title} L.P.R.A. § {section} {section}", /names the part "section" twice/],
@@ -96,18 +97,18 @@ test("a definition's written style must name the title and the section once each
     const changed = definition.replace('"{title} LPRA sec. {section}"', JSON.stringify(style));
     assert.notEqual(changed, definition);
     await writeFile(path, changed);
-    await assert.rejects(buildLibrary(library), problem, style);
+    assertRefused(await buildLibrary(library), "huertos", problem);
   }
 });
 
-test("a definition that declares a second cite must declare at least one written style", async () => {
+test("a definition that declares a second cite must declare at least one written style, or it is refused", async () => {
   const library = await copyOfFixture();
   const path = join(library, "bodies", "huertos", "definition.json");
   const definition = await readFile(path, "utf8");
   const changed = definition.replace(/"styles": \[[^\]]*\]/u, '"styles": []');
   assert.notEqual(changed, definition);
   await writeFile(path, changed);
-  await assert.rejects(buildLibrary(library), /declares a second cite with no written style/);
+  assertRefused(await buildLibrary(library), "huertos", /declares a second cite with no written style/);
 });
 
 test("the built body of law keeps the written styles its definition declares; one with no second cite has none", async () => {

@@ -51,9 +51,10 @@ export const DEFINITION_FILE = "definition.json";
 /** The file a body of law's definition was a program in, before definitions were data. */
 const OLD_DEFINITION_FILE = "definition.ts";
 /** The flags every pattern of a definition is compiled with. */
-export const PATTERN_FLAGS = "u";
+const PATTERN_FLAGS = "u";
 
-export type DefinitionRead = { kind: "read"; definition: BodyOfLawDefinition } | { kind: "refused"; problem: string };
+/** A definition read, or why it is refused; either way, with the name of the file it was read from. */
+export type DefinitionRead = { kind: "read"; definition: BodyOfLawDefinition; file: string } | { kind: "refused"; problem: string; file: string };
 
 /** Reads the definition in a body of law's folder, or says why it is refused. */
 export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
@@ -62,14 +63,14 @@ export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
     bytes = await readFile(join(bodyDir, DEFINITION_FILE));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      return { kind: "refused", problem: `${DEFINITION_FILE} could not be read: ${messageOf(error)}` };
+      return { kind: "refused", problem: `${DEFINITION_FILE} could not be read: ${messageOf(error)}`, file: DEFINITION_FILE };
     }
     return readOldDefinition(bodyDir);
   }
   try {
-    return { kind: "read", definition: parseDefinition(bytes) };
+    return { kind: "read", definition: parseDefinition(bytes), file: DEFINITION_FILE };
   } catch (error) {
-    if (error instanceof Refusal) return { kind: "refused", problem: `${DEFINITION_FILE} is refused: ${error.message}` };
+    if (error instanceof Refusal) return { kind: "refused", problem: `${DEFINITION_FILE} is refused: ${error.message}`, file: DEFINITION_FILE };
     throw error;
   }
 }
@@ -80,18 +81,18 @@ async function readOldDefinition(bodyDir: string): Promise<DefinitionRead> {
   try {
     await access(path);
   } catch {
-    return { kind: "refused", problem: `There is no ${DEFINITION_FILE} in its folder.` };
+    return { kind: "refused", problem: `There is no ${DEFINITION_FILE} in its folder.`, file: DEFINITION_FILE };
   }
   try {
     const module = await import(pathToFileURL(path).href);
-    return { kind: "read", definition: module.default as BodyOfLawDefinition };
+    return { kind: "read", definition: module.default as BodyOfLawDefinition, file: OLD_DEFINITION_FILE };
   } catch (error) {
-    return { kind: "refused", problem: `${OLD_DEFINITION_FILE} could not be loaded: ${messageOf(error)}` };
+    return { kind: "refused", problem: `${OLD_DEFINITION_FILE} could not be loaded: ${messageOf(error)}`, file: OLD_DEFINITION_FILE };
   }
 }
 
 /** A definition from the bytes of its file, checked against the schema. */
-export function parseDefinition(bytes: Uint8Array): BodyOfLawDefinition {
+function parseDefinition(bytes: Uint8Array): BodyOfLawDefinition {
   let json: string;
   try {
     json = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -145,15 +146,15 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
   const d = objectOf(value, "", fields);
   const pieces = piecesOf(d.patternPieces, "patternPieces");
   return {
-    shortName: textOf(required(d, "shortName", ""), "shortName"),
-    title: textOf(required(d, "title", ""), "title"),
-    citedAs: listOf(required(d, "citedAs", ""), "citedAs", textOf),
+    shortName: textField(d, "shortName", ""),
+    title: textField(d, "title", ""),
+    citedAs: listField(d, "citedAs", "", textOf),
     baseText: baseTextOf(required(d, "baseText", ""), "baseText"),
     provision: headingFormOf(required(d, "provision", ""), "provision", pieces),
-    structure: listOf(required(d, "structure", ""), "structure", (v, path) => structureLevelOf(v, path, pieces)),
+    structure: listField(d, "structure", "", (v, path) => structureLevelOf(v, path, pieces)),
     ruleGroups: ruleGroupsOf(required(d, "ruleGroups", ""), "ruleGroups", pieces),
     paragraphs: paragraphsOf(required(d, "paragraphs", ""), "paragraphs"),
-    sentenceEnd: patternOf(required(d, "sentenceEnd", ""), "sentenceEnd", pieces),
+    sentenceEnd: patternField(d, "sentenceEnd", "", pieces),
     ...optional(d, "secondCite", "", (v, path) => secondCiteOf(v, path, pieces)),
     ...optional(d, "abbreviations", "", (v, path) => listOf(v, path, textOf)),
     incisos: incisosOf(required(d, "incisos", ""), "incisos"),
@@ -161,9 +162,9 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     compilersNotes: setAsideRulesOf(required(d, "compilersNotes", ""), "compilersNotes", pieces),
     ...optional(d, "markedCompilersNotes", "", (v, path) => listOf(v, path, marksOf)),
     frontMatter: setAsideRulesOf(required(d, "frontMatter", ""), "frontMatter", pieces),
-    spacingFixes: listOf(required(d, "spacingFixes", ""), "spacingFixes", spacingFixOf),
+    spacingFixes: listField(d, "spacingFixes", "", spacingFixOf),
     crossReferences: crossReferencesOf(required(d, "crossReferences", ""), "crossReferences", pieces),
-    definedTerms: listOf(required(d, "definedTerms", ""), "definedTerms", definedTermOf),
+    definedTerms: listField(d, "definedTerms", "", definedTermOf),
     ...optional(d, "measureTitles", "", (v, path) => listOf(v, path, textOf)),
   };
 }
@@ -171,42 +172,42 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
 function baseTextOf(value: unknown, path: string): BodyOfLawDefinition["baseText"] {
   const b = objectOf(value, path, ["language", "file", "source", "compilation", "publisher", "upToDate", "official"]);
   return {
-    language: choiceOf(required(b, "language", path), join_(path, "language"), ["es"] as const),
-    file: textOf(required(b, "file", path), join_(path, "file")),
-    source: textOf(required(b, "source", path), join_(path, "source")),
-    compilation: textOf(required(b, "compilation", path), join_(path, "compilation")),
-    publisher: textOf(required(b, "publisher", path), join_(path, "publisher")),
-    upToDate: textOf(required(b, "upToDate", path), join_(path, "upToDate")),
-    official: officialOf(required(b, "official", path), join_(path, "official")),
+    language: choiceField(b, "language", path, ["es"] as const),
+    file: textField(b, "file", path),
+    source: textField(b, "source", path),
+    compilation: textField(b, "compilation", path),
+    publisher: textField(b, "publisher", path),
+    upToDate: textField(b, "upToDate", path),
+    official: officialOf(required(b, "official", path), fieldPath(path, "official")),
   };
 }
 
 function officialOf(value: unknown, path: string): BaseTextSource["official"] {
-  const says = choiceOf(objectOf(value, path, ["says", "words"]).says, join_(path, "says"), ["official", "not official", "nothing"] as const);
+  const says = choiceOf(objectOf(value, path, ["says", "words"]).says, fieldPath(path, "says"), ["official", "not official", "nothing"] as const);
   if (says === "nothing") {
     objectOf(value, path, ["says"]);
     return { says };
   }
   const o = objectOf(value, path, ["says", "words"]);
-  return { says, words: textOf(required(o, "words", path), join_(path, "words")) };
+  return { says, words: textField(o, "words", path) };
 }
 
 function headingFormOf(value: unknown, path: string, pieces: Pieces): HeadingForm {
   const h = objectOf(value, path, ["word", "number", "separator"]);
   return {
-    word: textOf(required(h, "word", path), join_(path, "word")),
-    number: patternOf(required(h, "number", path), join_(path, "number"), pieces),
-    separator: textOf(required(h, "separator", path), join_(path, "separator")),
+    word: textField(h, "word", path),
+    number: patternField(h, "number", path, pieces),
+    separator: textField(h, "separator", path),
   };
 }
 
 function structureLevelOf(value: unknown, path: string, pieces: Pieces): StructureLevel {
   const s = objectOf(value, path, ["name", "word", "number", "separator"]);
   return {
-    name: textOf(required(s, "name", path), join_(path, "name")),
-    word: textOf(required(s, "word", path), join_(path, "word")),
-    number: patternOf(required(s, "number", path), join_(path, "number"), pieces),
-    separator: textOf(required(s, "separator", path), join_(path, "separator")),
+    name: textField(s, "name", path),
+    word: textField(s, "word", path),
+    number: patternField(s, "number", path, pieces),
+    separator: textField(s, "separator", path),
   };
 }
 
@@ -214,38 +215,36 @@ function ruleGroupsOf(value: unknown, path: string, pieces: Pieces): BodyOfLawDe
   if (value === false) return false;
   if (!isRecord(value)) wrongKind(path, "false or an object", value);
   const r = objectOf(value, path, ["member"]);
-  return { member: patternOf(required(r, "member", path), join_(path, "member"), pieces) };
+  return { member: patternField(r, "member", path, pieces) };
 }
 
 function paragraphsOf(value: unknown, path: string): ParagraphRule {
-  const startsAt = choiceOf(objectOf(value, path, null).startsAt, join_(path, "startsAt"), ["blank line", "indent"] as const);
+  const startsAt = choiceOf(objectOf(value, path, null).startsAt, fieldPath(path, "startsAt"), ["blank line", "indent"] as const);
   if (startsAt === "blank line") {
     objectOf(value, path, ["startsAt"]);
     return { startsAt };
   }
   const p = objectOf(value, path, ["startsAt", "headingNameIndent", "paragraphIndent", "indentStep", "indentTolerance", "hangingIncisos"]);
-  const whole = (field: string) => wholeNumberOf(required(p, field, path), join_(path, field));
   return {
     startsAt,
-    headingNameIndent: whole("headingNameIndent"),
-    paragraphIndent: whole("paragraphIndent"),
-    indentStep: whole("indentStep"),
-    indentTolerance: whole("indentTolerance"),
+    headingNameIndent: wholeField(p, "headingNameIndent", path),
+    paragraphIndent: wholeField(p, "paragraphIndent", path),
+    indentStep: wholeField(p, "indentStep", path),
+    indentTolerance: wholeField(p, "indentTolerance", path),
     ...optional(p, "hangingIncisos", path, (v, at) => {
       const h = objectOf(v, at, ["hang"]);
-      return { hang: wholeNumberOf(required(h, "hang", at), join_(at, "hang")) };
+      return { hang: wholeField(h, "hang", at) };
     }),
   };
 }
 
 function secondCiteOf(value: unknown, path: string, pieces: Pieces): SecondCiteForm {
   const s = objectOf(value, path, ["name", "pattern", "styles"]);
-  const pattern = join_(path, "pattern");
   return {
-    name: textOf(required(s, "name", path), join_(path, "name")),
+    name: textField(s, "name", path),
     // The build compiles a second cite's pattern into patterns of its own.
-    pattern: patternOf(required(s, "pattern", path), pattern, pieces).source,
-    styles: listOf(required(s, "styles", path), join_(path, "styles"), textOf),
+    pattern: patternField(s, "pattern", path, pieces).source,
+    styles: listField(s, "styles", path, textOf),
   };
 }
 
@@ -254,9 +253,9 @@ function incisosOf(value: unknown, path: string): false | IncisoForm {
   if (!isRecord(value)) wrongKind(path, "false or an object", value);
   const i = objectOf(value, path, ["open", "close", "sequences"]);
   return {
-    open: textOf(required(i, "open", path), join_(path, "open")),
-    close: textOf(required(i, "close", path), join_(path, "close")),
-    sequences: listOf(required(i, "sequences", path), join_(path, "sequences"), sequenceOf),
+    open: textField(i, "open", path),
+    close: textField(i, "close", path),
+    sequences: listField(i, "sequences", path, sequenceOf),
   };
 }
 
@@ -264,7 +263,7 @@ function sequenceOf(value: unknown, path: string): IncisoSequence {
   if (typeof value === "string") return choiceOf(value, path, ["a", "1", "i"] as const);
   if (!isRecord(value)) wrongKind(path, `"a", "1", "i" or an object with "labels"`, value);
   const s = objectOf(value, path, ["labels"]);
-  return { labels: listOf(required(s, "labels", path), join_(path, "labels"), textOf) };
+  return { labels: listField(s, "labels", path, textOf) };
 }
 
 function setAsideRulesOf(value: unknown, path: string, pieces: Pieces): SetAsideRule[] {
@@ -274,12 +273,12 @@ function setAsideRulesOf(value: unknown, path: string, pieces: Pieces): SetAside
       throw new Refusal(`"${at}" gives both "line" and "from"; a rule gives at most one.`);
     }
     return {
-      name: textOf(required(r, "name", at), join_(at, "name")),
+      name: textField(r, "name", at),
       ...optional(r, "pages", at, (p, pagesAt) => {
         const pages = objectOf(p, pagesAt, ["first", "last"]);
         return {
-          first: wholeNumberOf(required(pages, "first", pagesAt), join_(pagesAt, "first")),
-          last: wholeNumberOf(required(pages, "last", pagesAt), join_(pagesAt, "last")),
+          first: wholeField(pages, "first", pagesAt),
+          last: wholeField(pages, "last", pagesAt),
         };
       }),
       ...optional(r, "line", at, (p, lineAt) => patternOf(p, lineAt, pieces)),
@@ -291,41 +290,41 @@ function setAsideRulesOf(value: unknown, path: string, pieces: Pieces): SetAside
 function marksOf(value: unknown, path: string): CompilersNoteMarks {
   const m = objectOf(value, path, ["name", "opens", "closes"]);
   return {
-    name: textOf(required(m, "name", path), join_(path, "name")),
-    opens: textOf(required(m, "opens", path), join_(path, "opens")),
-    closes: textOf(required(m, "closes", path), join_(path, "closes")),
+    name: textField(m, "name", path),
+    opens: textField(m, "opens", path),
+    closes: textField(m, "closes", path),
   };
 }
 
 function spacingFixOf(value: unknown, path: string): SpacingFix {
   const f = objectOf(value, path, ["page", "printed", "reads"]);
   return {
-    page: wholeNumberOf(required(f, "page", path), join_(path, "page")),
-    printed: textOf(required(f, "printed", path), join_(path, "printed")),
-    reads: textOf(required(f, "reads", path), join_(path, "reads")),
+    page: wholeField(f, "page", path),
+    printed: textField(f, "printed", path),
+    reads: textField(f, "reads", path),
   };
 }
 
 function crossReferencesOf(value: unknown, path: string, pieces: Pieces): CrossReferenceRules {
   const c = objectOf(value, path, ["range", "patterns", "notCrossReferences"]);
   return {
-    range: patternOf(required(c, "range", path), join_(path, "range"), pieces),
-    patterns: listOf(required(c, "patterns", path), join_(path, "patterns"), (v, at) => crossReferencePatternOf(v, at, pieces)),
-    notCrossReferences: listOf(required(c, "notCrossReferences", path), join_(path, "notCrossReferences"), textOf),
+    range: patternField(c, "range", path, pieces),
+    patterns: listField(c, "patterns", path, (v, at) => crossReferencePatternOf(v, at, pieces)),
+    notCrossReferences: listField(c, "notCrossReferences", path, textOf),
   };
 }
 
 const READS = ["provisions", "incisos here", "inciso before", "body of law", "points back", "second cite"] as const;
 
 function crossReferencePatternOf(value: unknown, path: string, pieces: Pieces): CrossReferencePattern {
-  const reads = choiceOf(objectOf(value, path, null).reads, join_(path, "reads"), READS);
+  const reads = choiceOf(objectOf(value, path, null).reads, fieldPath(path, "reads"), READS);
   const base = ["name", "reads", "pattern", "examples"];
   const fields = reads === "incisos here" ? [...base, "within"] : reads === "inciso before" ? [...base, "level"] : base;
   const c = objectOf(value, path, fields);
   const common = {
-    name: textOf(required(c, "name", path), join_(path, "name")),
-    pattern: patternOf(required(c, "pattern", path), join_(path, "pattern"), pieces),
-    examples: listOf(required(c, "examples", path), join_(path, "examples"), exampleOf),
+    name: textField(c, "name", path),
+    pattern: patternField(c, "pattern", path, pieces),
+    examples: listField(c, "examples", path, exampleOf),
   };
   switch (reads) {
     case "incisos here":
@@ -337,7 +336,7 @@ function crossReferencePatternOf(value: unknown, path: string, pieces: Pieces): 
         examples: common.examples,
       };
     case "inciso before":
-      return { name: common.name, reads, level: wholeNumberOf(required(c, "level", path), join_(path, "level")), pattern: common.pattern, examples: common.examples };
+      return { name: common.name, reads, level: wholeField(c, "level", path), pattern: common.pattern, examples: common.examples };
     default:
       return { name: common.name, reads, pattern: common.pattern, examples: common.examples };
   }
@@ -346,8 +345,8 @@ function crossReferencePatternOf(value: unknown, path: string, pieces: Pieces): 
 function exampleOf(value: unknown, path: string): CrossReferenceExample {
   const e = objectOf(value, path, ["phrase", "names", "body"]);
   return {
-    phrase: textOf(required(e, "phrase", path), join_(path, "phrase")),
-    names: listOf(required(e, "names", path), join_(path, "names"), textOf),
+    phrase: textField(e, "phrase", path),
+    names: listField(e, "names", path, textOf),
     ...optional(e, "body", path, textOf),
   };
 }
@@ -355,10 +354,10 @@ function exampleOf(value: unknown, path: string): CrossReferenceExample {
 function definedTermOf(value: unknown, path: string): DefinedTermRule {
   const t = objectOf(value, path, ["term", "forms", "definedIn", "appliesIn"]);
   return {
-    term: textOf(required(t, "term", path), join_(path, "term")),
-    forms: listOf(required(t, "forms", path), join_(path, "forms"), textOf),
-    definedIn: textOf(required(t, "definedIn", path), join_(path, "definedIn")),
-    appliesIn: choiceOf(required(t, "appliesIn", path), join_(path, "appliesIn"), ["body of law", "defining provision"] as const),
+    term: textField(t, "term", path),
+    forms: listField(t, "forms", path, textOf),
+    definedIn: textField(t, "definedIn", path),
+    appliesIn: choiceField(t, "appliesIn", path, ["body of law", "defining provision"] as const),
   };
 }
 
@@ -375,7 +374,7 @@ function piecesOf(value: unknown, path: string): Pieces {
   if (value === undefined) return pieces;
   if (!isRecord(value)) wrongKind(path, "an object that names each piece", value);
   for (const [name, piece] of Object.entries(value)) {
-    const at = join_(path, name);
+    const at = fieldPath(path, name);
     if (name === "note") {
       noteOf(piece, at);
       continue;
@@ -387,7 +386,7 @@ function piecesOf(value: unknown, path: string): Pieces {
     }
     if (!isRecord(piece)) wrongKind(at, "a pattern, or an object with a \"pattern\"", piece);
     const p = objectOf(piece, at, ["pattern"]);
-    pieces.set(name, textOf(required(p, "pattern", at), join_(at, "pattern")));
+    pieces.set(name, textField(p, "pattern", at));
   }
   return pieces;
 }
@@ -458,8 +457,8 @@ function objectOf(value: unknown, path: string, fields: readonly string[] | null
   if (!isRecord(value)) wrongKind(path === "" ? "the definition" : path, "an object", value);
   if (fields !== null) {
     for (const field of Object.keys(value)) {
-      if (field === "note") noteOf(value.note, join_(path, "note"));
-      else if (!fields.includes(field)) throw new Refusal(`"${join_(path, field)}" is a field the schema does not know.`);
+      if (field === "note") noteOf(value.note, fieldPath(path, "note"));
+      else if (!fields.includes(field)) throw new Refusal(`"${fieldPath(path, field)}" is a field the schema does not know.`);
     }
   }
   return value;
@@ -473,13 +472,33 @@ function noteOf(value: unknown, path: string): void {
 }
 
 function required(record: Record<string, unknown>, field: string, path: string): unknown {
-  if (record[field] === undefined) throw new Refusal(`"${join_(path, field)}" is missing.`);
+  if (record[field] === undefined) throw new Refusal(`"${fieldPath(path, field)}" is missing.`);
   return record[field];
 }
 
 function optional<K extends string, T>(record: Record<string, unknown>, field: K, path: string, read: (value: unknown, path: string) => T): { [key in K]?: T } {
   if (record[field] === undefined) return {};
-  return { [field]: read(record[field], join_(path, field)) } as { [key in K]?: T };
+  return { [field]: read(record[field], fieldPath(path, field)) } as { [key in K]?: T };
+}
+
+function textField(record: Record<string, unknown>, field: string, path: string): string {
+  return textOf(required(record, field, path), fieldPath(path, field));
+}
+
+function wholeField(record: Record<string, unknown>, field: string, path: string): number {
+  return wholeNumberOf(required(record, field, path), fieldPath(path, field));
+}
+
+function patternField(record: Record<string, unknown>, field: string, path: string, pieces: Pieces): RegExp {
+  return patternOf(required(record, field, path), fieldPath(path, field), pieces);
+}
+
+function listField<T>(record: Record<string, unknown>, field: string, path: string, item: (value: unknown, path: string) => T): T[] {
+  return listOf(required(record, field, path), fieldPath(path, field), item);
+}
+
+function choiceField<T extends string>(record: Record<string, unknown>, field: string, path: string, choices: readonly T[]): T {
+  return choiceOf(required(record, field, path), fieldPath(path, field), choices);
 }
 
 function textOf(value: unknown, path: string): string {
@@ -521,7 +540,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function join_(path: string, field: string): string {
+function fieldPath(path: string, field: string): string {
   return path === "" ? field : `${path}.${field}`;
 }
 
@@ -540,7 +559,7 @@ function fieldGivenTwice(json: string): string | undefined {
   const pathOfValue = (): string => {
     const top = stack.at(-1);
     if (top === undefined) return "";
-    return top.kind === "object" ? join_(top.path, top.key ?? "") : `${top.path}[${top.index}]`;
+    return top.kind === "object" ? fieldPath(top.path, top.key ?? "") : `${top.path}[${top.index}]`;
   };
   let i = 0;
   while (i < json.length) {
@@ -563,7 +582,7 @@ function fieldGivenTwice(json: string): string | undefined {
       const top = stack.at(-1);
       if (top?.kind === "object" && top.key === undefined) {
         const key = JSON.parse(json.slice(i, end + 1)) as string;
-        if (top.keys.has(key)) return join_(top.path, key);
+        if (top.keys.has(key)) return fieldPath(top.path, key);
         top.keys.add(key);
         top.key = key;
       }

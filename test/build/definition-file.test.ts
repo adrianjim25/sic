@@ -164,3 +164,11 @@ test("a body of law's folder with no definition serves nothing and says so; ever
   assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["huertos", "riego"]);
   assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "vacio")?.problem, "There is no definition.json in its folder.");
 });
+
+test("a definition the schema takes but the build's own checks do not is refused as one the schema refuses: no text of it, and the other body of law still served", async () => {
+  // Codex review of #85, round 1: a second cite's pattern with neither of its parts, and a list of written styles left
+  // empty, passed the schema and then stopped the whole build, the other body of law and the Rules with it.
+  assert.match(await withHuertosRefused((d) => (objectIn(d.secondCite, "secondCite").pattern = "[0-9]+")), /declares a second cite whose pattern names no part "title"/u);
+  assert.match(await withHuertosRefused((d) => (objectIn(d.secondCite, "secondCite").styles = [])), /declares a second cite with no written style/u);
+  assert.match(await withHuertosRefused((d) => (d.shortName = "otra")), /names the body of law "otra"; its folder must have the same name/u);
+});

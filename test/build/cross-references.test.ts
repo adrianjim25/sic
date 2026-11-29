@@ -14,6 +14,7 @@ import type { BuiltBodyOfLaw, CrossReference, Library, NumberedText } from "../.
 import type { BodyOfLawDefinition } from "../../src/library/definition.ts";
 import { readDefinition } from "../../src/library/definition-file.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { assertRefused } from "../fixtures/definition-file.ts";
 import { signChangedBaseText, signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
 // The Rules' PDF, with a signed record the test key verifies.
@@ -47,26 +48,26 @@ for (const [library, build] of [
   }
 }
 
-test("an example phrase that does not read as its definition says stops the build, naming the pattern and the phrase", async () => {
+test("an example phrase that does not read as its definition says refuses that definition, naming the pattern and the phrase; the other body of law is still served", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", "definition.json", (d) =>
     d.replace('{ "phrase": "Norma 3(b)", "names": ["3(b)"] }', '{ "phrase": "Norma 3(b)", "names": ["3(c)"] }'),
   );
-  await assert.rejects(buildLibrary(library), /"A norma by number"[\s\S]*"Norma 3\(b\)"[\s\S]*3\(c\)/);
+  assertRefused(await buildLibrary(library), "riego", /"A norma by number"[\s\S]*"Norma 3\(b\)"[\s\S]*3\(c\)/);
 });
 
-test("an example phrase the pattern does not match whole stops the build", async () => {
+test("an example phrase the pattern does not match whole refuses that definition", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", "definition.json", (d) =>
     d.replace('{ "phrase": "Norma 9", "names": ["9"] }', '{ "phrase": "la Norma 9", "names": ["9"] }'),
   );
-  await assert.rejects(buildLibrary(library), /"A norma by number"[\s\S]*"la Norma 9"/);
+  assertRefused(await buildLibrary(library), "riego", /"A norma by number"[\s\S]*"la Norma 9"/);
 });
 
-test("a phrase declared not to be a cross-reference stops the build when a pattern finds one in it", async () => {
+test("a phrase declared not to be a cross-reference refuses that definition when a pattern finds one in it", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", "definition.json", (d) => d.replace('"notCrossReferences": ["estas normas"', '"notCrossReferences": ["estas Normas 2"'));
-  await assert.rejects(buildLibrary(library), /"estas Normas 2"/);
+  assertRefused(await buildLibrary(library), "riego", /"estas Normas 2"/);
 });
 
 test("Regla 47 refers to no provision and is referred to by 42.3, 52.2 and 68.2", () => {

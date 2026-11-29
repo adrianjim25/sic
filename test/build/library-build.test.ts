@@ -12,6 +12,7 @@ import {
   HUERTOS_SOURCE,
 } from "../fixtures/huertos-expected.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { assertRefused } from "../fixtures/definition-file.ts";
 import { signChangedBaseText, signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 test("the build splits the fixture body of law into its provisions, in order, with exact words", async () => {
@@ -196,11 +197,11 @@ test("a declared fix that matches no line of its page sets that base text aside,
   assert.match(checkReport.bodiesOfLaw[0].problem ?? "", /"Cuatro miem bros"[^\n]*page 1/);
 });
 
-test("a declared fix may only close gaps, never change a letter", async () => {
+test("a declared fix may only close gaps, never change a letter: a fix that does refuses that definition, and the other body of law is still served", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "definition.json", (definition) =>
     definition.replace('"spacingFixes": []', '"spacingFixes": [{ "page": 1, "printed": "Tres miembros", "reads": "Dos miembros" }]'),
   );
 
-  await assert.rejects(buildLibrary(library), /"Dos miembros" is not "Tres miembros" with gaps closed/);
+  assertRefused(await buildLibrary(library), "huertos", /"Dos miembros" is not "Tres miembros" with gaps closed/);
 });

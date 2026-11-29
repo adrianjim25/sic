@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { buildLibrary } from "../../src/library/build.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { assertRefused } from "../fixtures/definition-file.ts";
 import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
 function bodyIn(build: LibraryBuild, shortName: string) {
@@ -74,16 +75,16 @@ test("a term whose defining provision is not in the Library is left out and repo
   ]);
 });
 
-test("a list whose term is not one of its own forms stops the build, naming the body of law and the term", async () => {
+test("a list whose term is not one of its own forms refuses that definition, naming the body of law and the term; the other body of law is still served", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", (d) => d.replace('"forms": ["parcela", "parcelas"]', '"forms": ["parcelas"]'));
-  await assert.rejects(buildLibrary(library), /riego, defined term "parcela": the term must be one of its forms/);
+  assertRefused(await buildLibrary(library), "riego", /riego, defined term "parcela": the term must be one of its forms/);
 });
 
-test("a form given to two terms stops the build", async () => {
+test("a form given to two terms refuses that definition; the other body of law is still served", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", (d) =>
     d.replace('"definedTerms": [', '"definedTerms": [{ "term": "parcelas", "forms": ["parcelas"], "definedIn": "3", "appliesIn": "body of law" }, '),
   );
-  await assert.rejects(buildLibrary(library), /riego, defined term "parcela": the form "parcelas" is also a form of "parcelas"/);
+  assertRefused(await buildLibrary(library), "riego", /riego, defined term "parcela": the form "parcelas" is also a form of "parcelas"/);
 });

@@ -47,7 +47,7 @@ import type {
   SetAsideRule,
   SpacingFix,
 } from "./definition.ts";
-import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
+import { readDefinition } from "./definition-file.ts";
 import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
@@ -265,37 +265,22 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   const definitions = new Map<string, BodyOfLawDefinition>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
-    // A definition the schema refuses serves none of its body of law's text, and says why; every other body of law is still built.
+    // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
+    // says why; every other body of law is still built (ADR 0007).
     const read = await readDefinition(dir);
     if (read.kind === "refused") {
-      reports.push({ shortName: folder, title: folder, file: DEFINITION_FILE, problem: read.problem, setAside: [], readAsText: [], skippedLabels: [], spacingFixes: [] });
+      reports.push(notBuilt({ shortName: folder, title: folder, file: read.file }, read.problem));
       continue;
     }
     const definition = read.definition;
-    if (definition.shortName !== folder) {
-      throw new BuildError(
-        `The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`,
-      );
+    let patterns: ReturnType<typeof checkPatterns>;
+    try {
+      patterns = checkDefinition(folder, definition);
+    } catch (error) {
+      if (!(error instanceof BuildError)) throw error;
+      reports.push(notBuilt({ shortName: folder, title: definition.title, file: read.file }, `${read.file} is refused: ${error.message}`));
+      continue;
     }
-    for (const marks of definition.markedCompilersNotes ?? []) {
-      if (marks.opens.trim() === "" || marks.closes.trim() === "") {
-        throw new BuildError(`The definition of ${definition.shortName} declares compiler's notes "${marks.name}" with no words to open or close them.`);
-      }
-    }
-    if (definition.secondCite) {
-      secondCitePattern(definition.shortName, definition.secondCite.pattern);
-      checkCiteStyles(definition.shortName, definition.secondCite.styles);
-    }
-    for (const fix of definition.spacingFixes) {
-      if (!closesGapsOnly(fix)) {
-        throw new BuildError(
-          `The definition of ${definition.shortName} declares a spacing fix on page ${fix.page}, but "${fix.reads}" is not "${fix.printed}" with gaps closed.`,
-        );
-      }
-    }
-    // Every example phrase of every cross-reference pattern is checked, whether or not the base text can be read.
-    const patterns = checkPatterns(definition);
-    checkDefinedTermRules(definition);
     definitions.set(definition.shortName, definition);
     const file = basename(definition.baseText.file);
     try {
@@ -332,17 +317,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
       if (!(error instanceof BuildError)) throw error;
-      reports.push({
-        shortName: definition.shortName,
-        title: definition.title,
-        file,
-        problem: error.message,
-        setAside: [],
-        readAsText: [],
-        skippedLabels: [],
-        spacingFixes: [],
-        crossReferences: patterns,
-      });
+      reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), crossReferences: patterns });
     }
   }
 
@@ -423,6 +398,39 @@ export async function readBodyOfLawForRegister(
 /** The Library as its record file holds it. Same Library, same bytes. */
 export function serializeLibrary(library: Library): string {
   return JSON.stringify(library, null, 2) + "\n";
+}
+
+/**
+ * Checks what the schema cannot about one definition, and gives its
+ * cross-reference patterns with every example phrase checked, whether or not
+ * the base text can be read.
+ */
+function checkDefinition(folder: string, definition: BodyOfLawDefinition): ReturnType<typeof checkPatterns> {
+  if (definition.shortName !== folder) {
+    throw new BuildError(`The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`);
+  }
+  for (const marks of definition.markedCompilersNotes ?? []) {
+    if (marks.opens.trim() === "" || marks.closes.trim() === "") {
+      throw new BuildError(`The definition of ${definition.shortName} declares compiler's notes "${marks.name}" with no words to open or close them.`);
+    }
+  }
+  if (definition.secondCite) {
+    secondCitePattern(definition.shortName, definition.secondCite.pattern);
+    checkCiteStyles(definition.shortName, definition.secondCite.styles);
+  }
+  for (const fix of definition.spacingFixes) {
+    if (!closesGapsOnly(fix)) {
+      throw new BuildError(`The definition of ${definition.shortName} declares a spacing fix on page ${fix.page}, but "${fix.reads}" is not "${fix.printed}" with gaps closed.`);
+    }
+  }
+  const patterns = checkPatterns(definition);
+  checkDefinedTermRules(definition);
+  return patterns;
+}
+
+/** The report on a body of law of which nothing could be read or split, saying why. */
+function notBuilt(named: Pick<BaseTextReport, "shortName" | "title" | "file">, problem: string): BaseTextReport {
+  return { ...named, problem, setAside: [], readAsText: [], skippedLabels: [], spacingFixes: [] };
 }
 
 function missingDefinition(shortName: string): never {

@@ -137,9 +137,20 @@ export class AmendmentWatch {
   }
 
   private async check(started: Date): Promise<void> {
-    const bodies = await Promise.all(
-      this.library.bodiesOfLaw.map(async (body) => ({ shortName: body.shortName, names: await measureTitlesOf(this.libraryDir, body.shortName), file: await readWatchFile(this.libraryDir, body.shortName) })),
+    const read = await Promise.all(
+      this.library.bodiesOfLaw.map(async (body) => ({ shortName: body.shortName, titles: await measureTitlesOf(this.libraryDir, body.shortName), file: await readWatchFile(this.libraryDir, body.shortName) })),
     );
+    // A definition refused since the build fails the check of its body of law alone.
+    const bodies: { shortName: string; names: string[]; file: (typeof read)[number]["file"] }[] = [];
+    for (const { shortName, titles, file } of read) {
+      if (titles.kind === "read") {
+        bodies.push({ shortName, names: titles.names, file });
+        continue;
+      }
+      const failed = cut(`its definition is refused: ${titles.problem}`, LONGEST_FAILURE);
+      this.unrecorded.set(shortName, { at: started.toISOString(), failed });
+      console.error(`The amendment watch's check of ${shortName} failed: ${failed}`);
+    }
 
     // First every read, for every body of law; then each file is read again and changed at once, so an edit
     // made by hand during the reads is kept.
@@ -244,11 +255,11 @@ export class AmendmentWatch {
  * site: its definition's `measureTitles`, or else its title and the names it
  * is cited by. The definition is read through the one reader (definition-file.ts).
  */
-async function measureTitlesOf(libraryDir: string, shortName: string): Promise<string[]> {
+async function measureTitlesOf(libraryDir: string, shortName: string): Promise<{ kind: "read"; names: string[] } | { kind: "refused"; problem: string }> {
   const read = await readDefinition(join(libraryDir, BODIES_FOLDER, shortName));
-  if (read.kind === "refused") throw new Error(`the definition of ${shortName} is refused: ${read.problem}`);
+  if (read.kind === "refused") return read;
   const { definition } = read;
-  return [...new Set(definition.measureTitles ?? [definition.title, ...definition.citedAs])];
+  return { kind: "read", names: [...new Set(definition.measureTitles ?? [definition.title, ...definition.citedAs])] };
 }
 
 /**
