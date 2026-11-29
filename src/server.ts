@@ -39,6 +39,8 @@ import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
+import { basePdfPage, bodiesToReview, readForDefinitionReview } from "./library/definition-review.ts";
+import { renderDefinitionReviewPage } from "./reader/definition-review.ts";
 import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
@@ -206,8 +208,18 @@ export async function serve(
     const path = target.pathname;
     const reviewing = /^\/review\/([^/]+)\/([^/]+)(?:\/scan\/([1-9]\d{0,4})\.png)?$/.exec(path);
     const opinion = /^\/opinion\/([0-9a-f]{64})\.pdf$/.exec(path);
+    const reviewingDefinition = /^\/definition-review\/([^/]+)(?:\/page\/([1-9]\d{0,4})\.png)?$/.exec(path);
     if (path === "/review") {
-      void answerOrReportFailure(response, "the list of amendment records", async () => send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), registers)));
+      void answerOrReportFailure(response, "the list of things to review", async () =>
+        send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), await bodiesToReview(libraryDir), registers)),
+      );
+    } else if (reviewingDefinition) {
+      const shortName = reviewingDefinition[1];
+      void answerOrReportFailure(response, "a definition's review page", () =>
+        reviewingDefinition[2] === undefined
+          ? showDefinitionReview(response, shortName)
+          : showBasePdfPage(response, shortName, target.searchParams.get("pdf") ?? "", Number(reviewingDefinition[2])),
+      );
     } else if (reviewing) {
       const named = { shortName: reviewing[1], name: reviewing[2] };
       void answerOrReportFailure(response, "a review page", () => (reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3]))));
@@ -293,6 +305,20 @@ export async function serve(
     if (review.kind === "problem") return send(response, 409, "text/plain; charset=utf-8", `The amendment record could not be read: ${review.problem}\n`);
     const pages = review.scan.kind === "matches" ? await pagesOf(review.scan.bytes) : 0;
     send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers));
+  };
+
+  // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).
+  const showDefinitionReview = async (response: ServerResponse, shortName: string) => {
+    const read = await readForDefinitionReview(libraryDir, shortName);
+    if (read.kind === "not offered") return send(response, 404, "text/plain; charset=utf-8", "No definition of that body of law is offered for review.\n");
+    send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, registers));
+  };
+
+  // A page of the base PDF the review page showed, only from bytes with the fingerprint it showed, which the lawyer signed.
+  const showBasePdfPage = async (response: ServerResponse, shortName: string, sha256: string, page: number) => {
+    const read = await basePdfPage(libraryDir, shortName, sha256, page);
+    if (read.kind === "none") return send(response, 404, "text/plain; charset=utf-8", `No page is shown. ${read.why}\n`);
+    send(response, 200, "image/png", await renderPdfPage(read.bytes, page));
   };
 
   // A kept copy is served only while a pinned case or a pending suggestion names it, and only while it still has the

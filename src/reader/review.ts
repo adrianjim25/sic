@@ -8,14 +8,15 @@
 import type { Paragraph } from "../library/build.ts";
 import type { RegisterLine } from "../library/served.ts";
 import type { OperationUnderReview, RecordName, RecordUnderReview } from "../library/review.ts";
+import { renderDefinitionList } from "./definition-review.ts";
 import { escapeHtml, renderPage } from "./page.ts";
 
 export function reviewPathOf({ shortName, name }: RecordName): string {
   return `/review/${shortName}/${name}`;
 }
 
-/** The list of amendment records, each linking to its review page. */
-export function renderRecordList(records: (RecordName & { law?: string })[], registers: RegisterLine[]): string {
+/** The list of amendment records, each linking to its review page, followed by the definitions to review (issue #88). */
+export function renderRecordList(records: (RecordName & { law?: string })[], definitions: string[], registers: RegisterLine[]): string {
   const content =
     records.length === 0
       ? `<p class="nothing-found">No amendment record is in the library's amendments folder.</p>`
@@ -25,7 +26,7 @@ ${records
   .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(r.shortName)}${r.law === undefined ? " (could not be read)" : ""}</li>`)
   .join("\n")}
 </ul>`;
-  return renderPage("Review amendments", content, registers);
+  return renderPage("Review amendments", `${content}\n${renderDefinitionList(definitions)}`, registers);
 }
 
 /** One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it. */
