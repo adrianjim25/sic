@@ -271,11 +271,6 @@ export class Suggestions {
     return file?.alsoRead.filter((link) => link.from.identity === identity && link.decision === undefined && this.held.has(link.to.identity)) ?? [];
   }
 
-  /** The suggested link from one provision to another that waits for the lawyer; undefined when none waits or the lawyer has decided on it. */
-  pendingAlsoRead(from: string, to: string): SuggestedAlsoReadLink | undefined {
-    return this.pendingAlsoReadFrom(from).find(sameAlsoRead(from, to));
-  }
-
   /**
    * Keeps an also-read link an agent suggests, in the file of the body of law
    * it starts from. The same two provisions in the same direction are kept
@@ -293,18 +288,22 @@ export class Suggestions {
   }
 
   /**
-   * Records the lawyer's decision on the suggested link from one provision to
-   * another, made in the Reader: it stays in the file, marked as accepted or
-   * dismissed on that day, and is not shown again. One the lawyer has already
-   * decided on is refused, so a page shown before that decision changes
-   * nothing.
+   * Runs `alongside` while this copy holds the suggestions file's lock, with
+   * the suggested link from one provision to another as the file holds it now
+   * (undefined when there is none), and records on it the decision
+   * `alongside` returns: it stays in the file, marked as accepted or dismissed
+   * on that day, and is not shown again. `alongside` may instead refuse, or
+   * find that there is nothing to record. It may change the additions file
+   * meanwhile, with this lock held throughout (plain-files.ts), so whatever it
+   * checked in this file is still so when the decision is written.
    */
-  decideAlsoRead(shortName: string, from: string, to: string, decision: Decision): Promise<Change> {
-    return this.files.change(shortName, (file) => {
+  withAlsoRead(shortName: string, from: string, to: string, alongside: (suggested: SuggestedAlsoReadLink | undefined) => Promise<Decision | Change>): Promise<Change> {
+    return this.files.change(shortName, async (file) => {
       const link = file.alsoRead.find(sameAlsoRead(from, to));
-      if (!link) return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
-      if (link.decision) return refused(409, `That suggestion was already ${link.decision.made} on ${link.decision.on}. Nothing was changed.`);
-      link.decision = { ...decision };
+      const outcome = await alongside(link === undefined ? undefined : { ...link });
+      if ("kind" in outcome) return outcome;
+      if (!link) throw new Error("a decision was returned for a suggested also-read link that is not in the suggestions file");
+      link.decision = { made: outcome.made, on: outcome.on };
       return undefined;
     });
   }
@@ -371,6 +370,16 @@ export function suggestedCaseDetailsOf(field: (name: keyof SuggestedCaseDetails)
     return `A suggested case needs what CourtListener's citation check returned for it, on one line, up to ${SUGGESTION_LIMITS.citationCheck} characters.`;
   }
   return { name, citation, court, decided, link, whyItMatters, citationCheck, agent };
+}
+
+/**
+ * Why a decision on a suggestion is refused when it no longer waits for the
+ * lawyer: it is not in the suggestions file, or the lawyer has decided on it,
+ * so a page shown before that decision changes nothing.
+ */
+export function noLongerWaiting(suggested: { decision?: Decision } | undefined): Change {
+  if (suggested?.decision) return refused(409, `That suggestion was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was changed.`);
+  return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
 }
 
 /**

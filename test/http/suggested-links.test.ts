@@ -14,7 +14,7 @@
 
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -251,25 +251,26 @@ test("accepting with an edited reason makes an also-read link carrying the lawye
   assert.equal(trayOf(after), undefined, "the suggestion leaves the tray");
   assert.equal(waitingOf(page), undefined, "and the counts");
 
-  // The link is the lawyer's, in the additions file, with the reason as the lawyer submitted it.
+  // The link is the lawyer's, in the additions file, with the reason as the lawyer submitted it, naming the suggestion it came from.
+  const [kept] = await storedLinks(library, "huertos");
   const additions = JSON.parse(await readFile(join(library, "additions", "huertos.json"), "utf8")) as { alsoRead: unknown[] };
   assert.deepEqual(additions.alsoRead, [
     {
       from: { identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" },
       to: { identity: "huertos 4-A from compilacion-2025", addressAtTheTime: "huertos 4-A" },
       reason: "Leer con el 4-A: el quórum.",
+      suggestedBy: { agent: "Claude Code", leftAt: kept.leftAt, acceptedOn: todayHere() },
     },
   ]);
   // The suggestion stays in its file, with the agent's own reason, marked as accepted with the date.
-  const [kept] = await storedLinks(library, "huertos");
   assert.equal(kept.reason, "El quórum del artículo 4-A decide si la revocación es válida.");
   assert.deepEqual(kept.decision, { made: "accepted", on: todayHere() });
 
   // A page shown before the acceptance, in another tab, accepts nothing twice.
   const files = await Promise.all(["additions", "suggestions"].map((folder) => readFile(join(library, folder, "huertos.json"), "utf8")));
   const again = await submit(tool, accept, { reason: "Otra razón." });
-  assert.equal(again.status, 404);
-  assert.match(visibleText(await again.text()), /No suggested also-read link from huertos 6 to huertos 4-A waits any longer\. Nothing was changed\./);
+  assert.equal(again.status, 409);
+  assert.match(visibleText(await again.text()), new RegExp(`That suggestion was already accepted on ${todayHere()}\\. Nothing was changed\\.`));
   assert.deepEqual(await Promise.all(["additions", "suggestions"].map((folder) => readFile(join(library, folder, "huertos.json"), "utf8"))), files, "nothing is written");
 
   // Once the tool is started again, it reads the acceptance back from the file.
@@ -384,7 +385,7 @@ test("dismissing a suggested link takes it out of the tray, and the file keeps i
   assert.match(visibleText(await again.text()), new RegExp(`That suggestion was already dismissed on ${todayHere()}\\. Nothing was changed\\.`));
   assert.equal(await readFile(join(library, "suggestions", "huertos.json"), "utf8"), fileBefore);
   // Nor can it then be accepted from that page.
-  assert.equal((await submit(tool, acceptFormOn(before))).status, 404);
+  assert.equal((await submit(tool, acceptFormOn(before))).status, 409);
   assert.equal(await exists(join(library, "additions", "huertos.json")), false);
 });
 
@@ -550,4 +551,147 @@ test("a suggestions file holding the same link twice, or a link with a field the
   const page = await readerPage(tool);
   assert.match(visibleText(page), /The suggested also-read link from huertos 6 to huertos 99 names huertos 99 from compilacion-2025, which is not in the Library\./);
   assert.equal(trayOf(cardOf(page, "huertos 6")), undefined);
+});
+
+test("a dismissal sent while an acceptance waits for the additions file's lock waits for it, and is refused once the suggestion is accepted", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const agent = await connect(tool, t);
+  await suggest(agent);
+  const card = cardOf(await readerPage(tool), "huertos 6");
+  const accept = acceptFormOn(card);
+  const dismiss = dismissFormOn(card);
+
+  // Another copy of the tool holds the additions file's lock: this process is running, so its lock is not taken over.
+  await mkdir(join(library, "additions"), { recursive: true });
+  const additionsLock = join(library, "additions", "huertos.json.lock");
+  await writeFile(additionsLock, String(process.pid));
+  const accepting = submit(tool, accept, { reason: "Leer con el 4-A: el quórum." });
+  // The acceptance holds the suggestions file's lock while it waits for the additions file's.
+  const suggestionsLock = join(library, "suggestions", "huertos.json.lock");
+  for (let tries = 0; !(await exists(suggestionsLock)); tries++) {
+    assert.ok(tries < 200, "the acceptance takes the suggestions file's lock");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const dismissing = submit(tool, dismiss);
+  const settled = await Promise.race([dismissing.then(() => "answered"), new Promise((resolve) => setTimeout(() => resolve("waiting"), 300))]);
+  assert.equal(settled, "waiting", "the dismissal waits for the acceptance");
+  await rm(additionsLock);
+
+  const accepted = await accepting;
+  assert.equal(accepted.status, 303);
+  const dismissed = await dismissing;
+  assert.equal(dismissed.status, 409);
+  assert.match(visibleText(await dismissed.text()), new RegExp(`That suggestion was already accepted on ${todayHere()}\\. Nothing was changed\\.`));
+  const [kept] = await storedLinks(library, "huertos");
+  assert.deepEqual(kept.decision, { made: "accepted", on: todayHere() });
+  assert.ok(alsoReadOf(cardOf(await readerPage(tool), "huertos 6")).includes("Leer con el 4-A: el quórum."));
+});
+
+/** The files an acceptance leaves when it stops after writing the lawyer's link and before marking the suggestion: the link, naming the suggestion it came from, and the suggestion still waiting. */
+async function writeHalfDoneAcceptance(library: string): Promise<{ suggestions: string; additions: string }> {
+  const from = { identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" };
+  const to = { identity: "huertos 4-A from compilacion-2025", addressAtTheTime: "huertos 4-A" };
+  const suggestions = join(library, "suggestions", "huertos.json");
+  const additions = join(library, "additions", "huertos.json");
+  await mkdir(join(library, "suggestions"), { recursive: true });
+  await mkdir(join(library, "additions"), { recursive: true });
+  await writeFile(
+    suggestions,
+    `${JSON.stringify({ cases: [], alsoRead: [{ from, to, reason: "El quórum del artículo 4-A.", agent: "Claude Code", leftAt: "2026-11-27T10:00:00.000Z" }] }, null, 2)}\n`,
+  );
+  await writeFile(
+    additions,
+    `${JSON.stringify({ alsoRead: [{ from, to, reason: "Leer con el 4-A.", suggestedBy: { agent: "Claude Code", leftAt: "2026-11-27T10:00:00.000Z", acceptedOn: "2026-11-28" } }] }, null, 2)}\n`,
+  );
+  return { suggestions, additions };
+}
+
+test("an acceptance stopped after the link was written counts as accepted: it is not shown, cannot be dismissed, and accepting again records it", async (t) => {
+  const library = await copyOfFixture();
+  const files = await writeHalfDoneAcceptance(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  assert.doesNotMatch(tool.output(), /could not be read/);
+  const page = await readerPage(tool);
+  const card = cardOf(page, "huertos 6");
+  assert.equal(trayOf(card), undefined, "it is not shown");
+  assert.equal(waitingOf(page), undefined);
+  assert.ok(alsoReadOf(card).includes("Artículo 4-A Leer con el 4-A."), alsoReadOf(card));
+
+  // Leaving it again does not bring it back, and changes nothing.
+  const agent = await connect(tool, t);
+  const before = await readFile(files.suggestions, "utf8");
+  assert.deepEqual(await suggest(agent), { text: RECEIVED, isError: false });
+  assert.equal(await readFile(files.suggestions, "utf8"), before);
+
+  // A page shown before the acceptance cannot dismiss it.
+  const naming = { from: "huertos 6 from compilacion-2025", to: "huertos 4-A from compilacion-2025" };
+  const dismissed = await submit(tool, { action: "/suggestions/also-read/dismiss", fields: new URLSearchParams(naming) });
+  assert.equal(dismissed.status, 409);
+  assert.match(visibleText(await dismissed.text()), /That suggestion was already accepted on 2026-11-28\. Nothing was changed\./);
+  assert.equal(await readFile(files.suggestions, "utf8"), before, "nothing is written");
+
+  // Accepting again completes the decision, with the day it was accepted, and leaves the lawyer's link as it is.
+  const additionsBefore = await readFile(files.additions, "utf8");
+  const numbering = formIn(card, "add-also-read").fields.get("numbering") ?? "";
+  const accepted = await submit(tool, { action: "/suggestions/also-read/accept", fields: new URLSearchParams({ ...naming, numbering, reason: "Otra razón." }) });
+  assert.equal(accepted.status, 303);
+  const [kept] = await storedLinks(library, "huertos");
+  assert.deepEqual(kept.decision, { made: "accepted", on: "2026-11-28" });
+  assert.equal(await readFile(files.additions, "utf8"), additionsBefore, "the link is the one the first acceptance wrote");
+});
+
+test("removing a link whose acceptance stopped half done records the acceptance first, so the suggestion never comes back", async (t) => {
+  const library = await copyOfFixture();
+  const files = await writeHalfDoneAcceptance(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const removed = await submit(tool, formIn(cardOf(await readerPage(tool), "huertos 6"), "remove-also-read"));
+  assert.equal(removed.status, 303);
+  const page = await readerPage(tool);
+  assert.equal(alsoReadOf(cardOf(page, "huertos 6")), "Also read your links, not the text", "the link is gone");
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "and the suggestion does not come back");
+  const [kept] = await storedLinks(library, "huertos");
+  assert.deepEqual(kept.decision, { made: "accepted", on: "2026-11-28" });
+  assert.deepEqual((JSON.parse(await readFile(files.additions, "utf8")) as { alsoRead: unknown[] }).alsoRead, []);
+
+  // An accepted link whose suggestions file cannot be read is not removed, so its acceptance is never lost.
+  const again = await copyOfFixture();
+  const halfDone = await writeHalfDoneAcceptance(again);
+  const restarted = await startTool(again);
+  t.after(() => restarted.stop());
+  const form = formIn(cardOf(await readerPage(restarted), "huertos 6"), "remove-also-read");
+  await writeFile(halfDone.suggestions, "{ not json");
+  const refused = await submit(restarted, form);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /The suggestions file for huertos could not be read/);
+  assert.ok((await readFile(halfDone.additions, "utf8")).includes("Leer con el 4-A."), "the link is kept");
+
+  // A link the lawyer made by hand is removed as before, whatever the suggestions file holds.
+  const byHand = await submit(restarted, formIn(cardOf(await readerPage(restarted), "huertos 6"), "add-also-read"), { to: "huertos 5", reason: "El procedimiento previo." });
+  assert.equal(byHand.status, 303);
+  const handForms = [...cardOf(await readerPage(restarted), "huertos 6").matchAll(/<form\b[^>]*class="remove-also-read"[^>]*>[\s\S]*?<\/form>/g)].map(([form]) => form);
+  const handForm = handForms.find((html) => html.includes("huertos 5 from compilacion-2025"));
+  assert.ok(handForm, "the hand-made link has a remove form");
+  assert.equal((await submit(restarted, formIn(handForm, "remove-also-read"))).status, 303);
+});
+
+test("an additions file whose accepted link names its suggestion in a shape the tool does not know cannot be read", async (t) => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "additions"));
+  const link = {
+    from: { identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" },
+    to: { identity: "huertos 4-A from compilacion-2025", addressAtTheTime: "huertos 4-A" },
+    reason: "Leer con el 4-A.",
+  };
+  for (const suggestedBy of [{ agent: "Claude Code", leftAt: "2026-11-27T10:00:00.000Z" }, { agent: "Claude Code", leftAt: "ayer", acceptedOn: "2026-11-28" }, { agent: "Claude Code", leftAt: "2026-11-27T10:00:00.000Z", acceptedOn: "2026-11-28", by: "x" }]) {
+    await writeFile(join(library, "additions", "huertos.json"), JSON.stringify({ alsoRead: [{ ...link, suggestedBy }] }));
+    const tool = await startTool(library);
+    t.after(() => tool.stop());
+    assert.match(tool.output(), /The additions file for huertos could not be read: link 1 in "alsoRead"/, JSON.stringify(suggestedBy));
+    await tool.stop();
+  }
 });
