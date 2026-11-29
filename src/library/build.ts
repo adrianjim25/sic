@@ -491,7 +491,8 @@ interface Entry {
   structure: StructureUnit[];
   firstPage: number;
   lastPage: number;
-  paragraphs: { indent: number; lines: string[] }[];
+  /** Its paragraphs' lines, each paragraph with its first line's indent, and the indent its lines continue at when it is an inciso that hangs. */
+  paragraphs: { indent: number; lines: string[]; hangsAt?: number }[];
   /** The compiler's notes found by their marks inside it, in order. */
   compilersNotes: MarkedCompilersNote[];
   where: string;
@@ -652,8 +653,12 @@ function splitBodyOfLaw(
     }
 
     // A heading's name runs on where the line is not where a paragraph begins.
+    // Where incisos may hang, a line that opens with a label opens one wherever a sentence may begin.
+    const hanging = layout?.hangingIncisos;
+    const labelled = hanging !== undefined && definition.incisos !== false && labelOf(definition.incisos, line.words) !== undefined;
+    const opensInciso = labelled && mayBeHeading;
     const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
-    if (runOn && layout && !beginsParagraph) {
+    if (runOn && layout && !beginsParagraph && !opensInciso) {
       runOn(line.words);
       previous = line.words;
       continue;
@@ -670,9 +675,12 @@ function splitBodyOfLaw(
     }
     current.lastPage = line.page;
     const last = current.paragraphs.at(-1);
-    const starts = layout ? line.indent > layout.indentTolerance : last?.lines.length === 0;
-    if (starts || !last) current.paragraphs.push({ indent: line.indent, lines: [line.words] });
-    else last.lines.push(line.words);
+    // A line at the indent a hanging inciso continues at continues it.
+    const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
+    const starts = opensInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
+    if (starts || !last) {
+      current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && labelled ? { hangsAt: line.indent + hanging.hang } : {}) });
+    } else last.lines.push(line.words);
   }
   keepOpenedNotes();
   frontMatter.close();
@@ -868,7 +876,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
 
 /** The inciso label that opens a paragraph, with its place in each sequence it could belong to. */
 function labelOf(form: IncisoForm, words: string): { text: string; positions: Map<IncisoSequence, number> } | undefined {
-  const match = new RegExp(`^${escapeRegExp(form.open)}\\s*([0-9a-z]+)\\s*${escapeRegExp(form.close)}`, "u").exec(words);
+  const match = new RegExp(`^${escapeRegExp(form.open)}\\s*([0-9\\p{Ll}]+)\\s*${escapeRegExp(form.close)}`, "u").exec(words);
   const token = match?.[1];
   if (token === undefined) return undefined;
   const positions = new Map<IncisoSequence, number>();
@@ -882,6 +890,10 @@ function labelOf(form: IncisoForm, words: string): { text: string; positions: Ma
 
 /** Where a label stands in a sequence, counted from 1, or undefined when it is not in it. */
 function positionIn(sequence: IncisoSequence, token: string): number | undefined {
+  if (typeof sequence !== "string") {
+    const index = sequence.labels.indexOf(token);
+    return index === -1 ? undefined : index + 1;
+  }
   switch (sequence) {
     case "a":
       return /^[a-z]$/.test(token) ? token.charCodeAt(0) - 96 : undefined;

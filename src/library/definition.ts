@@ -50,15 +50,30 @@ export type ParagraphRule =
        * indent. The text's left edge moves by a column or so from page to page.
        */
       indentTolerance: number;
+      /**
+       * Whether an inciso may hang: its label stands further left than the
+       * lines that continue it, as "(a) Agencia — Significa…" stands at the
+       * left edge with its next lines indented. `hang` is how many columns
+       * further right those lines stand than the label. Such a line continues
+       * the inciso, across a page break too. A line that opens with a label
+       * opens an inciso wherever it stands, even at the left edge, where a
+       * sentence may begin: after a heading, or after a line that ends a
+       * sentence. Left out, no inciso hangs.
+       */
+      hangingIncisos?: { hang: number };
     };
 
-/** The first label of a sequence of inciso labels, which names the sequence. */
+/**
+ * A sequence of inciso labels: one of the usual ones, named by its first
+ * label, or the labels in their order, exactly as printed between the marks.
+ */
 export type IncisoSequence =
   | "a" // a, b, c … z
   | "1" // 1, 2, 3 …
-  | "i"; // i, ii, iii, iv …
+  | "i" // i, ii, iii, iv …
+  | { labels: readonly string[] }; // as the Spanish alphabet: a, b, c, ch, d …
 
-/** How an inciso's label is printed at the start of a paragraph: "(a)", "(1)". */
+/** How an inciso's label is printed at the start of a paragraph: "(a)", "(1)". A word may follow it with no space between, as "(e)Puesto". */
 export interface IncisoForm {
   open: string;
   close: string;
