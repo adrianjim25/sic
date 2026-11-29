@@ -122,6 +122,25 @@ test("a pattern that takes a cite from a section that runs on, as 103A, 103.1 or
   }
 });
 
+test("a number joined to a lowercase letter by a dot or a hyphen runs on too, at either end", async () => {
+  const guardedAgainstCapitals = `${START}(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)(?![\\p{L}\\p{N}]|[.-][A-Z0-9])`;
+  assertRefused(await buildLibrary(await huertosReading(guardedAgainstCapitals)), "huertos", refusedFor(`takes "99 L.P.R.A. § 103" as a cite from "99 L.P.R.A. § 103.a", where`));
+  const startGuardedAgainstCapitals = `(?<![\\p{L}\\p{N}]|[A-Z0-9][.-])(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}`;
+  assertRefused(await buildLibrary(await huertosReading(startGuardedAgainstCapitals)), "huertos", refusedFor(`takes "99 L.P.R.A. § 103" as a cite from "a.99 L.P.R.A. § 103", where`));
+});
+
+test("a sound pattern for a long written style passes: no spacing is tried that makes the cite longer than the cite matcher reads", async () => {
+  const style = "{title} Leyes de Puerto Rico Anotadas, edición revisada {section}";
+  const words = "Leyes de Puerto Rico Anotadas, edición revisada";
+  const wordsPattern = [...words.replace(/\s+/gu, "")].join(String.raw`\s*`);
+  const library = await huertosReading(`${START}(?<cite>\\d+\\s*${wordsPattern}\\s*\\d+[a-z]?)${END}`, [`99 ${words} 103`]);
+  await changeDefinition(library, "huertos", (definition) => {
+    objectIn(definition.secondCite, "secondCite").styles = [style];
+  });
+  const { checkReport } = await buildLibrary(library);
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem, undefined);
+});
+
 test("a pattern that takes more than the cite, as a sentence's period, is refused: the cite matcher does not read what it takes as the cite written there", async () => {
   const withThePeriod = `${START}(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?\\.?)${END}`;
   assertRefused(

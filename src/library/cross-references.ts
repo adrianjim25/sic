@@ -232,9 +232,9 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
 /** Sentence punctuation that may follow a cite, and is no part of it. */
 const AFTER_A_CITE = [".", ",", ";", ")"];
 /** What runs into a cite's title, making it the end of another number: a digit, a letter, or "." or "-" joined to one. */
-const RUNS_INTO_A_TITLE = ["1", "A", "a", "1.", "1-", "A.", "A-"];
+const RUNS_INTO_A_TITLE = ["1", "A", "a", "1.", "1-", "A.", "A-", "a.", "a-"];
 /** What runs on from a cite's section, making it the start of another number: a letter, a digit, or "." or "-" joined to one. */
-const RUNS_ON_FROM_A_SECTION = ["A", "a", "1", ".1", "-1", ".A", "-A"];
+const RUNS_ON_FROM_A_SECTION = ["A", "a", "1", ".1", "-1", ".A", "-A", ".a", "-a"];
 
 /**
  * Tests a pattern that reads a second cite against the written styles its

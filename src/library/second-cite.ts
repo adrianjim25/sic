@@ -36,12 +36,15 @@ export type CiteNumbers = Pick<SecondCite, Part>;
 /** Any number: letters and digits, perhaps with a hyphen or a period inside, never a bracket or a mark. */
 const ANY_NUMBER = "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}.-]*[\\p{L}\\p{N}])?";
 
+/** A run of spaces of other kinds, a line break among them, which the cite matcher forgives as it forgives one space. */
+const WIDEST_SPACING = " \t\u00a0\n";
+
 /**
  * Spacing the cite matcher forgives, each put between every two characters of
  * a style's words and around its parts, to write a cite with: none, one space,
- * and a run of spaces of other kinds, a line break among them.
+ * and the widest run.
  */
-const SPACINGS = ["", " ", " \t\u00a0\n"];
+const SPACINGS = ["", " ", WIDEST_SPACING];
 
 /** What some typed words reach as a second cite. */
 export type CiteAnswer =
@@ -187,7 +190,9 @@ export function isCiteIn(styles: readonly string[], typed: string, numbers: Cite
  * other spacing the cite matcher forgives the same between every two
  * characters of its words and around its parts; then as the style writes it
  * with the spacing changed at one place only, each place in turn: a space
- * taken out where the style has one, or put in where it has none.
+ * taken out where the style has one, or put in where it has none, and the
+ * run of spaces of other kinds put there. None longer than the cite matcher
+ * reads is given, but the first.
  */
 export function spacedCites(style: string, numbers: CiteNumbers): string[] {
   // Each character of the style's words, and each number, with whether the style puts a space before it.
@@ -210,8 +215,10 @@ export function spacedCites(style: string, numbers: CiteNumbers): string[] {
   const joined = (gap: (unit: { spaced: boolean }, i: number) => string) => units.map((unit, i) => (i === 0 ? "" : gap(unit, i)) + unit.text).join("");
   const asWritten = (unit: { spaced: boolean }) => (unit.spaced ? " " : "");
   const evenly = SPACINGS.map((space) => joined(() => space));
-  const changedAtOnePlace = units.slice(1).map((_, at) => joined((unit, i) => (i === at + 1 ? (unit.spaced ? "" : " ") : asWritten(unit))));
-  return [...new Set([joined(asWritten), ...evenly, ...changedAtOnePlace])];
+  const atOnePlace = (place: number, space: string) => joined((unit, i) => (i === place ? space : asWritten(unit)));
+  const changedAtOnePlace = units.slice(1).flatMap((unit, i) => [atOnePlace(i + 1, unit.spaced ? "" : " "), atOnePlace(i + 1, WIDEST_SPACING)]);
+  // The cite matcher reads no cite longer than LONGEST_CITE, so none is tried; spacing changed at one place still is.
+  return [...new Set([joined(asWritten), ...evenly, ...changedAtOnePlace])].filter((cite, i) => i === 0 || cite.length <= LONGEST_CITE);
 }
 
 /** A written style in pieces. Its words keep no spaces: spacing is forgiven between any two of their characters. */
