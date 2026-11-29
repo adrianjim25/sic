@@ -295,9 +295,17 @@ export class Suggestions {
    * on that day, and is not shown again. `alongside` may instead refuse, or
    * find that there is nothing to record. It may change the additions file
    * meanwhile, with this lock held throughout (plain-files.ts), so whatever it
-   * checked in this file is still so when the decision is written.
+   * checked in this file is still so when the decision is written. So may
+   * `afterwards`, which runs once the decision is in the file, and only if
+   * `alongside` did not refuse.
    */
-  withAlsoRead(shortName: string, from: string, to: string, alongside: (suggested: SuggestedAlsoReadLink | undefined) => Promise<Decision | Change>): Promise<Change> {
+  withAlsoRead(
+    shortName: string,
+    from: string,
+    to: string,
+    alongside: (suggested: SuggestedAlsoReadLink | undefined) => Promise<Decision | Change>,
+    afterwards?: () => Promise<Change>,
+  ): Promise<Change> {
     return this.files.change(shortName, async (file) => {
       const link = file.alsoRead.find(sameAlsoRead(from, to));
       const outcome = await alongside(link === undefined ? undefined : { ...link });
@@ -305,7 +313,7 @@ export class Suggestions {
       if (!link) throw new Error("a decision was returned for a suggested also-read link that is not in the suggestions file");
       link.decision = { made: outcome.made, on: outcome.on };
       return undefined;
-    });
+    }, afterwards);
   }
 
   /**

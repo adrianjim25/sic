@@ -130,9 +130,12 @@ export class PlainFiles<T> {
    * given and returns nothing, refuses before it alters anything, or returns
    * that the change is made with nothing to write, and the file is left as it
    * is. It may wait on a change to another kind's file, with this file's lock
-   * held throughout.
+   * held throughout. So may `afterwards`, which runs once the change is
+   * written, or found to need no writing, with the lock still held, and whose
+   * outcome is the change's: what this file now records is on the disk before
+   * it runs.
    */
-  change(shortName: string, apply: (file: T) => Change | undefined | Promise<Change | undefined>): Promise<Change> {
+  change(shortName: string, apply: (file: T) => Change | undefined | Promise<Change | undefined>, afterwards?: () => Promise<Change>): Promise<Change> {
     return this.oneAtATime(async (): Promise<Change> => {
       await mkdir(this.dir, { recursive: true });
       const release = await lock(this.pathOf(shortName));
@@ -140,7 +143,8 @@ export class PlainFiles<T> {
         return refused(503, `Another copy of the tool has been changing the ${this.kind.calledInMessages} for ${shortName} for too long. Try again. Nothing was changed.`);
       }
       try {
-        return await this.changeLocked(shortName, apply);
+        const made = await this.changeLocked(shortName, apply);
+        return made.kind === "made" && afterwards ? await afterwards() : made;
       } finally {
         await release();
       }

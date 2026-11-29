@@ -217,20 +217,18 @@ export class Additions {
   /**
    * Removes an also-read link. One accepted from a suggestion is removed only
    * while the suggestions file's lock is held (`suggestionsLocked`), so its
-   * acceptance is recorded there before it goes; the link it was is given back.
+   * acceptance is recorded there before it goes.
    */
-  removeAlsoRead(shortName: string, from: string, to: string, suggestionsLocked: boolean): Promise<Change & { removed?: AlsoReadLink }> {
-    let removed: AlsoReadLink | undefined;
-    const change = this.files.change(shortName, (file) => {
+  removeAlsoRead(shortName: string, from: string, to: string, suggestionsLocked: boolean): Promise<Change> {
+    return this.files.change(shortName, (file) => {
       const at = file.alsoRead.findIndex(sameLink(from, to));
       if (at < 0) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
       if (file.alsoRead[at].suggestedBy && !suggestionsLocked) {
         return refused(409, "That also-read link was accepted from an agent's suggestion since this page showed it. Read the page again and remove it from there. Nothing was changed.");
       }
-      [removed] = file.alsoRead.splice(at, 1);
+      file.alsoRead.splice(at, 1);
       return undefined;
     });
-    return change.then((made) => (made.kind === "made" ? { ...made, removed } : made));
   }
 
   /**

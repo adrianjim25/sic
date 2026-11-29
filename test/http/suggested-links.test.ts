@@ -679,6 +679,57 @@ test("removing a link whose acceptance stopped half done records the acceptance 
   assert.equal((await submit(restarted, formIn(handForm, "remove-also-read"))).status, 303);
 });
 
+test("removing a link whose acceptance stopped half done records the acceptance before the link goes: a removal stopped between the two writes leaves the link, and removing it again finishes", async (t) => {
+  const library = await copyOfFixture();
+  const files = await writeHalfDoneAcceptance(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const remove = formIn(cardOf(await readerPage(tool), "huertos 6"), "remove-also-read");
+  const suggestionsBefore = await readFile(files.suggestions, "utf8");
+  const additionsBefore = await readFile(files.additions, "utf8");
+
+  // The suggestions file cannot be written: a folder stands where the tool writes it before moving it into place.
+  const obstacle = join(library, "suggestions", `huertos.json.${tool.pid}.writing`);
+  await mkdir(obstacle);
+  const stopped = await submit(tool, remove);
+  assert.equal(stopped.status, 500);
+  assert.equal(await readFile(files.suggestions, "utf8"), suggestionsBefore, "the acceptance is not recorded");
+  assert.equal(await readFile(files.additions, "utf8"), additionsBefore, "so the link, and what it says it was accepted from, are kept");
+  await rm(obstacle, { recursive: true });
+
+  // Started again, the suggestion still counts as accepted, and removing the link again finishes.
+  await tool.stop();
+  const restarted = await startTool(library);
+  t.after(() => restarted.stop());
+  const page = await readerPage(restarted);
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "it does not come back to the tray");
+  assert.equal((await submit(restarted, formIn(cardOf(page, "huertos 6"), "remove-also-read"))).status, 303);
+  const [kept] = await storedLinks(library, "huertos");
+  assert.deepEqual(kept.decision, { made: "accepted", on: "2026-11-28" });
+  assert.deepEqual((JSON.parse(await readFile(files.additions, "utf8")) as { alsoRead: unknown[] }).alsoRead, []);
+  assert.equal(trayOf(cardOf(await readerPage(restarted), "huertos 6")), undefined);
+});
+
+test("a removal that stopped after recording the acceptance and before the link went is finished by removing the link again", async (t) => {
+  const library = await copyOfFixture();
+  const files = await writeHalfDoneAcceptance(library);
+  // The acceptance recorded, as the first write of the removal leaves it; the link not yet removed.
+  const recorded = JSON.parse(await readFile(files.suggestions, "utf8")) as { alsoRead: { decision?: unknown }[] };
+  recorded.alsoRead[0].decision = { made: "accepted", on: "2026-11-28" };
+  await writeFile(files.suggestions, `${JSON.stringify(recorded, null, 2)}\n`);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const page = await readerPage(tool);
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined);
+  assert.ok(alsoReadOf(cardOf(page, "huertos 6")).includes("Leer con el 4-A."), "the link is still there");
+  const suggestionsBefore = await readFile(files.suggestions, "utf8");
+  assert.equal((await submit(tool, formIn(cardOf(page, "huertos 6"), "remove-also-read"))).status, 303);
+  assert.equal(await readFile(files.suggestions, "utf8"), suggestionsBefore, "the decision stays as recorded");
+  assert.deepEqual((JSON.parse(await readFile(files.additions, "utf8")) as { alsoRead: unknown[] }).alsoRead, []);
+  assert.equal(trayOf(cardOf(await readerPage(tool), "huertos 6")), undefined);
+});
+
 test("an additions file whose accepted link names its suggestion in a shape the tool does not know cannot be read", async (t) => {
   const library = await copyOfFixture();
   await mkdir(join(library, "additions"));

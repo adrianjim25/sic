@@ -10,6 +10,8 @@ export interface RunningTool {
   /** The Reader's address, as the tool printed it. */
   url: string;
   port: number;
+  /** The tool's process id, which names the files it writes before moving them into place. */
+  pid: number;
   /** Everything the tool has printed so far. */
   output(): string;
   stop(): Promise<void>;
@@ -87,6 +89,7 @@ export async function startTool(libraryDir: string, options: StartOptions = {}):
   return {
     url,
     port: Number(new URL(url).port),
+    pid: child.pid ?? 0,
     output: () => output,
     stop,
   };
