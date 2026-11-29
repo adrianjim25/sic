@@ -68,16 +68,19 @@ test("a pattern that misses a spacing the cite matcher forgives is refused, nami
     "huertos",
     refusedFor(`does not read "99L.P.R.A.§103" as a whole cite: it is its example's cite, "99 L.P.R.A. § 103", in the written style "{title} L.P.R.A. § {section}" with other spacing, which the cite matcher forgives.`),
   );
-  // Spaces between any two characters, but no other kind of space: a tab or a no-break space is missed.
+  // Spaces between any two characters, but no other kind of space: a tab, a no-break space or a line break is missed.
   const spacesOnly = SOUND.replaceAll(String.raw`\s*`, " *");
   assertRefused(
     await buildLibrary(await huertosReading(spacesOnly)),
     "huertos",
-    refusedFor(`does not read "99 \\t\\u00a0L \\t\\u00a0. \\t\\u00a0P \\t\\u00a0. \\t\\u00a0R \\t\\u00a0. \\t\\u00a0A \\t\\u00a0. \\t\\u00a0§ \\t\\u00a0103" as a whole cite`),
+    refusedFor(`does not read "99 \\t\\u00a0\\nL \\t\\u00a0\\n. \\t\\u00a0\\nP \\t\\u00a0\\n. \\t\\u00a0\\nR \\t\\u00a0\\n. \\t\\u00a0\\nA \\t\\u00a0\\n. \\t\\u00a0\\n§ \\t\\u00a0\\n103" as a whole cite`),
   );
+  // Spaces, tabs and no-break spaces, but no line break: a line break is missed.
+  const noLineBreak = SOUND.replaceAll(String.raw`\s*`, "[ \\t\\u00a0]*");
+  assertRefused(await buildLibrary(await huertosReading(noLineBreak)), "huertos", refusedFor(`does not read "99 \\t\\u00a0\\nL`));
   // At most one space in each place: a run of spaces is missed.
   const oneSpaceAtMost = SOUND.replaceAll(String.raw`\s*`, String.raw`\s?`);
-  assertRefused(await buildLibrary(await huertosReading(oneSpaceAtMost)), "huertos", refusedFor(`does not read "99 \\t\\u00a0L`));
+  assertRefused(await buildLibrary(await huertosReading(oneSpaceAtMost)), "huertos", refusedFor(`does not read "99 \\t\\u00a0\\nL`));
 });
 
 test("a pattern that takes a cite from a title that runs on, as 1.99, is refused, naming the phrase", async () => {
@@ -91,6 +94,9 @@ test("a pattern that takes a cite from a title that runs on, as 1.99, is refused
   // Guarded against a letter or digit only: "1-99" is still taken.
   const lettersAndDigitsOnly = `(?<![\\p{L}\\p{N}]|[\\p{L}\\p{N}]\\.)(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}`;
   assertRefused(await buildLibrary(await huertosReading(lettersAndDigitsOnly)), "huertos", refusedFor(`takes "99 L.P.R.A. § 103" as a cite from "1-99 L.P.R.A. § 103", where`));
+  // Guarded against capital letters only: "a99" is still taken.
+  const capitalsOnly = `(?<![A-Z0-9]|[\\p{L}\\p{N}][.-])(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}`;
+  assertRefused(await buildLibrary(await huertosReading(capitalsOnly)), "huertos", refusedFor(`takes "99 L.P.R.A. § 103" as a cite from "a99 L.P.R.A. § 103", where`));
 });
 
 test("a pattern that takes a cite from a section that runs on, as 103A, 103.1 or 103-1, is refused, naming the phrase", async () => {

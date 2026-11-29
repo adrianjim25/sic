@@ -39,9 +39,9 @@ const ANY_NUMBER = "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}.-]*[\\p{L}\\p{N}])?";
 /**
  * Spacing the cite matcher forgives, each put between every two characters of
  * a style's words and around its parts, to write a cite with: none, one space,
- * and a run of spaces of other kinds.
+ * and a run of spaces of other kinds, a line break among them.
  */
-const SPACINGS = ["", " ", " \t\u00a0"];
+const SPACINGS = ["", " ", " \t\u00a0\n"];
 
 /** What some typed words reach as a second cite. */
 export type CiteAnswer =
@@ -171,7 +171,7 @@ export function numberRunsInto(before: string): string | undefined {
 export function citeNumbersIn(styles: readonly string[], typed: string): CiteNumbers | undefined {
   if (typed.length > LONGEST_CITE) return undefined;
   for (const style of styles) {
-    const groups = matcher(piecesOf(style), undefined, true).exec(typed)?.groups;
+    const groups = numbersMatcher(piecesOf(style)).exec(typed)?.groups;
     if (groups?.title !== undefined && groups.section !== undefined) return { title: groups.title, section: groups.section };
   }
   return undefined;
@@ -210,18 +210,21 @@ function piecesOf(style: string): Piece[] {
 
 /**
  * Whole typed words that write a style: with the cite's own numbers, or, with
- * none given, with any numbers, each taken by the name of its part when
- * `capture` is set. Any spacing may stand between two characters of its words
- * and around its parts; none may stand inside a number.
+ * none given, with any numbers. Any spacing may stand between two characters
+ * of its words and around its parts; none may stand inside a number.
  */
-function matcher(pieces: Piece[], cite?: CiteNumbers, capture = false): RegExp {
-  const pattern = pieces
-    .map((piece) => {
-      if ("words" in piece) return [...piece.words].map(escapeRegExp).join("\\s*");
-      if (cite) return escapeRegExp(cite[piece.part]);
-      return capture ? `(?<${piece.part}>${ANY_NUMBER})` : ANY_NUMBER;
-    })
-    .join("\\s*");
+function matcher(pieces: Piece[], cite?: CiteNumbers): RegExp {
+  return wholeWords(pieces, (part) => (cite ? escapeRegExp(cite[part]) : ANY_NUMBER));
+}
+
+/** Whole typed words that write a style with any numbers, each taken by the name of its part. */
+function numbersMatcher(pieces: Piece[]): RegExp {
+  return wholeWords(pieces, (part) => `(?<${part}>${ANY_NUMBER})`);
+}
+
+/** Whole typed words that write a style, each part as `number` gives its pattern. */
+function wholeWords(pieces: Piece[], number: (part: Part) => string): RegExp {
+  const pattern = pieces.map((piece) => ("words" in piece ? [...piece.words].map(escapeRegExp).join("\\s*") : number(piece.part))).join("\\s*");
   return new RegExp(`^\\s*${pattern}\\s*$`, "u");
 }
 

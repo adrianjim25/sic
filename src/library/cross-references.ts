@@ -21,7 +21,6 @@ import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferenceExample, CrossReferencePattern, IncisoForm } from "./definition.ts";
 import { citeNumbersIn, findByCite, isCiteIn, numberRunsInto, numberRunsOn, spacedCites } from "./second-cite.ts";
-import type { CiteNumbers } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
 export interface Place {
@@ -233,7 +232,7 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
 /** Sentence punctuation that may follow a cite, and is no part of it. */
 const AFTER_A_CITE = [".", ",", ";", ")"];
 /** What runs into a cite's title, making it the end of another number: a digit, a letter, or "." or "-" joined to one. */
-const RUNS_INTO_A_TITLE = ["1", "A", "1.", "1-", "A.", "A-"];
+const RUNS_INTO_A_TITLE = ["1", "A", "a", "1.", "1-", "A.", "A-"];
 /** What runs on from a cite's section, making it the start of another number: a letter, a digit, or "." or "-" joined to one. */
 const RUNS_ON_FROM_A_SECTION = ["A", "a", "1", ".1", "-1", ".A", "-A"];
 
@@ -256,15 +255,15 @@ function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferen
     // checkPatterns has found the one cite each example names, where it names it.
     const match = matchesOf(pattern, example.phrase)[0];
     if (match === undefined) continue;
-    const cite = match.groups.cite ?? { text: match.words, start: match.start };
+    const cite = citeOf(match);
     const numbers = citeNumbersIn(styles, cite.text);
     if (numbers === undefined) fail(`${named} names a provision by its second cite, but its example's cite, ${shown(cite.text)}, is written in no style the definition declares.`);
     const before = example.phrase.slice(0, cite.start);
     const after = example.phrase.slice(cite.start + cite.text.length);
 
     /** The pattern reads the cite written between the words before and after it as a whole cite, with its numbers. */
-    const readsWhole = (written: string, after: string, said: string): void => {
-      const phrase = `${before}${written}${after}`;
+    const readsWhole = (written: string, following: string, said: string): void => {
+      const phrase = `${before}${written}${following}`;
       const taken = citesTaken(pattern, phrase, before.length, before.length + written.length);
       if (taken.length === 0) fail(`${named} does not read ${shown(written)} as a whole cite: ${said}`);
       for (const text of taken) {
@@ -277,7 +276,7 @@ function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferen
     const takesNoCut = (runningOn: string): void => {
       const phrase = `${before}${runningOn}${after}`;
       for (const found of matchesOf(pattern, phrase)) {
-        const taken = found.groups.cite ?? { text: found.words, start: found.start };
+        const taken = citeOf(found);
         const end = taken.start + taken.text.length;
         if (end <= before.length || taken.start >= before.length + runningOn.length) continue;
         if (numberRunsInto(phrase.slice(0, taken.start)) !== undefined || numberRunsOn(phrase.slice(end)) !== undefined) {
@@ -302,9 +301,14 @@ function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferen
 /** The cites a pattern takes from words that overlap the place from `start` to `end`. */
 function citesTaken(pattern: CrossReferencePattern, phrase: string, start: number, end: number): string[] {
   return matchesOf(pattern, phrase).flatMap((match) => {
-    const cite = match.groups.cite ?? { text: match.words, start: match.start };
+    const cite = citeOf(match);
     return cite.start < end && cite.start + cite.text.length > start ? [cite.text] : [];
   });
+}
+
+/** The words of a match that name a cite: its "cite" group, or the whole match where the pattern has none. */
+function citeOf(match: Match): { text: string; start: number } {
+  return match.groups.cite ?? { text: match.words, start: match.start };
 }
 
 /** Words in quotation marks, with any space other than a plain one written so that it shows. */
@@ -631,7 +635,7 @@ class HeldBody {
  * provision carries it.
  */
 function byCite(match: Match, base: { words: string; at: Place; pattern: string }, paragraph: number, text: string, bodies: readonly BuiltBodyOfLaw[]): CrossReference {
-  const cite = match.groups.cite ?? { text: match.words, start: match.start };
+  const cite = citeOf(match);
   // A pattern that starts after the start of a number, as at "99" of "1.99", or stops short of its end, as at "103" of
   // "103A", names no provision that carries 99 or 103: the words write other numbers.
   const runsInto = numberRunsInto(text.slice(0, cite.start));
