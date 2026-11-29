@@ -264,7 +264,7 @@ export function renderAdditionAnswer(message: string, back: Address | undefined,
   return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>${typed}\n${link}`, registers);
 }
 
-/** The page that answers opening a suggested case when it cannot be shown: why, and a link back to its card. */
+/** The answer to opening a suggested case (issue #71) or a decision on a suggestion (issue #70) that was refused: why, and the way back to the card it was on. */
 export function renderSuggestionAnswer(message: string, back: Address | undefined, registers: RegisterLine[]): string {
   return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${backToCard(back)}`, registers);
 }
@@ -752,7 +752,9 @@ ${list}
  * and when, where it was left if a renumbering has moved its provision since,
  * the case and the link to its opinion, and the agent's own words on why it
  * matters and on CourtListener's citation check. Then `opening`: its kept
- * copy of the opinion, or the form that opens it (issue #71).
+ * copy of the opinion, or the form that opens it (issue #71). Last, the
+ * button that dismisses it (issue #70), naming it as the file does: its
+ * provision and its citation.
  */
 function renderSuggestedCase(suggested: SuggestedCase, addressToday: string, opening: string): string {
   const moved =
@@ -764,6 +766,7 @@ function renderSuggestedCase(suggested: SuggestedCase, addressToday: string, ope
 <div class="why">Why it matters, as the agent says: ${escapeHtml(suggested.whyItMatters)}</div>
 <div class="citation-check">CourtListener's citation check, as the agent reports it: ${escapeHtml(suggested.citationCheck)}</div>
 ${opening}
+<form class="dismiss-suggestion" method="post" action="/suggestions/dismiss"><input type="hidden" name="identity" value="${escapeHtml(suggested.identity)}"><input type="hidden" name="citation" value="${escapeHtml(suggested.citation)}"><button type="submit" title="Keeps it in the suggestions file, marked as dismissed with today's date, and stops showing it">Dismiss</button></form>
 </li>`;
 }
 

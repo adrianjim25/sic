@@ -10,9 +10,11 @@
 // programs on this computer; for additions, that refusal and git history are
 // the whole safeguard (issue #1, "An accepted limit on additions"). Agent
 // access writes one thing, an agent's suggestion (issue #69), which the
-// Reader shows in each card's tray and no agent answer carries. Opening a
-// suggested case (issue #71) is the other outside call for an opinion: it
-// fetches and keeps the opinion's PDF, so it is a writing request too.
+// Reader shows in each card's tray and no agent answer carries. The lawyer
+// dismisses a suggestion from its tray (issue #70), a write like any other.
+// Opening a suggested case (issue #71) is the other outside call for an
+// opinion: it fetches and keeps the opinion's PDF, so it is a writing request
+// too.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -139,6 +141,14 @@ export async function serve(
         return;
       }
       void openSuggestion(request, response);
+      return;
+    }
+    if (target?.pathname === "/suggestions/dismiss") {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void dismissSuggestion(request, response);
       return;
     }
     if (target?.pathname === "/watch/check") {
@@ -496,6 +506,38 @@ export async function serve(
       // The message names what failed, never what was sent.
       console.error(`Opening a suggested case failed: ${error instanceof Error ? error.message : error}`);
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggested case could not be opened.\n");
+      else response.destroy();
+    }
+  };
+
+  /**
+   * Dismisses a suggestion, from the button in its card's tray: it stays in
+   * the suggestions file, marked as dismissed with today's date, and is not
+   * shown again. Refused, changing nothing, unless it comes from the Reader's
+   * own pages; agent access has no way to do it.
+   */
+  const dismissSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was changed.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, "The dismissal did not come from a button on the Reader's page. Nothing was changed.");
+      }
+      const form = await formOf(request);
+      if (form === undefined) return refuse(413, "The dismissal sent more than a button on the Reader's page holds. Nothing was changed.");
+      const on = heldWithIdentity(build, form.get("identity") ?? "");
+      if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was changed.");
+      const change = await suggestions.dismissCase(on.body.shortName, formatIdentity(on.numbered.identity), form.get("citation") ?? "", today());
+      if (change.kind === "refused") return refuse(change.status, change.reason, on);
+      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Dismissing a suggestion failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggestion could not be dismissed.\n");
       else response.destroy();
     }
   };

@@ -12,12 +12,15 @@
 // It attaches to a provision identity and records the address at the time
 // (ADR 0003), so it stays on its provision after a renumbering.
 //
-// Agent access writes a suggestion into these files (agent/access.ts), and
-// only the Reader shows them: no agent answer ever carries one. The Reader
-// writes one thing onto a suggested case: what opening it came to (issue
-// #71), the kept copy of its opinion or why none could be fetched. The copy
-// itself is kept beside the pinned cases' copies (kept-copies.ts), named by
-// its fingerprint.
+// Agent access writes these files only to leave a suggestion (agent/access.ts).
+// The lawyer decides on each in the Reader, and the decision is written on the
+// suggestion, which stays in the file: a dismissed one (issue #70) is kept,
+// marked with the date, so git keeps it and the same suggestion is not shown
+// again. Only the Reader shows them: no agent answer ever carries one. The
+// Reader also writes what opening a suggested case came to (issue #71): the
+// kept copy of its opinion or why none could be fetched. The copy itself is
+// kept beside the pinned cases' copies (kept-copies.ts), named by its
+// fingerprint.
 
 import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
@@ -62,13 +65,25 @@ export type SuggestedCase = Attached & {
   keptCopy?: KeptCopy;
   /** Why the opinion's PDF could not be fetched when the lawyer last opened the suggestion, while no copy is kept. */
   noCopyBecause?: string;
+  /** What the lawyer decided on it, and when; a suggestion with none waits for the lawyer. */
+  decision?: Decision;
 };
+
+/**
+ * What the lawyer decided on a suggestion, on which day, written as
+ * 2026-11-29. Dismissing is the one decision so far; accepting (#72, #73)
+ * joins as another.
+ */
+export interface Decision {
+  made: "dismissed";
+  on: string;
+}
 
 /** What opening a suggested case came to: the copy of its opinion kept, or why none could be fetched. */
 export type Opened = { keptCopy: KeptCopy } | { noCopyBecause: string };
 
 /** A suggested case as an agent sends it, before it is attached to a provision and timed. */
-export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt" | "keptCopy" | "noCopyBecause">;
+export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt" | "keptCopy" | "noCopyBecause" | "decision">;
 
 /** The fields of a suggested case that the agent gives, in the order the file holds them. */
 const DETAIL_FIELDS = ["name", "citation", "court", "decided", "link", "whyItMatters", "citationCheck", "agent"] as const;
@@ -138,10 +153,10 @@ export class Suggestions {
   pendingCasesFor(identity: string): SuggestedCase[] {
     const shortName = this.held.get(identity);
     const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
-    return file?.cases.filter((suggested) => suggested.identity === identity) ?? [];
+    return file?.cases.filter((suggested) => suggested.identity === identity && suggested.decision === undefined) ?? [];
   }
 
-  /** The suggested case with this citation, whatever its capitals, waiting on a provision or rule group; undefined when none waits there. */
+  /** The suggested case with this citation, however it is written (sameCaseKey), waiting on a provision or rule group; undefined when none waits there or the lawyer has decided on it. */
   pendingCase(identity: string, citation: string): SuggestedCase | undefined {
     return this.pendingCasesFor(identity).find(sameCase(identity, citation));
   }
@@ -161,7 +176,8 @@ export class Suggestions {
    * recorded is never replaced, not even by a later failure or another copy
    * of the tool's fetch: it is the copy the lawyer saw. A copy kept clears the
    * reason a fetch failed before. Refused when the suggestion no longer waits
-   * in its body of law's file, or when its link is no longer `fetched`, the
+   * in its body of law's file, when the lawyer has dismissed it meanwhile
+   * (issue #70), or when its link is no longer `fetched`, the
    * one the fetch started from: the file may have been corrected while the
    * site was answering, and an old fetch must not pass for the new link's.
    */
@@ -171,6 +187,9 @@ export class Suggestions {
       const found = file.cases[at];
       if (found === undefined || this.held.get(identity) !== shortName) {
         return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was recorded.`);
+      }
+      if (found.decision) {
+        return refused(409, `The suggestion of ${citation} was ${found.decision.made} on ${found.decision.on} while its opinion was being fetched, so what was fetched is not recorded on it.`);
       }
       if (found.keptCopy) return undefined;
       if (found.link !== fetched) {
@@ -188,7 +207,8 @@ export class Suggestions {
   /**
    * Keeps a case an agent suggests, in the file of the body of law its
    * provision belongs to. The same case on the same provision is kept once:
-   * leaving it again changes nothing, and is still only received. It is
+   * leaving it again changes nothing, and is still only received, whether
+   * the first still waits or the lawyer has dismissed it. It is
    * checked as the file will be read back, so nothing is written that would
    * make the file unreadable.
    */
@@ -201,9 +221,31 @@ export class Suggestions {
     });
   }
 
-  /** An entry that names a provision the Library does not hold, or one of another body of law, as a problem: it is kept in the file and not shown. */
+  /**
+   * Dismisses the case suggested with this citation for this provision, at
+   * the lawyer's click in the Reader: it stays in the file, marked as
+   * dismissed on `on`, and is not shown again. One the lawyer has already
+   * decided on is refused, so a page shown before that decision changes
+   * nothing.
+   */
+  dismissCase(shortName: string, identity: string, citation: string, on: string): Promise<Change> {
+    return this.files.change(shortName, (file) => {
+      const suggested = file.cases.find(sameCase(identity, citation));
+      if (!suggested) return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
+      if (suggested.decision) return refused(409, `That suggestion was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was changed.`);
+      suggested.decision = { made: "dismissed", on };
+      return undefined;
+    });
+  }
+
+  /**
+   * A waiting entry that names a provision the Library does not hold, or one
+   * of another body of law, as a problem: it is kept in the file and not
+   * shown. One the lawyer has decided on is never shown, so it is no problem.
+   */
   private notShown(file: SuggestionsFile, shortName: string): string[] {
     return file.cases.flatMap((suggested) => {
+      if (suggested.decision) return [];
       const belongsTo = this.held.get(suggested.identity);
       if (belongsTo === undefined) return [`The suggested case ${suggested.citation} names ${suggested.identity}, which is not in the Library.`];
       if (belongsTo !== shortName) {
@@ -244,16 +286,43 @@ export function suggestedCaseDetailsOf(field: (name: keyof SuggestedCaseDetails)
   return { name, citation, court, decided, link, whyItMatters, citationCheck, agent };
 }
 
-/** Whether a suggested case is the one with this citation on this provision, whatever its capitals. */
+/** Whether a suggested case is the one with this citation on this provision, however the citation is spaced, punctuated with periods or capitalised. */
 function sameCase(identity: string, citation: string): (suggested: SuggestedCase) => boolean {
   const key = sameCaseKey(identity, citation);
   return (suggested) => sameCaseKey(suggested.identity, suggested.citation) === key;
 }
 
-/** What makes two suggested cases the same: the provision and the citation, whatever its capitals. A citation is one line, so no other pair gives the same key. */
+/**
+ * What makes two suggested cases the same: the provision, and the citation
+ * however it is written. Agents write one citation in more than one way:
+ * "2026 TSPR 41", "2026  tspr 41" with a doubled or non-breaking space,
+ * "2026 T.S.P.R. 41". So the key reads the citation with every run of spaces
+ * as one space, without periods, and in small letters, after Unicode's
+ * compatibility forms (a full-width digit, say) are read as the plain ones.
+ * Periods only abbreviate in a citation, so dropping them joins no two that
+ * differ. The spaces between its parts are kept: "2026 TSPR 4 1" is not
+ * 2026 TSPR 41. A Court of Appeals docket number, which on CourtListener is
+ * often a ruling's only citation (#68), is read without the spaces or hyphens
+ * between its parts: KLAN202400781 and KLAN-2024-00781 are one case. No other
+ * citation loses its hyphens. A citation is one line, so no other pair gives
+ * the same key.
+ */
 function sameCaseKey(identity: string, citation: string): string {
-  return `${identity}\n${citation.toLowerCase()}`;
+  return `${identity}\n${citationKey(citation)}`;
 }
+
+function citationKey(citation: string): string {
+  const spaced = citation.normalize("NFKC").replace(/\./g, "").replace(/\s+/gu, " ").trim().toLowerCase();
+  return spaced.replace(APPEALS_DOCKET, "kl$1$2$3");
+}
+
+/**
+ * A Court of Appeals docket number: KL and two letters for the kind of
+ * appeal, the year, and a five-digit number, such as KLAN202400781 or
+ * KLCE-2024-01352, with spaces or hyphens (of any of Unicode's kinds) between
+ * the parts or none. Read in small letters.
+ */
+const APPEALS_DOCKET = /\bkl([a-z]{2})[ \-\u2010-\u2015]*(\d{4})[ \-\u2010-\u2015]*(\d{5})\b/g;
 
 /** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
 function laidOut(file: SuggestionsFile): string {
@@ -282,20 +351,25 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
   const cases: unknown = value.cases ?? [];
   if (!Array.isArray(cases)) return `"cases" is not a list.`;
   const file: SuggestionsFile = { cases: [] };
-  // Each case already read, by sameCaseKey, so a file is read in one pass however many cases it holds.
-  const read = new Set<string>();
+  // Each case already read, by sameCaseKey, with where it is, so a file is read in one pass however many cases it holds.
+  const read = new Map<string, { at: number; suggested: SuggestedCase }>();
   for (const [i, suggested] of cases.entries()) {
     const checked = suggestedCaseOf(suggested);
     if (typeof checked === "string") return `case ${i + 1} in "cases" ${checked}`;
     const key = sameCaseKey(checked.identity, checked.citation);
-    if (read.has(key)) return `case ${i + 1} in "cases" is a second suggestion of ${checked.citation} on ${checked.addressAtTheTime}.`;
-    read.add(key);
+    const first = read.get(key);
+    if (first) {
+      // The file is left as it is until the lawyer removes one, so a dismissal in it is never lost; the message says which to remove.
+      const remove = (first.suggested.decision === undefined) === (checked.decision === undefined) ? "Remove one of them." : `Remove the one that has no "decision", so the lawyer's decision is kept.`;
+      return `case ${i + 1} in "cases" is a second suggestion of ${checked.citation} on ${checked.addressAtTheTime}. Case ${first.at + 1} is the same case. ${remove}`;
+    }
+    read.set(key, { at: i, suggested: checked });
     file.cases.push(checked);
   }
   return file;
 }
 
-const SUGGESTED_CASE_FIELDS = ["identity", "addressAtTheTime", ...DETAIL_FIELDS, "leftAt", "keptCopy", "noCopyBecause"];
+const SUGGESTED_CASE_FIELDS = ["identity", "addressAtTheTime", ...DETAIL_FIELDS, "leftAt", "keptCopy", "noCopyBecause", "decision"];
 
 /** A suggested case as the file holds it, or what is wrong with it, said after "case 1 in "cases"". */
 function suggestedCaseOf(value: unknown): SuggestedCase | string {
@@ -318,5 +392,17 @@ function suggestedCaseOf(value: unknown): SuggestedCase | string {
     if (!isLine(value.noCopyBecause, LONGEST_NO_COPY_REASON)) return `has a "noCopyBecause" that is not one line, up to ${LONGEST_NO_COPY_REASON} characters.`;
     suggested.noCopyBecause = value.noCopyBecause;
   }
+  if (value.decision !== undefined) {
+    const decision = decisionOf(value.decision);
+    if (!decision) return `has a "decision" the tool does not know: it is not "dismissed" with the date it was made, written as 2026-11-29.`;
+    suggested.decision = decision;
+  }
   return suggested;
+}
+
+/** A decision as the file holds it, or undefined when it is not one the tool knows. */
+function decisionOf(value: unknown): Decision | undefined {
+  if (!isObject(value) || unknownFieldOf(value, ["made", "on"]) !== undefined) return undefined;
+  if (value.made !== "dismissed" || !isCalendarDate(value.on)) return undefined;
+  return { made: value.made, on: value.on };
 }

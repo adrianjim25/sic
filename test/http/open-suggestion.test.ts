@@ -111,10 +111,10 @@ function trayOf(card: string): { open: boolean; detail: string; html: string } {
   return { open: /\bopen\b/.test(`${match[1]}${match[2]}`), detail: visibleText(match[3]), html: match[3] };
 }
 
-/** The form that opens a suggested case in a tray: its action and its hidden fields. */
-function openFormIn(tray: string): { action: string; fields: URLSearchParams } {
-  const form = /<form\b[^>]*class="open-suggestion"[^>]*>([\s\S]*?)<\/form>/.exec(tray);
-  assert.ok(form, "the suggestion has a form that opens it");
+/** A suggested case's form in a tray, the one that opens it or the one that dismisses it (#70): its action and its hidden fields. */
+function openFormIn(tray: string, kind: "open-suggestion" | "dismiss-suggestion" = "open-suggestion"): { action: string; fields: URLSearchParams } {
+  const form = new RegExp(`<form\\b[^>]*class="${kind}"[^>]*>([\\s\\S]*?)<\\/form>`).exec(tray);
+  assert.ok(form, `the suggestion has a form of class ${kind}`);
   assert.match(form[0], /method="post"/);
   const action = /action="([^"]*)"/.exec(form[0])?.[1];
   assert.ok(action);
@@ -243,6 +243,7 @@ test("when the site cannot supply the PDF, the tray says so with the reason and 
     tray.detail,
   );
   assert.match(tray.html, /<button\b[^>]*>Try again<\/button>/);
+  assert.match(tray.html, /<form\b[^>]*class="dismiss-suggestion"/, "it can be dismissed instead");
   assert.doesNotMatch(tray.html, /Open the kept copy|<iframe/);
   const [stored] = await storedCases(library);
   assert.equal(stored.noCopyBecause, "the site answered 404 Not Found.");
@@ -542,4 +543,65 @@ test("a PDF is kept only when its last revision ends whole: its last startxref l
     }
   }
   assert.equal((await readdir(join(library, "additions", "opinions"))).length, 3, "only the three whole PDFs are kept");
+});
+
+/** Dismisses the suggested case on huertos 6 from its tray, as the lawyer does (#70), using the form on `page`. */
+async function dismiss(tool: RunningTool, page: string): Promise<Response> {
+  const form = openFormIn(trayOf(cardOf(page, "huertos 6")).html, "dismiss-suggestion");
+  return fetch(new URL(form.action, tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+    body: form.fields,
+    redirect: "manual",
+  });
+}
+
+test("a suggestion whose copy is kept can still be dismissed: its copy is no longer served, and opening it does not bring it back", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+  await open(tool);
+
+  assert.equal((await dismiss(tool, await readerPage(tool))).status, 303);
+  assert.doesNotMatch(cardOf(await readerPage(tool), "huertos 6"), /class="suggestions"/, "the tray is gone, and with it the open button");
+  const [dismissed] = await storedCases(library);
+  assert.deepEqual(dismissed.decision, { made: "dismissed", on: todayHere() });
+  assert.deepEqual(dismissed.keptCopy, { from: JUDICIARY_LINK, fetchedOn: todayHere(), sha256: OPINION_SHA256 }, "the record of what was seen stays in the file");
+  assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 404, "no waiting suggestion names the copy");
+
+  // An open button on a page shown before the dismissal is refused, and fetches nothing.
+  const before = await readFile(join(library, "suggestions", "huertos.json"), "utf8");
+  const response = await fetch(new URL("/suggestions/open", tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+    body: new URLSearchParams({ identity: IDENTITY, citation: A_CASE.citation }),
+    redirect: "manual",
+  });
+  assert.equal(response.status, 404);
+  assert.equal(site.requests.length, 1);
+  assert.equal(await readFile(join(library, "suggestions", "huertos.json"), "utf8"), before, "still dismissed, nothing changed");
+});
+
+test("a suggestion dismissed while its opinion is being fetched stays dismissed, and nothing fetched for it is kept", async (t) => {
+  let release = () => {};
+  const after = new Promise<void>((resolve) => (release = resolve));
+  const site = await standIn(t, { [OPINION_PATH]: { after, pdf: OPINION } });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+  const page = await readerPage(tool);
+
+  const opening = open(tool);
+  while (site.requests.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal((await dismiss(tool, page)).status, 303, "it can be dismissed while the site is answering");
+  release();
+
+  const response = await opening;
+  assert.equal(response.status, 409);
+  assert.match(visibleText(await response.text()), new RegExp(`The suggestion of 2026 TSPR 41 was dismissed on ${todayHere()} while its opinion was being fetched, so what was fetched is not recorded on it\\.`));
+  const [stored] = await storedCases(library);
+  assert.deepEqual(stored.decision, { made: "dismissed", on: todayHere() });
+  assert.equal(stored.keptCopy, undefined);
+  assert.equal(stored.noCopyBecause, undefined);
+  assert.deepEqual(await readdir(join(library, "additions", "opinions")).catch(() => []), [], "nothing fetched for it is left on disk");
+  assert.doesNotMatch(cardOf(await readerPage(tool), "huertos 6"), /class="suggestions"/);
 });
