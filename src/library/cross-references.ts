@@ -251,11 +251,12 @@ function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferen
     // checkPatterns has found the one cite each example names, where it names it.
     const match = matchesOf(pattern, example.phrase)[0];
     if (match === undefined) continue;
-    const numbers = citeNumbersIn(styles, citeOf(match).text);
+    const cite = citeOf(match).text;
+    const numbers = citeNumbersIn(styles, cite);
     if (numbers === undefined) {
-      fail(`the cross-reference pattern "${pattern.name}" names a provision by its second cite, but its example's cite, ${shown(citeOf(match).text)}, is written in no style the definition declares.`);
+      fail(`the cross-reference pattern "${pattern.name}" names a provision by its second cite, but its example's cite, ${shown(cite)}, is written in no style the definition declares.`);
     }
-    checkCiteExample(pattern, example.phrase, match, styles, numbers, "", fail);
+    checkCiteExample(pattern, example.phrase, match, styles, numbers, undefined, fail);
   }
 }
 
@@ -265,8 +266,8 @@ function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferen
  * read, as a whole cite, the cite in each style, with each spacing the cite
  * matcher forgives, and before a sentence's punctuation; what it takes must
  * be what the cite matcher reads as that cite; and it must take no cite out
- * of a number that runs on at either end. `whose` follows each style the
- * problem names: " of huertos" for another body's.
+ * of a number that runs on at either end. `of` names the body of law whose
+ * styles they are, where it is not the pattern's own.
  */
 function checkCiteExample(
   pattern: CrossReferencePattern,
@@ -274,7 +275,7 @@ function checkCiteExample(
   match: Match,
   styles: readonly string[],
   numbers: CiteNumbers,
-  whose: string,
+  of: string | undefined,
   fail: (problem: string) => never,
 ): void {
   const named = `the cross-reference pattern "${pattern.name}"`;
@@ -311,7 +312,7 @@ function checkCiteExample(
 
   for (const style of styles) {
     const [asWritten, ...respaced] = spacedCites(style, numbers);
-    const said = `it is its example's cite, ${shown(cite.text)}, in the written style "${style}"${whose}`;
+    const said = `it is its example's cite, ${shown(cite.text)}, in the written style "${style}"${of === undefined ? "" : ` of ${of}`}`;
     readsWhole(asWritten, after, `${said}.`);
     for (const written of respaced) readsWhole(written, after, `${said} with other spacing, which the cite matcher forgives.`);
     // A sentence's punctuation after a cite is no part of it. A cite that ends its example is read before each mark;
@@ -391,18 +392,19 @@ function checkExamplesOfOtherBodies(definitions: BodyOfLawDefinition[], bodyName
 
 /**
  * Tests each pattern that reads a second cite, in a definition that declares
- * no second cite of its own, against the written styles of each body of law
- * the Library holds whose styles read its example's cite: one law's pattern
- * may name another law's cites (issue #122). A cite no held body's styles
- * read is not tested: how that body writes its cites is unknown. A definition
- * is the tool's own code, so one that fails stops the build.
+ * no second cite of its own, against the written styles of each of the given
+ * definitions whose styles read its example's cite: one law's pattern may
+ * name another law's cites (issue #122). A cite no given definition's styles
+ * read is not tested: how that body writes its cites is unknown. Returns the
+ * first problem, for the build to set this definition's body of law aside
+ * with; undefined when there is none.
  */
-function checkCitesOfOtherBodies(definitions: BodyOfLawDefinition[]): void {
-  for (const definition of definitions) {
-    if (definition.secondCite !== undefined) continue;
-    const fail = (problem: string): never => {
-      throw new BuildError(`The definition of ${definition.shortName}: ${problem}`);
-    };
+export function checkCitesOfOtherBodies(definition: BodyOfLawDefinition, definitions: readonly BodyOfLawDefinition[]): string | undefined {
+  if (definition.secondCite !== undefined) return undefined;
+  const fail = (problem: string): never => {
+    throw new BuildError(`The definition of ${definition.shortName}: ${problem}`);
+  };
+  try {
     for (const pattern of definition.crossReferences.patterns) {
       if (pattern.reads !== "second cite") continue;
       for (const example of pattern.examples) {
@@ -411,11 +413,15 @@ function checkCitesOfOtherBodies(definitions: BodyOfLawDefinition[]): void {
         for (const other of definitions) {
           const styles = other.secondCite?.styles;
           const numbers = styles && citeNumbersIn(styles, citeOf(match).text);
-          if (styles && numbers) checkCiteExample(pattern, example.phrase, match, styles, numbers, ` of ${other.shortName}`, fail);
+          if (styles && numbers) checkCiteExample(pattern, example.phrase, match, styles, numbers, other.shortName, fail);
         }
       }
     }
+  } catch (error) {
+    if (error instanceof BuildError) return error.message;
+    throw error;
   }
+  return undefined;
 }
 
 /** What the check report lists from the references found, apart from the patterns. */
@@ -457,7 +463,6 @@ export function linkCrossReferences(
     const shortName = shortNameOf(name);
     return shortName === undefined ? undefined : definitionOf.get(shortName);
   });
-  checkCitesOfOtherBodies([...definitionOf.values()]);
   const libraries = new Map(bodies.map(({ body, definition }) => [body.shortName, new HeldBody(body, definition)]));
   const heldBodies = bodies.map(({ body }) => body);
 
