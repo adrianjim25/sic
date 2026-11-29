@@ -181,6 +181,8 @@ export interface BaseTextReport {
   file: string;
   /** Why no text from this base text is in the Library, when it could not be read or split. */
   problem?: string;
+  /** Where in the base text the problem is, when it is at one place: the page and the line on it, counted from 1. */
+  problemAt?: PlaceInText;
   /** That a definition.ts in the body of law's folder was set aside and never loaded, when there is one (issue #86). */
   definitionSetAside?: string;
   /** The fingerprint the lawyer signed, which the base text's bytes matched. */
@@ -205,6 +207,8 @@ export interface BaseTextReport {
   crossReferences?: Pick<CrossReferenceReport, "patterns" | "notCrossReferences"> & Partial<FoundReport>;
   /** The base PDF the served text was read from, when the base text is a PDF and passed the mechanical check. */
   pdf?: ServedPdf;
+  /** Each page of the base PDF with no words on it, which may be blank or scanned, when there is one (issue #87). */
+  pagesWithoutWords?: number[];
   /** The amendment register the body of law is served under, verified, when its text is served. */
   register?: RegisterContents;
   /** What the build did with the body of law's amendment records, when its text is served. */
@@ -233,6 +237,18 @@ export interface MechanicalCheck {
   reading: string;
 }
 
+/**
+ * A place in a base text: a page, and a line on it, each counted from 1. The
+ * line is counted in the reading the split works on, with the layout kept,
+ * unless `inSecondReading` says it is counted in the mechanical check's second
+ * reading, which for a PDF keeps the order the content is drawn in.
+ */
+export interface PlaceInText {
+  page: number;
+  line: number;
+  inSecondReading?: true;
+}
+
 export interface LibraryBuild {
   library: Library;
   checkReport: CheckReport;
@@ -245,8 +261,13 @@ export const BODIES_FOLDER = "bodies";
  * Builds the Library from the definition in each <libraryDir>/bodies/<shortName>
  * folder, read through definition-file.ts, and the base text each names. A missing bodies folder is an empty Library.
  * `now` dates the mechanical check; it is the moment the build runs.
+ *
+ * `trial` names a body of law built without its amendment register, as the
+ * trial build does (trial.ts): its signed base text is read, split and checked
+ * like every other's, and its provisions take the identities a new register
+ * would give them. The result vouches for nothing and is never served.
  */
-export async function buildLibrary(libraryDir: string, { now = new Date() }: { now?: Date } = {}): Promise<LibraryBuild> {
+export async function buildLibrary(libraryDir: string, { now = new Date(), trial }: { now?: Date; trial?: string } = {}): Promise<LibraryBuild> {
   const bodiesDir = join(libraryDir, BODIES_FOLDER);
   let folders: string[];
   try {
@@ -290,38 +311,58 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     try {
       const baseText = await readBaseText(join(dir, definition.baseText.file), key);
       // The register is checked before anything is read from the base text: it must verify, and name exactly these bytes.
-      const verdict = await checkRegister(key, libraryDir, definition.shortName);
-      if (verdict.kind === "problem") throw new BuildError(verdict.problem);
-      const register = verdict.register;
-      const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
-      if (unnamed !== undefined) throw new BuildError(unnamed);
+      // A trial build reads the signed base text without one.
+      let register: RegisterContents | undefined;
+      if (folder !== trial) {
+        const verdict = await checkRegister(key, libraryDir, definition.shortName);
+        if (verdict.kind === "problem") throw new BuildError(verdict.problem);
+        register = verdict.register;
+        const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
+        if (unnamed !== undefined) throw new BuildError(unnamed);
+      }
       const { body, report } = splitBodyOfLaw(definition, baseText.text);
       const outcome = checkWords(definition, body, baseText.secondReading);
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
-      const howRead = { extraction: baseText.extraction, signed: baseText.signed, check };
+      const howRead = {
+        extraction: baseText.extraction,
+        signed: baseText.signed,
+        check,
+        ...(baseText.pagesWithoutWords.length > 0 ? { pagesWithoutWords: baseText.pagesWithoutWords } : {}),
+      };
       // The base text is read through the register's identity history, so each provision takes the identity it has kept since it entered (ADR 0003).
-      const read = outcome.passed ? readThroughHistory(register, definition.baseText.language, addressesOf(body), definition.baseText.source) : undefined;
+      const read = outcome.passed && register ? readThroughHistory(register, definition.baseText.language, addressesOf(body), definition.baseText.source) : undefined;
       let problem = !outcome.passed ? `The mechanical check failed. ${outcome.difference}` : read?.kind === "problem" ? read.problem : undefined;
+      const problemAt = !outcome.passed && outcome.at ? { problemAt: outcome.at } : {};
       let amendments: AmendmentsReport | undefined;
-      if (read?.kind === "read") {
+      // Without a register, there is no amendment to apply: the provisions are the base text's, each with the identity it takes on entering.
+      let built: BuiltBodyOfLaw | undefined = outcome.passed && !register ? body : undefined;
+      if (read?.kind === "read" && register) {
         // Approved amendments are applied once the base text has passed every check; a draft's wording never enters the Library (ADR 0002).
         const applied = await applyAmendments(libraryDir, key, withIdentities(body, read.identities), register, definition.ruleGroups ? definition.ruleGroups.member : undefined);
         ({ amendments, problem } = applied);
-        if (problem === undefined) {
-          // Defined terms are found in the text as served, once approved amendments are applied.
-          const defined = findDefinedTerms(applied.body, definition);
-          bodiesOfLaw.push({ ...applied.body, definedTerms: defined.terms });
-          reports.push({ ...report, ...howRead, register, amendments, definedTerms: defined.report, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
-        }
+        if (problem === undefined) built = applied.body;
+      }
+      if (built && problem === undefined) {
+        // Defined terms are found in the text as served, once approved amendments are applied.
+        const defined = findDefinedTerms(built, definition);
+        bodiesOfLaw.push({ ...built, definedTerms: defined.terms });
+        reports.push({
+          ...report,
+          ...howRead,
+          ...(register ? { register, amendments } : {}),
+          definedTerms: defined.report,
+          crossReferences: patterns,
+          ...(baseText.pdf ? { pdf: baseText.pdf } : {}),
+        });
       }
       if (problem !== undefined) {
         // What the build did with the amendment records is kept, so the lawyer can see why applying them failed.
-        reports.push({ ...report, ...howRead, problem, crossReferences: patterns, ...(amendments ? { amendments } : {}) });
+        reports.push({ ...report, ...howRead, problem, ...problemAt, crossReferences: patterns, ...(amendments ? { amendments } : {}) });
       }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
       if (!(error instanceof BuildError)) throw error;
-      reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), crossReferences: patterns });
+      reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), ...(error.at ? { problemAt: error.at } : {}), crossReferences: patterns });
     }
   }
 
@@ -462,6 +503,14 @@ function missingDefinition(shortName: string): never {
 
 export class BuildError extends Error {
   override name = "BuildError";
+
+  /** Where in the base text the problem is, when it is at one place. */
+  readonly at?: PlaceInText;
+
+  constructor(message: string, at?: PlaceInText) {
+    super(message);
+    if (at) this.at = at;
+  }
 }
 
 /** The structure units a provision is in that the provision before it was not, each with its depth. */
@@ -495,7 +544,7 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
 async function readBaseText(
   path: string,
   key: VerificationKeyOutcome,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn; pdf?: ServedPdf }> {
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn; pdf?: ServedPdf; pagesWithoutWords: number[] }> {
   const file = basename(path);
   let bytes: Buffer;
   try {
@@ -510,7 +559,7 @@ async function readBaseText(
   if (!path.toLowerCase().endsWith(".pdf")) {
     // A text file needs no extraction, so its second reading checks the split alone.
     const [text, secondReading] = [bytes.toString("utf8"), bytes.toString("utf8")];
-    return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time", signed };
+    return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time", signed, pagesWithoutWords: [] };
   }
   // The split needs the layout, where indentation shows inciso nesting. The
   // second reading keeps the order the content is drawn in, and poppler joins
@@ -528,21 +577,31 @@ async function readBaseText(
     // pdftotext prints its version on standard error.
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
     const version = /version\s+(\S+)/.exec(stderr + out)?.[1] ?? "of unknown version";
+    // pdftotext ends every page with a form feed, so what follows the last one is no page.
+    const pages = first.split("\f").filter((page, i, all) => i < all.length - 1 || page.trim() !== "");
+    const pagesWithoutWords = pages.flatMap((page, i) => (/\S/u.test(page) ? [] : [i + 1]));
+    // Only PDFs with text are read: a scan's words would have to be guessed at.
+    if (pagesWithoutWords.length === pages.length) throw new BuildError(`${file}: ${NO_TEXT}`);
     return {
       text: first,
       extraction: `poppler pdftotext ${version}, ${options.join(" ")}`,
       secondReading: second,
       secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
       signed,
-      pdf: { path, pages: first.split("\f").filter((page, i, all) => i < all.length - 1 || page.trim() !== "").length },
+      pdf: { path, pages: pages.length },
+      pagesWithoutWords,
     };
   } catch (error) {
+    if (error instanceof BuildError) throw error;
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && (error as NodeJS.ErrnoException).path === "pdftotext") {
       throw new BuildError(`Reading ${file} needs poppler's pdftotext, which was not found. Install poppler.`);
     }
     throw new BuildError(`pdftotext could not read ${file}: ${error instanceof Error ? error.message : error}`);
   }
 }
+
+/** Why a PDF in which no page has words is refused (issue #87). */
+export const NO_TEXT = "This PDF has no text in it; it may be a scan. Scanned PDFs are not supported yet.";
 
 /** pdftotext's reading of a PDF given as bytes on its standard input, so it reads exactly the bytes that were checked. */
 async function pdftotext(options: string[], pdf: Buffer): Promise<string> {
@@ -556,11 +615,16 @@ interface Entry {
   structure: StructureUnit[];
   firstPage: number;
   lastPage: number;
-  /** Its paragraphs' lines, each paragraph with its first line's indent, and the indent its lines continue at when it is an inciso that hangs. */
-  paragraphs: { indent: number; lines: string[]; hangsAt?: number }[];
+  /**
+   * Its paragraphs' lines, each paragraph with its first line's indent, and the indent its lines continue at when it is
+   * an inciso that hangs; and, once it has a line, where its first line is.
+   */
+  paragraphs: { indent: number; lines: string[]; hangsAt?: number; first?: { where: string; at: PlaceInText } }[];
   /** The compiler's notes found by their marks inside it, in order. */
   compilersNotes: MarkedCompilersNote[];
   where: string;
+  /** Its heading's place in the base text. */
+  at: PlaceInText;
   members: Entry[];
 }
 
@@ -600,6 +664,7 @@ function splitBodyOfLaw(
   const file = basename(definition.baseText.file);
 
   const where = (line: Pick<Line, "page" | "lineOnPage">) => `${definition.shortName}, ${file} page ${line.page} line ${line.lineOnPage}`;
+  const placeOf = (line: Pick<Line, "page" | "lineOnPage">): PlaceInText => ({ page: line.page, line: line.lineOnPage });
 
   const frontMatter = new SetAsideParagraphs();
   const compilersNotes = new SetAsideParagraphs();
@@ -641,7 +706,7 @@ function splitBodyOfLaw(
   let notePage: number | undefined;
   const keepOpenedNotes = () => {
     for (const note of opened) {
-      if (!current) throw new BuildError(`${where(note)}: a compiler's note outside any provision: "${note.words}"`);
+      if (!current) throw new BuildError(`${where(note)}: a compiler's note outside any provision: "${note.words}"`, placeOf(note));
       current.compilersNotes.push(note);
     }
     if (current && notePage !== undefined) current.lastPage = Math.max(current.lastPage, notePage);
@@ -704,6 +769,7 @@ function splitBodyOfLaw(
         if (!path[outer]) {
           throw new BuildError(
             `${where(line)}: a ${definition.structure[levelIndex].name} heading comes before any ${definition.structure[outer].name}.`,
+            placeOf(line),
           );
         }
       }
@@ -725,6 +791,7 @@ function splitBodyOfLaw(
         paragraphs: [],
         compilersNotes: [],
         where: where(line),
+        at: placeOf(line),
         members: [],
       };
       entries.push(entry);
@@ -760,7 +827,7 @@ function splitBodyOfLaw(
       // Every word must have a place. Words between a structure heading and
       // the first provision are not built yet, so the build stops rather than
       // drop them.
-      throw new BuildError(`${where(line)}: words outside any provision: "${line.words}"`);
+      throw new BuildError(`${where(line)}: words outside any provision: "${line.words}"`, placeOf(line));
     }
     current.lastPage = line.page;
     const last = current.paragraphs.at(-1);
@@ -772,14 +839,19 @@ function splitBodyOfLaw(
     const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
     const starts = opensInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
     if (starts || !last) {
-      current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}) });
-    } else last.lines.push(line.words);
+      const first = { where: where(line), at: placeOf(line) };
+      current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}), first });
+    } else {
+      // A paragraph a blank line opened has its first line now.
+      if (last.lines.length === 0) last.first = { where: where(line), at: placeOf(line) };
+      last.lines.push(line.words);
+    }
   }
   keepOpenedNotes();
   frontMatter.close();
   compilersNotes.close();
   const unclosed = cutter.unclosed;
-  if (unclosed) throw new BuildError(`${where(unclosed)}: a compiler's note opens here and never closes: "${unclosed.words}"`);
+  if (unclosed) throw new BuildError(`${where(unclosed)}: a compiler's note opens here and never closes: "${unclosed.words}"`, placeOf(unclosed));
 
   const { ruleGroups, provisions } = tellRuleGroupsApart(definition, entries);
   const seen = new Set<string>();
@@ -787,7 +859,7 @@ function splitBodyOfLaw(
   const build = (entry: Entry): NumberedText => {
     const address: Address = { bodyOfLaw: definition.shortName, number: entry.number };
     const key = formatAddress(address);
-    if (seen.has(key)) throw new BuildError(`${entry.where}: a second heading has the address ${key}.`);
+    if (seen.has(key)) throw new BuildError(`${entry.where}: a second heading has the address ${key}.`, entry.at);
     seen.add(key);
     const { title, cite } = citeAtEnd ? takeCite(citeAtEnd, entry.title) : { title: entry.title, cite: undefined };
     return {
@@ -896,7 +968,7 @@ function tellRuleGroupsApart(
     } else if (head?.number === group) {
       head.members.push(entry);
     } else {
-      throw new BuildError(`${entry.where}: ${entry.number} does not follow its rule heading ${group}.`);
+      throw new BuildError(`${entry.where}: ${entry.number} does not follow its rule heading ${group}.`, entry.at);
     }
   }
   return {
@@ -914,16 +986,16 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
 
   const read = entry.paragraphs
     .filter(({ lines }) => lines.length > 0)
-    .map(({ indent, lines }) => {
+    .map(({ indent, lines, first }) => {
       const words = joinLines(lines);
-      return { indent, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined };
+      return { indent, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined, first: first ?? entry };
     });
   // Whether a label after paragraph `index` is the next in this inciso's sequence.
   const goesOn = (index: number, inciso: (typeof open)[number]) =>
     read.slice(index + 1).some(({ label }) => label?.positions.get(inciso.sequence) === inciso.position + 1);
 
   const paragraphs: Paragraph[] = [];
-  for (const [index, { indent, words, label }] of read.entries()) {
+  for (const [index, { indent, words, label, first }] of read.entries()) {
 
     // How far the original indents the paragraph, in steps beyond a paragraph's first line.
     const depth = layout ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep)) : 0;
@@ -967,7 +1039,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
       // The base text skips a label, or prints one where no paragraph begins.
       // The label is read as the next in its sequence, and the skip is reported.
       level = follows(false);
-      if (level === -1) throw new BuildError(`${entry.where}: the inciso ${label.text} follows no inciso it could come after.`);
+      if (level === -1) throw new BuildError(`${first.where}: the inciso ${label.text} follows no inciso it could come after.`, first.at);
       skipped.push({ number: entry.number, label: label.text, follows: open[level].label });
     }
     open.length = level + 1;

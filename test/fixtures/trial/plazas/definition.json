@@ -1,0 +1,48 @@
+{
+  "note": [
+    "An invented body of law whose base text is a PDF, for the trial build's tests (issue #87). Its provisions are headed \"Artículo\", one or two lines each.",
+    "No PDF is kept beside it: each test writes texto.pdf from pages it gives (test/fixtures/text-pdf.ts), signs it with the test passphrase, and gives it no register.",
+    "It is not in the fixture library, whose bodies of law the other tests count."
+  ],
+  "shortName": "plazas",
+  "title": "Reglamento de Plazas de Villa Inventada",
+  "citedAs": ["Reglamento de Plazas"],
+  "baseText": {
+    "language": "es",
+    "file": "texto.pdf",
+    "source": "reglamento-2026",
+    "compilation": "Reglamento de Plazas de Villa Inventada, 2026",
+    "publisher": "Junta de Plazas de Villa Inventada",
+    "upToDate": "Vigente al 1 de enero de 2026",
+    "official": { "says": "nothing" }
+  },
+  "provision": { "word": "Artículo", "number": "\\d+", "separator": "." },
+  "structure": [],
+  "ruleGroups": false,
+  "paragraphs": { "startsAt": "blank line" },
+  "sentenceEnd": "[.:;]$",
+  "incisos": false,
+  "exclusions": [],
+  "compilersNotes": [],
+  "frontMatter": [],
+  "spacingFixes": [],
+  "crossReferences": {
+    "range": "^a$",
+    "patterns": [
+      {
+        "name": "An artículo by number",
+        "reads": "provisions",
+        "pattern": "\\bArtículos?\\s+(?<numbers>\\d+)",
+        "examples": [{ "phrase": "Artículo 2", "names": ["2"] }]
+      },
+      {
+        "name": "The Ley de Huertos Comunitarios",
+        "reads": "body of law",
+        "pattern": "\\b(?<body>Ley\\s+de\\s+Huertos\\s+Comunitarios)\\b",
+        "examples": [{ "phrase": "Ley de Huertos Comunitarios", "names": [], "body": "Ley de Huertos Comunitarios" }]
+      }
+    ],
+    "notCrossReferences": ["este Reglamento"]
+  },
+  "definedTerms": []
+}

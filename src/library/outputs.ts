@@ -47,7 +47,7 @@ async function writeIfChanged(path: string, contents: string): Promise<void> {
 }
 
 /** Every heading of one body of law as the build found it, in order, with the pages each provision came from. */
-function formatProvisionList(body: BuiltBodyOfLaw, file: string): string {
+export function formatProvisionList(body: BuiltBodyOfLaw, file: string): string {
   const groupOf = new Map(body.ruleGroups.flatMap((group) => group.members.map((member) => [member, group])));
   const out: string[] = [
     `${body.title} (${body.shortName})`,
@@ -125,7 +125,8 @@ function formatCheckReport(report: CheckReport): string {
   return out.join("\n") + "\n";
 }
 
-function formatBaseTextReport(report: BaseTextReport): string[] {
+/** One base text's part of the check report. The trial build's report shows it too (trial.ts). */
+export function formatBaseTextReport(report: BaseTextReport): string[] {
   const out = [`## ${report.shortName}: ${report.file}`, ""];
   if (report.definitionSetAside !== undefined) out.push(report.definitionSetAside, "");
   if (report.signed !== undefined) {
@@ -134,6 +135,7 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
   if (report.register !== undefined) out.push(...formatRegister(report.register), "");
   if (report.amendments !== undefined) out.push(...formatAmendments(report.amendments), "");
   if (report.extraction !== undefined) out.push(`Read with: ${report.extraction}`, "");
+  if (report.pagesWithoutWords !== undefined) out.push(`Pages with no words on them, which may be blank or scanned: ${report.pagesWithoutWords.join(", ")}.`, "");
   if (report.check !== undefined) {
     const { passed, on, reading } = report.check;
     out.push(`Mechanical check: ${passed ? "passed" : "failed"} on ${on}, against ${reading}.`, "");
