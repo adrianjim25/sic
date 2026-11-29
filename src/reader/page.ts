@@ -217,9 +217,13 @@ function servedBodiesOf({ library, checkReport }: LibraryBuild): BuiltBodyOfLaw[
   });
 }
 
-/** What the masthead's boxes know of the body of law being read, and the bodies a search may cover. */
+/**
+ * What the masthead's boxes know of the body of law being read, and every
+ * body held, whether or not its text is served: a search asked of one whose
+ * text is set aside is answered with why, never from another body.
+ */
 export function mastheadOf(build: LibraryBuild, reading?: string, searchedIn?: string): Masthead {
-  return { reading: reading ?? firstBodyOf(build), bodies: servedBodiesOf(build).map(({ shortName, title }) => ({ shortName, title })), searchedIn };
+  return { reading: reading ?? firstBodyOf(build), bodies: build.checkReport.bodiesOfLaw.map(({ shortName, title }) => ({ shortName, title })), searchedIn };
 }
 
 /**
@@ -414,14 +418,16 @@ export interface Masthead {
  */
 export function renderPage(place: string, content: string, registers: RegisterLine[], searched = "", outside = "", masthead?: Masthead): string {
   // A typed number is looked for in the body of law being read. A search covers it or every body, as the
-  // lawyer chooses; with only one body held there is nothing to choose.
+  // lawyer chooses; with only one body held there is nothing to choose. Either box always sends the body
+  // being read, even one whose text is set aside, so its answer says why rather than coming from another.
   const reading = masthead?.reading === undefined ? "" : `<input type="hidden" name="in" value="${escapeHtml(masthead.reading)}">`;
   const readingBody = masthead?.bodies.find((body) => body.shortName === masthead.reading);
   const covered = masthead?.searchedIn ?? masthead?.reading;
+  const from = masthead?.reading === undefined ? "" : `<input type="hidden" name="from" value="${escapeHtml(masthead.reading)}">`;
   const scope =
     masthead && masthead.bodies.length > 1
-      ? `<input type="hidden" name="from" value="${escapeHtml(masthead.reading ?? "")}"> <select name="in" aria-label="Search in">${readingBody ? `<option value="${escapeHtml(readingBody.shortName)}"${covered === readingBody.shortName ? " selected" : ""}>In ${escapeHtml(readingBody.title)}</option>` : ""}<option value="all"${covered === "all" || !readingBody ? " selected" : ""}>In every body of law</option></select>`
-      : "";
+      ? `${from} <select name="in" aria-label="Search in">${readingBody ? `<option value="${escapeHtml(readingBody.shortName)}"${covered === readingBody.shortName ? " selected" : ""}>In ${escapeHtml(readingBody.title)}</option>` : ""}<option value="all"${covered === "all" || !readingBody ? " selected" : ""}>In every body of law</option></select>`
+      : reading;
   return `<!doctype html>
 <html lang="es">
 <head>

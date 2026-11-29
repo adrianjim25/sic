@@ -351,3 +351,53 @@ test("when the first body of law's text is set aside, a jump with no body named 
   assert.match(visibleText(await pageAt("/", other)), /No text of this body of law is served\. There is no amendment register \(registers\/huertos\.json\)/);
   assert.equal((await ask("/jump?to=3&in=riego", other)).headers.get("location"), "/?body=riego#riego-3");
 });
+
+/** The fields a form on a page sends, as the browser sends them: each named input, and each select's chosen option; with what is typed into it. */
+function formFields(page: string, action: string, typed: Record<string, string>): URLSearchParams {
+  const form = new RegExp(`<form\\b[^>]*action="${action.replace(/\//g, "\\/")}"[^>]*>([\\s\\S]*?)<\\/form>`).exec(page)?.[1];
+  assert.ok(form !== undefined, `the page has a form for ${action}`);
+  const fields = new URLSearchParams();
+  for (const [input] of form.matchAll(/<input\b[^>]*>/g)) {
+    const name = /name="([^"]*)"/.exec(input)?.[1];
+    if (name !== undefined) fields.set(name, unescapeHtml(/value="([^"]*)"/.exec(input)?.[1] ?? ""));
+  }
+  for (const [, name, options] of form.matchAll(/<select\b[^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/select>/g)) {
+    const chosen = /<option value="([^"]*)" selected>/.exec(options)?.[1] ?? /<option value="([^"]*)"/.exec(options)?.[1] ?? "";
+    fields.set(name, unescapeHtml(chosen));
+  }
+  for (const [name, value] of Object.entries(typed)) fields.set(name, value);
+  return fields;
+}
+
+test("the search and jump boxes on a set-aside body of law's page keep it, so what they send is explained and never answered from another body", async (t) => {
+  const library = await copyOfFixture();
+  await rm(join(library, "registers", "riego.json"));
+  const other = await startTool(library);
+  t.after(() => other.stop());
+  const notServed = `No text of ${RIEGO} is served.`;
+
+  const page = await pageAt("/?body=riego", other);
+  const searched = await ask(`/search?${formFields(page, "/search", { q: "cinco" })}`, other);
+  assert.equal(searched.status, 404);
+  const answer = await searched.text();
+  assert.ok(visibleText(answer).includes(notServed) && visibleText(answer).includes("Nothing was searched."), visibleText(answer));
+  assert.deepEqual(hitsOf(answer), [], "no hit from huertos");
+
+  // The answer's own search box sends the same again.
+  const again = await ask(`/search?${formFields(answer, "/search", { q: "cinco" })}`, other);
+  assert.equal(again.status, 404);
+  assert.deepEqual(hitsOf(await again.text()), []);
+
+  // The jump boxes on both pages stay on riego, and huertos also has a 3.
+  for (const shown of [page, answer]) {
+    const jumped = await ask(`/jump?${formFields(shown, "/jump", { to: "3" })}`, other);
+    assert.equal(jumped.status, 404);
+    assert.equal(jumped.headers.get("location"), null);
+    assert.ok(visibleText(await jumped.text()).includes(notServed));
+  }
+
+  // Choosing every body of law from that box searches the bodies that are served.
+  const everything = await ask(`/search?${formFields(page, "/search", { q: "cinco", in: "all" })}`, other);
+  assert.equal(everything.status, 200);
+  assert.deepEqual(hitsOf(await everything.text()).map((hit) => hit.link), ["/#huertos-4"]);
+});
