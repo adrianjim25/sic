@@ -8,7 +8,9 @@
 //
 // Without this, each run left its copies behind, and on 2026-11-28 about
 // 15,000 of them filled the temporary directory (#51). scripts/check-code.ts
-// fails if a test makes a temporary folder any other way.
+// fails if a test makes a temporary folder any other way. Under `npm test`,
+// scripts/run-tests.ts gives the whole run one temporary directory and removes
+// it at the end, so a test process killed outright leaves nothing either.
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
@@ -38,7 +40,8 @@ function parentFolder(): string {
     process.once("exit", remove);
     // Ctrl-C, or a stop from outside, ends the process without its exit step,
     // so each stop removes the folder first and then stops the process as it
-    // would have. Only SIGKILL, which nothing can catch, still leaves it.
+    // would have. Only SIGKILL, which nothing can catch, still leaves it; then
+    // scripts/run-tests.ts removes it with the rest of the run's folder.
     for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
       process.once(signal, () => {
         remove();
