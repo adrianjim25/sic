@@ -64,8 +64,8 @@ export function citeNotHeld(cite: string, name?: string): string {
 /**
  * Checks a definition's written styles: at least one, each naming the title
  * and the section once, with words between them, so a number can never run
- * into the other. A definition is the tool's own (ADR 0004), so a wrong one
- * stops the build.
+ * into the other. A wrong one refuses its definition, and its body of law
+ * alone is set aside.
  */
 export function checkCiteStyles(shortName: string, styles: readonly string[]): void {
   const fail = (problem: string): never => {
