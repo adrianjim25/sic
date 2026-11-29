@@ -14,8 +14,10 @@
 // dismisses a suggestion from its tray (issue #70), a write like any other.
 // Opening a suggested case (issue #71) is the other outside call for an
 // opinion: it fetches and keeps the opinion's PDF, so it is a writing request
-// too. Accepting a suggested case (issue #72) writes both files: it pins the
-// case in the lawyer's additions and marks the suggestion as accepted.
+// too. Accepting a suggestion writes both files: a suggested case (issue #72)
+// is pinned in the lawyer's additions, and a suggested also-read link (issue
+// #73) becomes the lawyer's own also-read link, made as any other is; then the
+// suggestion is marked as accepted. Either kind may be dismissed instead.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -26,7 +28,7 @@ import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
 import { notTheCopySeen, samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
-import { CANNOT_BE_ACCEPTED_UNSEEN, type Opened, type Suggestions } from "./library/suggestions.ts";
+import { CANNOT_BE_ACCEPTED_UNSEEN, noLongerWaiting, type Decision, type Opened, type Suggestions } from "./library/suggestions.ts";
 import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
 import { isLine } from "./library/attached.ts";
 import type { Change } from "./library/plain-files.ts";
@@ -158,6 +160,15 @@ export async function serve(
         return;
       }
       void dismissSuggestion(request, response);
+      return;
+    }
+    const decidingLink = target === undefined ? undefined : /^\/suggestions\/also-read\/(accept|dismiss)$/.exec(target.pathname);
+    if (decidingLink) {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void decideSuggestedAlsoRead(request, response, decidingLink[1] === "accept" ? ACCEPTING : DISMISSING);
       return;
     }
     if (target?.pathname === "/watch/check") {
@@ -383,7 +394,7 @@ export async function serve(
       } else if (what === "also-read/edit") {
         change = await additions.editAlsoRead(fromBody, fromIdentity, form.get("to") ?? "", form.get("reason") ?? "");
       } else if (what === "also-read/remove") {
-        change = await additions.removeAlsoRead(fromBody, fromIdentity, form.get("to") ?? "");
+        change = await removeAlsoRead(fromBody, fromIdentity, form.get("to") ?? "");
       } else if (what === "note/add") {
         change = await additions.addNote(fromBody, { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address), text: form.get("text") ?? "" });
       } else if (what === "note/edit") {
@@ -633,6 +644,109 @@ export async function serve(
   };
 
   /**
+   * Removes one of the lawyer's also-read links. One accepted from an agent's
+   * suggestion (issue #73) is removed under the suggestions file's lock, and
+   * if an acceptance that stopped half done left its suggestion waiting, the
+   * acceptance is written to the suggestions file before the link is
+   * removed: once the link is gone, nothing else says it was accepted, and it
+   * would come back to the tray. A removal that stops between the two writes
+   * leaves the link, and removing it again finishes.
+   */
+  const removeAlsoRead = async (shortName: string, from: string, to: string): Promise<Change> => {
+    if (additions.alsoReadFrom(from).find((link) => link.to.identity === to)?.suggestedBy === undefined) {
+      // Refused if the file shows it was accepted from a suggestion after all, by another copy of the tool since this one read it.
+      return additions.removeAlsoRead(shortName, from, to, false);
+    }
+    return suggestions.withAlsoRead(
+      shortName,
+      from,
+      to,
+      async (suggested) => {
+        if (!suggested || suggested.decision) return { kind: "made" };
+        const accepted = await additions.acceptedOn(shortName, from, to, suggested);
+        if (typeof accepted === "object") return accepted;
+        return accepted === undefined ? { kind: "made" } : { made: "accepted", on: accepted };
+      },
+      () => additions.removeAlsoRead(shortName, from, to, true),
+    );
+  };
+
+  /**
+   * Accepts or dismisses a suggested also-read link (issue #73), from its
+   * tray. Accepting makes the lawyer's own also-read link, with the reason as
+   * the lawyer submitted it, the same way as the also-read form does: the
+   * Reader's own pages only, and refused when the numbering the page showed
+   * has changed since. Dismissing marks it as dismissed. Either is refused,
+   * changing nothing, unless it comes from the Reader's own pages; agent
+   * access has no way to do either.
+   *
+   * Both hold the suggestions file's lock from checking that the suggestion
+   * still waits to recording the decision, and take the additions file's lock
+   * within it, so neither can be decided while the other is half made.
+   * Accepting writes the link first, naming the suggestion it came from, then
+   * the decision. A suggestion whose link names it counts as accepted: an
+   * acceptance that stopped between the two writes leaves it hidden, refuses
+   * a dismissal, and is completed by accepting again or by removing the link.
+   */
+  const decideSuggestedAlsoRead = async (request: IncomingMessage, response: ServerResponse, decision: LinkDecision) => {
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was changed.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, `The ${decision.called} did not come from a button on the Reader's page. Nothing was changed.`);
+      }
+      const form = await formOf(request);
+      if (form === undefined) return refuse(413, `The ${decision.called} sent more than a button on the Reader's page holds. Nothing was changed.`);
+      const from = heldWithIdentity(build, form.get("from") ?? "");
+      if (!from) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was changed.");
+      const fromIdentity = formatIdentity(from.numbered.identity);
+      const toIdentity = form.get("to") ?? "";
+      let change: Change;
+      if (decision.made === "accepted") {
+        // As for the also-read form: a page shown before a renumbering makes no link from what it showed.
+        if (form.get("numbering") !== numbering) {
+          return refuse(409, "The Library's numbering has changed since this page showed it: a law renumbered provisions. Read the page again and accept the link from there. Nothing was changed.", from);
+        }
+        const to = heldWithIdentity(build, toIdentity);
+        if (!to) return refuse(404, "The provision the suggested link leads to is not in the Library. Nothing was changed.", from);
+        const toAddress = formatAddress(to.numbered.address);
+        change = await suggestions.withAlsoRead(from.body.shortName, fromIdentity, toIdentity, async (suggested) => {
+          if (!suggested || suggested.decision) return noLongerWaiting(suggested);
+          const added = await additions.addAlsoRead(from.body.shortName, {
+            from: { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address) },
+            to: { identity: toIdentity, addressAtTheTime: toAddress },
+            reason: form.get("reason") ?? "",
+            suggestedBy: { agent: suggested.agent, leftAt: suggested.leftAt, acceptedOn: today() },
+          });
+          if (added.kind === "refused") return added;
+          // A link an acceptance that stopped half done wrote keeps the day it was accepted.
+          const kept = additions.alsoReadFrom(fromIdentity).find((link) => link.to.identity === toIdentity);
+          return { made: "accepted", on: kept?.suggestedBy?.acceptedOn ?? today() };
+        });
+      } else {
+        change = await suggestions.withAlsoRead(from.body.shortName, fromIdentity, toIdentity, async (suggested) => {
+          if (!suggested || suggested.decision) return noLongerWaiting(suggested);
+          const accepted = await additions.acceptedOn(from.body.shortName, fromIdentity, toIdentity, suggested);
+          if (typeof accepted === "object") return accepted;
+          if (accepted !== undefined) return noLongerWaiting({ decision: { made: "accepted", on: accepted } });
+          return { made: "dismissed", on: today() };
+        });
+      }
+      if (change.kind === "refused") return refuse(change.status, change.reason, from);
+      response.writeHead(303, { location: `/#${encodeURIComponent(anchorOf(from.numbered.address))}`, "cache-control": "no-store" }).end();
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Deciding on a suggested also-read link (${decision.called}) failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggestion could not be decided on.\n");
+      else response.destroy();
+    }
+  };
+
+  /**
    * Runs the amendment watch at the lawyer's "check now", and returns them to
    * the Reader once it has ended, where the outcome is shown. It writes the
    * watch's files, so it is refused unless it comes from the Reader's own pages.
@@ -719,6 +833,14 @@ function targetNamed(build: LibraryBuild, from: Held, typedWithSpaces: string): 
   if (byNumber.length > 1) return `More than one body of law has a provision numbered “${typed}”. Type it with its body of law, such as “${formatAddress(byNumber[0].numbered.address)}”. Nothing was changed.`;
   return `No provision has the address or number “${typed}”. Nothing was changed.`;
 }
+
+/** The lawyer's two decisions on a suggested also-read link: what each is marked as in the file, and what messages call it. */
+interface LinkDecision {
+  made: Decision["made"];
+  called: string;
+}
+const ACCEPTING: LinkDecision = { made: "accepted", called: "acceptance" };
+const DISMISSING: LinkDecision = { made: "dismissed", called: "dismissal" };
 
 /** Today's date on this computer, written as 2026-11-28. */
 function today(): string {

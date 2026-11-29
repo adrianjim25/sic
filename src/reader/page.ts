@@ -60,7 +60,7 @@ import { LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type 
 import { CASE_LIMITS, type CaseDetails } from "../library/case-details.ts";
 import { siteOf } from "../library/opinions.ts";
 import type { FileProblems } from "../library/plain-files.ts";
-import { CANNOT_BE_ACCEPTED_UNSEEN, type SuggestedCase, type Suggestions } from "../library/suggestions.ts";
+import { CANNOT_BE_ACCEPTED_UNSEEN, type SuggestedCase, type SuggestedAlsoReadLink, type Suggestions } from "../library/suggestions.ts";
 import type { KeptCopy } from "../library/kept-copies.ts";
 
 /**
@@ -1074,24 +1074,67 @@ ${form("Open the opinion")}`;
    * below the lawyer's additions and apart from them and from the words.
    * Each is marked as an agent's and unchecked, with the agent's name and
    * the time, and the citation check is shown as what the agent reports,
-   * never as something the tool checked. A card with none has no tray.
+   * never as something the tool checked. Suggested also-read links from it
+   * follow its suggested cases (issue #73), but for one the lawyer already
+   * has, whoever made it first. A card with none has no tray.
    */
   renderSuggestions(numbered: NumberedText): string {
-    const pending = this.suggestions.pendingCasesFor(formatIdentity(numbered.identity));
-    if (pending.length === 0) return "";
-    this.waiting.count += pending.length;
-    this.waiting.first ??= numbered.address;
     const identity = formatIdentity(numbered.identity);
-    const items = pending.map((suggested) => renderSuggestedCase(suggested, formatAddress(numbered.address), this.renderOpening(suggested, identity)));
+    const cases = this.suggestions.pendingCasesFor(identity);
+    const linkedByTheLawyer = new Set(this.additions.alsoReadFrom(identity).map((link) => link.to.identity));
+    const links = this.suggestions.pendingAlsoReadFrom(identity).filter((link) => !linkedByTheLawyer.has(link.to.identity));
+    const count = cases.length + links.length;
+    if (count === 0) return "";
+    this.waiting.count += count;
+    this.waiting.first ??= numbered.address;
+    const addressToday = formatAddress(numbered.address);
+    const items = [
+      ...cases.map((suggested) => renderSuggestedCase(suggested, addressToday, this.renderOpening(suggested, identity))),
+      ...links.map((link) => this.renderSuggestedAlsoRead(link, addressToday)),
+    ];
+    const explained = [
+      cases.length === 0
+        ? ""
+        : `<div class="suggestions-explained">The tool did not check these cases. CourtListener's coverage of Puerto Rico has gaps, so “not found” does not show that a case is invented. Open the opinion itself before you rely on one.</div>\n`,
+      links.length === 0 ? "" : `<div class="suggestions-explained">A suggested also-read link is the agent's reading of the two provisions: neither yours nor the text of the law.</div>\n`,
+    ].join("");
     // Open on the page shown just after a suggestion in it was opened, so its kept copy shows beside the provision.
-    const open = pending.some((suggested) => suggested.keptCopy !== undefined && suggested.keptCopy.sha256 === this.shown);
+    const open = cases.some((suggested) => suggested.keptCopy !== undefined && suggested.keptCopy.sha256 === this.shown);
     return `<details class="suggestions" data-whose="agent"${open ? " open" : ""}>
-<summary>Suggestions from agents, unchecked (${pending.length})</summary>
-<div class="suggestions-explained">The tool did not check these cases. CourtListener's coverage of Puerto Rico has gaps, so “not found” does not show that a case is invented. Open the opinion itself before you rely on one.</div>
-<ul>
+<summary>Suggestions from agents, unchecked (${count})</summary>
+${explained}<ul>
 ${items.join("\n")}
 </ul>
 </details>`;
+  }
+
+  /**
+   * One suggested also-read link in a tray (issue #73): marked as an agent's
+   * and unchecked, by whom and when, where it was left if a renumbering has
+   * moved its provision since, the provision it leads to, by its number today
+   * and as named when it was left if that differs, and the agent's reason.
+   * Then the also-read form, with the agent's reason filled in for the lawyer
+   * to edit, that accepts it, and the button that dismisses it, each naming
+   * it as the file does: the two provisions' identities.
+   */
+  private renderSuggestedAlsoRead(link: SuggestedAlsoReadLink, addressToday: string): string {
+    const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+    const moved = link.from.addressAtTheTime === addressToday ? "" : `\n<div class="left-on">Left on ${escapeHtml(link.from.addressAtTheTime)}, which is ${escapeHtml(addressToday)} today.</div>`;
+    const held = this.byIdentity.get(link.to.identity);
+    const target = held
+      ? `${this.linkToCard(held.body, held.numbered.address)}${formatAddress(held.numbered.address) === link.to.addressAtTheTime ? "" : ` <span class="named-then">(${escapeHtml(link.to.addressAtTheTime)} when it was left)</span>`}`
+      : `<span class="gone">${escapeHtml(link.to.addressAtTheTime)}, which is no longer in the Library</span>`;
+    const naming = `${hidden("from", link.from.identity)}${hidden("to", link.to.identity)}`;
+    return `<li class="suggestion suggested-link" data-whose="agent">
+<div class="mark">An agent's suggestion, unchecked.</div> <div class="left-by">Left by <span class="agent">${escapeHtml(link.agent)}</span> at ${renderMoment(link.leftAt)}.</div>${moved}
+<div class="link-to">Also read ${target}</div>
+<div class="why">Why, as the agent says: ${escapeHtml(link.reason)}</div>
+<details class="accept-suggested-link-form"><summary>Accept</summary>
+<div class="accept-explained">Accepting adds this also-read link as yours, with the reason as you leave it here.</div>
+<form class="accept-suggested-link" method="post" action="/suggestions/also-read/accept">${naming}${hidden("numbering", this.numbering)}<label>Reason <input name="reason" value="${escapeHtml(link.reason)}" maxlength="${LONGEST_REASON}" required autocomplete="off"></label> <button type="submit">Add the also-read link</button></form>
+</details>
+<form class="dismiss-suggestion" method="post" action="/suggestions/also-read/dismiss">${naming}<button type="submit" title="Keeps it in the suggestions file, marked as dismissed with today's date, and stops showing it">Dismiss</button></form>
+</li>`;
   }
 
   /** The line at the top of the Reader counting every suggestion waiting on the cards rendered, with a link to the first card that has one; empty when none waits. */

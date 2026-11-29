@@ -49,6 +49,26 @@ export interface AlsoReadLink {
   from: Attached;
   to: Attached;
   reason: string;
+  /** The agent's suggestion the lawyer accepted it from (issue #73), when it began as one. */
+  suggestedBy?: AcceptedFrom;
+}
+
+/**
+ * The suggested also-read link a link of the lawyer's was accepted from: the
+ * agent and the moment it was left, which with the link's two provisions name
+ * it in the suggestions file, and the day it was accepted. A suggestion whose
+ * link names it so counts as accepted even before the suggestions file says
+ * so: an acceptance that stopped after writing the link is still one.
+ */
+export interface AcceptedFrom {
+  agent: string;
+  leftAt: string;
+  acceptedOn: string;
+}
+
+/** Whether a link was accepted from the suggestion left by this agent at this moment. */
+export function acceptedFrom(link: AlsoReadLink | undefined, suggested: { agent: string; leftAt: string }): boolean {
+  return link?.suggestedBy !== undefined && link.suggestedBy.agent === suggested.agent && link.suggestedBy.leftAt === suggested.leftAt;
 }
 
 /** The lawyer's plain note on a provision or rule group. There is at most one on each. */
@@ -194,12 +214,21 @@ export class Additions {
     return undefined;
   }
 
+  /**
+   * Adds an also-read link. One accepted from a suggestion carries
+   * `suggestedBy`; when the link is already there, accepted from the same
+   * suggestion by an acceptance that stopped before it was recorded, the
+   * acceptance is made again with nothing written, and the link is left as
+   * that acceptance wrote it.
+   */
   addAlsoRead(shortName: string, link: AlsoReadLink): Promise<Change> {
     const reason = checkReason(link.reason);
     if (reason) return Promise.resolve(reason);
     if (link.from.identity === link.to.identity) return Promise.resolve(refused(400, "A provision cannot be linked to itself. Nothing was changed."));
     return this.files.change(shortName, (file) => {
-      if (file.alsoRead.some(sameLink(link.from.identity, link.to.identity))) {
+      const there = file.alsoRead.find(sameLink(link.from.identity, link.to.identity));
+      if (link.suggestedBy && acceptedFrom(there, link.suggestedBy)) return { kind: "made" };
+      if (there) {
         return refused(409, `There is already an also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime}. Edit its reason instead. Nothing was changed.`);
       }
       file.alsoRead.push({ ...link, reason: link.reason.trim() });
@@ -218,13 +247,37 @@ export class Additions {
     });
   }
 
-  removeAlsoRead(shortName: string, from: string, to: string): Promise<Change> {
+  /**
+   * Removes an also-read link. One accepted from a suggestion is removed only
+   * while the suggestions file's lock is held (`suggestionsLocked`), so its
+   * acceptance is recorded there before it goes.
+   */
+  removeAlsoRead(shortName: string, from: string, to: string, suggestionsLocked: boolean): Promise<Change> {
     return this.files.change(shortName, (file) => {
       const at = file.alsoRead.findIndex(sameLink(from, to));
       if (at < 0) return refused(404, "That also-read link is not in the additions file. Nothing was changed.");
+      if (file.alsoRead[at].suggestedBy && !suggestionsLocked) {
+        return refused(409, "That also-read link was accepted from an agent's suggestion since this page showed it. Read the page again and remove it from there. Nothing was changed.");
+      }
       file.alsoRead.splice(at, 1);
       return undefined;
     });
+  }
+
+  /**
+   * The day the lawyer accepted the suggestion left by this agent at this
+   * moment as the also-read link from one provision to another, read from the
+   * additions file under its lock; undefined when no link was accepted from it,
+   * or the refusal when the file cannot be read.
+   */
+  async acceptedOn(shortName: string, from: string, to: string, suggested: { agent: string; leftAt: string }): Promise<string | undefined | Change> {
+    let on: string | undefined;
+    const read = await this.files.change(shortName, (file) => {
+      const there = file.alsoRead.find(sameLink(from, to));
+      if (acceptedFrom(there, suggested)) on = there?.suggestedBy?.acceptedOn;
+      return { kind: "made" };
+    });
+    return read.kind === "refused" ? read : on;
   }
 
   addNote(shortName: string, note: Note): Promise<Change> {
@@ -439,9 +492,17 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     if (!isObject(link) || !from || !to || typeof link.reason !== "string" || !isLine(link.reason, LONGEST_REASON)) {
       return `link ${i + 1} in "alsoRead" does not have a "from" and a "to", each with an "identity" and an "addressAtTheTime", and a "reason" of one line.`;
     }
-    const unknown = unknownFieldOf(link, ["from", "to", "reason"]) ?? unknownFieldOf(link.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(link.to, ["identity", "addressAtTheTime"]);
+    const unknown = unknownFieldOf(link, ["from", "to", "reason", "suggestedBy"]) ?? unknownFieldOf(link.from, ["identity", "addressAtTheTime"]) ?? unknownFieldOf(link.to, ["identity", "addressAtTheTime"]);
     if (unknown !== undefined) return `link ${i + 1} in "alsoRead" has a field the tool does not know: "${unknown}".`;
-    file.alsoRead.push({ from, to, reason: link.reason });
+    if (link.suggestedBy === undefined) {
+      file.alsoRead.push({ from, to, reason: link.reason });
+      continue;
+    }
+    const suggestedBy = acceptedFromOf(link.suggestedBy);
+    if (!suggestedBy) {
+      return `link ${i + 1} in "alsoRead" has a "suggestedBy" that is not the "agent" whose suggestion it was accepted from, the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z, and the day it was accepted, "acceptedOn", written as 2026-11-29.`;
+    }
+    file.alsoRead.push({ from, to, reason: link.reason, suggestedBy });
   }
   for (const [i, note] of notes.entries()) {
     const attached = attachedOf(note);
@@ -468,6 +529,13 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     file.comparedWithPage.push({ ...attached, on: comparison.on, wordingFingerprint: comparison.wordingFingerprint });
   }
   return file;
+}
+
+/** The suggestion an accepted link names as the file holds it, or undefined when it is not in the shape the tool writes. */
+function acceptedFromOf(value: unknown): AcceptedFrom | undefined {
+  if (!isObject(value) || unknownFieldOf(value, ["agent", "leftAt", "acceptedOn"]) !== undefined) return undefined;
+  if (typeof value.agent !== "string" || !isLine(value.agent, SUGGESTION_LIMITS.agent) || !isTimestamp(value.leftAt) || !isCalendarDate(value.acceptedOn)) return undefined;
+  return { agent: value.agent, leftAt: value.leftAt, acceptedOn: value.acceptedOn };
 }
 
 const PINNED_CASE_FIELDS = ["identity", "addressAtTheTime", "name", "citation", "court", "decided", "courtListener", "judiciary", "holds", "pinnedOn", "keptCopy", "noCopyBecause", "suggestedBy"];

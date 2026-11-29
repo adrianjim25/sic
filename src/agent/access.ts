@@ -12,8 +12,9 @@
 // lawyer's additions, labelled as the lawyer's judgment (issues #21, #23 and #24),
 // and the definitions of the defined terms its words use (issue #26).
 //
-// One tool writes: leave_suggestion (issue #69, spec #4), which keeps a case
-// an agent suggests for the lawyer to consider in the Reader. It is checked by
+// One tool writes: leave_suggestion (issue #69, spec #4), which keeps a case,
+// or an also-read link from one provision to another (issue #73), that an
+// agent suggests for the lawyer to consider in the Reader. It is checked by
 // form only, with no outside call, and the agent is told only that it was
 // received, or why it was refused. No answer ever carries a suggestion back,
 // so one agent's guess never reaches another as if it came from the Library.
@@ -35,7 +36,7 @@ import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToBy
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
 import { NOT_VOUCHED_FOR, type Additions, type AlsoReadLink, type PinnedCase } from "../library/additions.ts";
-import { suggestedCaseDetailsOf, type SuggestedCase, type SuggestedCaseDetails, type Suggestions } from "../library/suggestions.ts";
+import { suggestedCaseDetailsOf, suggestedAlsoReadDetailsOf, type SuggestedCase, type SuggestedCaseDetails, type SuggestedAlsoReadLink, type Suggestions } from "../library/suggestions.ts";
 import type { Change } from "../library/plain-files.ts";
 
 /** The instructions every agent receives when it connects (issue #1, "Agent access"). */
@@ -49,7 +50,7 @@ Rules for every answer that uses it:
 - A fetched provision lists the defined terms its words use: words the body of law itself gives a meaning to, each with its definition in the defining provision's own words. Read the provision's words in that sense. A definition is the words of the provision that defines it: quote it as that provision's, with its own address.
 - A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
-- You may leave a suggestion with leave_suggestion: a case for the lawyer to consider on a provision or rule group. Before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion. Suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener. Say in one line why it matters to that provision. A suggestion is not an addition: the lawyer decides on it in the Reader, and you will not see it again. A case the lawyer accepts comes back only as one of the lawyer's own pinned cases.
+- You may leave a suggestion with leave_suggestion: a case for the lawyer to consider on a provision or rule group, or an also-read link from one provision or rule group to another. Before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion. Suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener. Say in one line why it matters to that provision. For an also-read link, say in one line why the lawyer should read the two together. A suggestion is not an addition: the lawyer decides on it in the Reader, and you will not see it again. What the lawyer accepts comes back only as one of the lawyer's own additions: a pinned case, or an also-read link.
 - The only thing you can write through this tool is a suggestion.`;
 
 /** One request to /mcp, answered by a fresh server over the given build. Nothing is kept between requests. */
@@ -184,18 +185,20 @@ class AgentLibrary {
       {
         title: "Leave a suggestion for the lawyer",
         description:
-          "Leave a suggested case on a provision or rule group, for the lawyer to consider in the Reader. It is marked there as yours and unchecked; it is not an addition, and no answer of this tool will ever return it, to you or to any agent. Every field is required, each on one line. The link must be to the opinion on CourtListener (courtlistener.com) or the Judiciary's site (poderjudicial.pr). The answer says only that the suggestion was received, or why it was refused.",
+          "Leave a suggestion for the lawyer to consider in the Reader: a case on a provision or rule group, or an also-read link from one provision or rule group to another. It is marked there as yours and unchecked; it is not an addition, and no answer of this tool will ever return it, to you or to any agent. For a case, give address, agent and every case field; the link must be to the opinion on CourtListener (courtlistener.com) or the Judiciary's site (poderjudicial.pr). For an also-read link, give address, to, agent and reason. Each field on one line. The answer says only that the suggestion was received, or why it was refused.",
         inputSchema: {
-          kind: z.enum(["case"]).describe('What is suggested: "case".'),
-          address: field('The address of the provision or rule group, as get_provision takes it, without an inciso: "rpc 52.2", "rpc 36".'),
+          kind: z.enum(["case", "also-read"]).describe('What is suggested: "case" or "also-read".'),
+          address: field('The address of the provision or rule group the suggestion is left on, as get_provision takes it, without an inciso: "rpc 52.2", "rpc 36". An also-read link starts from it.'),
           agent: field('Your name, as the lawyer should see it: "Claude Code", "Codex".'),
-          case_name: field("The case's name."),
-          citation: field('Its citation: "2026 TSPR 41".'),
-          court: field("The court that decided it."),
-          decided: field('The date of the decision, written as "2026-03-12".'),
-          opinion_link: field("The link to the opinion on CourtListener or the Judiciary's site."),
-          why_it_matters: field("One line on why it matters to that provision."),
-          citation_check: field("What CourtListener's citation check returned for the citation, in one line."),
+          case_name: field("For a case: the case's name."),
+          citation: field('For a case: its citation, "2026 TSPR 41".'),
+          court: field("For a case: the court that decided it."),
+          decided: field('For a case: the date of the decision, written as "2026-03-12".'),
+          opinion_link: field("For a case: the link to the opinion on CourtListener or the Judiciary's site."),
+          why_it_matters: field("For a case: one line on why it matters to that provision."),
+          citation_check: field("For a case: what CourtListener's citation check returned for the citation, in one line."),
+          to: field('For an also-read link: the address of the provision or rule group it leads to, without an inciso: "rpc 36.3".'),
+          reason: field("For an also-read link: one line on why the lawyer should read the two together, up to 300 characters."),
         },
         annotations: LEAVES_A_SUGGESTION,
       },
@@ -218,6 +221,16 @@ class AgentLibrary {
 
   leaveCase(shortName: string, suggested: SuggestedCase): Promise<Change> {
     return this.suggestions.leaveCase(shortName, suggested);
+  }
+
+  leaveAlsoRead(shortName: string, suggested: SuggestedAlsoReadLink): Promise<Change> {
+    return this.suggestions.leaveAlsoRead(shortName, suggested);
+  }
+
+  /** Whether the lawyer already has an also-read link from one provision to another, read again from the files, as another copy of the tool may have added it. */
+  async hasAlsoRead(from: string, to: string): Promise<boolean> {
+    await this.additions.refresh();
+    return this.additions.alsoReadFrom(from).some((link) => link.to.identity === to);
   }
 
   alsoReadFrom(numbered: NumberedText): AlsoReadLink[] {
@@ -258,6 +271,39 @@ class AgentLibrary {
   }
 }
 
+/** What an agent sends to leave_suggestion, each field as the tool names it. */
+interface SentSuggestion {
+  kind?: string;
+  address?: string;
+  agent?: string;
+  case_name?: string;
+  citation?: string;
+  court?: string;
+  decided?: string;
+  opinion_link?: string;
+  why_it_matters?: string;
+  citation_check?: string;
+  to?: string;
+  reason?: string;
+}
+
+const RECEIVED: CallToolResult = { content: [{ type: "text", text: "The suggestion was received." }] };
+
+function refusedSuggestion(reason: string): CallToolResult {
+  return { content: [{ type: "text", text: `The suggestion was refused: ${reason} Nothing was written.` }], isError: true };
+}
+
+/** What the agent is told of keeping a suggestion: received, or that the file could not be written, and never what the file holds. */
+function answerToLeaving(change: Change, shortName: string): CallToolResult {
+  if (change.kind === "made") return RECEIVED;
+  // Why the file could not be written is the lawyer's to read, in the Reader; nothing of the file goes to the agent.
+  const why =
+    change.status === 409
+      ? `the suggestions file for ${shortName} cannot be read, and the lawyer is shown why in the Reader.`
+      : `another copy of the tool has been writing the suggestions file for ${shortName} for too long. Try again.`;
+  return { content: [{ type: "text", text: `The suggestion could not be kept: ${why} Nothing was written.` }], isError: true };
+}
+
 /** The answers to one request's tool calls, with Reader links that start at the given origin. */
 class Answers {
   private readonly library: AgentLibrary;
@@ -269,12 +315,13 @@ class Answers {
   }
 
   /**
-   * Keeps a suggested case, checked by form only and with no outside call.
-   * The answer says only that it was received, or why it was refused: never
-   * that it was accepted, and never anything it holds.
+   * Keeps a suggested case or a suggested also-read link, checked by form
+   * only and with no outside call. The answer says only that it was
+   * received, or why it was refused: never that it was accepted, and never
+   * anything it holds.
    */
-  async leaveSuggestion(sent: { address?: string; agent?: string; case_name?: string; citation?: string; court?: string; decided?: string; opinion_link?: string; why_it_matters?: string; citation_check?: string }): Promise<CallToolResult> {
-    const refused = (reason: string): CallToolResult => ({ content: [{ type: "text", text: `The suggestion was refused: ${reason} Nothing was written.` }], isError: true });
+  async leaveSuggestion(sent: SentSuggestion): Promise<CallToolResult> {
+    if (sent.kind === "also-read") return this.leaveAlsoRead(sent);
     // Each field as the tool's own name for it.
     const asSent: Record<keyof SuggestedCaseDetails, string | undefined> = {
       name: sent.case_name,
@@ -287,27 +334,57 @@ class Answers {
       agent: sent.agent,
     };
     const details = suggestedCaseDetailsOf((name) => asSent[name]);
-    if (typeof details === "string") return refused(details);
-    const address = (sent.address ?? "").trim();
-    if (address === "") return refused("A suggestion needs the address of the provision or rule group it is left on, such as rpc 52.2.");
-    const found = findByAddress(this.library.held, address);
-    if (!found) return refused(`No provision or rule group has the address “${address}” in the Library.`);
-    const { body, numbered, inciso } = found;
-    const whole = formatAddress(numbered.address);
-    if (inciso !== undefined) return refused(`A suggestion is left on a whole provision or rule group. Give the address ${whole}, without the inciso ${inciso}.`);
-    const change = await this.library.leaveCase(body.shortName, {
-      identity: formatIdentity(numbered.identity),
-      addressAtTheTime: whole,
+    if (typeof details === "string") return refusedSuggestion(details);
+    const on = this.wholeAt(sent.address, "A suggestion needs the address of the provision or rule group it is left on, such as rpc 52.2.", "A suggestion is left on");
+    if (typeof on === "string") return refusedSuggestion(on);
+    const change = await this.library.leaveCase(on.body.shortName, {
+      identity: formatIdentity(on.numbered.identity),
+      addressAtTheTime: formatAddress(on.numbered.address),
       ...details,
       leftAt: new Date().toISOString(),
     });
-    if (change.kind === "made") return { content: [{ type: "text", text: "The suggestion was received." }] };
-    // Why the file could not be written is the lawyer's to read, in the Reader; nothing of the file goes to the agent.
-    const why =
-      change.status === 409
-        ? `the suggestions file for ${body.shortName} cannot be read, and the lawyer is shown why in the Reader.`
-        : `another copy of the tool has been writing the suggestions file for ${body.shortName} for too long. Try again.`;
-    return { content: [{ type: "text", text: `The suggestion could not be kept: ${why} Nothing was written.` }], isError: true };
+    return answerToLeaving(change, on.body.shortName);
+  }
+
+  /**
+   * Keeps an also-read link an agent suggests (issue #73), in the file of the
+   * body of law it starts from. Refused when either address is not held by
+   * the Library or both name the same provision. One for a link the lawyer
+   * already has is received and not kept: it would never be shown.
+   */
+  private async leaveAlsoRead(sent: SentSuggestion): Promise<CallToolResult> {
+    const details = suggestedAlsoReadDetailsOf(sent.agent, sent.reason);
+    if (typeof details === "string") return refusedSuggestion(details);
+    const from = this.wholeAt(sent.address, "A suggestion needs the address of the provision or rule group it is left on, such as rpc 52.2.", "A suggestion is left on");
+    if (typeof from === "string") return refusedSuggestion(from);
+    const to = this.wholeAt(sent.to, "A suggested also-read link needs the address of the provision or rule group it leads to, such as rpc 52.2.", "A suggested also-read link leads to");
+    if (typeof to === "string") return refusedSuggestion(to);
+    const fromIdentity = formatIdentity(from.numbered.identity);
+    const toIdentity = formatIdentity(to.numbered.identity);
+    if (fromIdentity === toIdentity) return refusedSuggestion("A provision or rule group cannot be linked to itself.");
+    if (await this.library.hasAlsoRead(fromIdentity, toIdentity)) return RECEIVED;
+    const change = await this.library.leaveAlsoRead(from.body.shortName, {
+      from: { identity: fromIdentity, addressAtTheTime: formatAddress(from.numbered.address) },
+      to: { identity: toIdentity, addressAtTheTime: formatAddress(to.numbered.address) },
+      ...details,
+      leftAt: new Date().toISOString(),
+    });
+    return answerToLeaving(change, from.body.shortName);
+  }
+
+  /**
+   * The whole provision or rule group an agent names for a suggestion, or why
+   * it cannot be used: `missing` when no address was given, and an address
+   * with an inciso is refused, `saysWhatItIsFor` opening the reason.
+   */
+  private wholeAt(typed: string | undefined, missing: string, saysWhatItIsFor: string): { body: BuiltBodyOfLaw; numbered: NumberedText } | string {
+    const address = (typed ?? "").trim();
+    if (address === "") return missing;
+    const found = findByAddress(this.library.held, address);
+    if (!found) return `No provision or rule group has the address “${address}” in the Library.`;
+    const whole = formatAddress(found.numbered.address);
+    if (found.inciso !== undefined) return `${saysWhatItIsFor} a whole provision or rule group. Give the address ${whole}, without the inciso ${found.inciso}.`;
+    return { body: found.body, numbered: found.numbered };
   }
 
   provision(typed: string): CallToolResult {
