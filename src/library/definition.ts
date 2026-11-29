@@ -50,15 +50,39 @@ export type ParagraphRule =
        * indent. The text's left edge moves by a column or so from page to page.
        */
       indentTolerance: number;
+      /**
+       * Whether an inciso may hang: its label stands further left than the
+       * lines that continue it, as "(a) Agencia — Significa…" stands at the
+       * left edge with its next lines indented. `hang` is how many columns
+       * further right those lines stand than the label. Such a line continues
+       * the inciso, across a page break too. A line that opens with a label
+       * opens an inciso wherever a sentence may begin, wherever it stands,
+       * even at the left edge or where the inciso's lines continue: after a
+       * heading, or after a line that ends a sentence (`sentenceEnd`, less
+       * `abbreviations`). Anywhere else a label is a reference wrapped to the
+       * start of a line, and the line goes on with the paragraph. Left out,
+       * no inciso hangs.
+       *
+       * A line without a label that stands where an inciso's lines continue
+       * is read as more of that inciso. So where a paragraph's first line is
+       * indented as far as a hanging inciso's lines, a paragraph without a
+       * label just after the inciso is read as part of it. Choose the
+       * columns from the base text with that in mind.
+       */
+      hangingIncisos?: { hang: number };
     };
 
-/** The first label of a sequence of inciso labels, which names the sequence. */
+/**
+ * A sequence of inciso labels: one of the usual ones, named by its first
+ * label, or the labels in their order, exactly as printed between the marks.
+ */
 export type IncisoSequence =
   | "a" // a, b, c … z
   | "1" // 1, 2, 3 …
-  | "i"; // i, ii, iii, iv …
+  | "i" // i, ii, iii, iv …
+  | { labels: readonly string[] }; // as the Spanish alphabet: a, b, c, ch, d …
 
-/** How an inciso's label is printed at the start of a paragraph: "(a)", "(1)". */
+/** How an inciso's label is printed at the start of a paragraph: "(a)", "(1)". A word may follow it with no space between, as "(e)Puesto". */
 export interface IncisoForm {
   open: string;
   close: string;
@@ -134,6 +158,13 @@ export interface BodyOfLawDefinition {
    * check report lists it.
    */
   sentenceEnd: RegExp;
+  /**
+   * Words that end with a period without ending a sentence, exactly as
+   * printed: "Núm.", "Art.". A line that ends with one, standing as a word of
+   * its own, does not end a sentence, whatever `sentenceEnd` says. Left out,
+   * there are none.
+   */
+  abbreviations?: readonly string[];
   /** How incisos are labelled, or false when the body of law has none. */
   incisos: false | IncisoForm;
   /** Lines that are no part of the body of law's text, such as running headers and page numbers. */
