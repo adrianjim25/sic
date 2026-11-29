@@ -789,7 +789,7 @@ function incisoBefore(numbered: NumberedText, body: HeldBody, context: string[],
 }
 
 /** A body of law's name as names are compared: without regard to case or runs of spaces. */
-function nameKey(name: string): string {
+export function nameKey(name: string): string {
   return name.replace(/\s+/g, " ").trim().toLocaleLowerCase();
 }
 
