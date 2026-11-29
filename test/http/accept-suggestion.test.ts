@@ -493,6 +493,119 @@ test("a suggestion already accepted or dismissed is not accepted again from a pa
   assert.deepEqual(await written(other), dismissed, "it stays dismissed, and nothing is pinned");
 });
 
+test("a run stopped after the case was pinned and before the suggestion was marked leaves no stuck state: the suggestion counts as accepted", async (t) => {
+  // The two files as such a run leaves them, written directly: the suggestion opened and still undecided, and the
+  // case pinned from it, with its agent, the moment it was left and its kept copy.
+  const library = await copyOfFixture();
+  await mkdir(join(library, "suggestions"));
+  await mkdir(join(library, "additions", "opinions"), { recursive: true });
+  await writeFile(join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`), OPINION);
+  const leftAt = "2026-11-28T14:05:00.000Z";
+  const keptCopy = { from: JUDICIARY_LINK, fetchedOn: "2026-11-28", sha256: OPINION_SHA256 };
+  const suggestion = {
+    identity: IDENTITY,
+    addressAtTheTime: "huertos 6",
+    name: A_CASE.case_name,
+    citation: A_CASE.citation,
+    court: A_CASE.court,
+    decided: A_CASE.decided,
+    link: JUDICIARY_LINK,
+    whyItMatters: A_CASE.why_it_matters,
+    citationCheck: A_CASE.citation_check,
+    agent: "Claude Code",
+    leftAt,
+    keptCopy,
+  };
+  const pinned = {
+    identity: IDENTITY,
+    addressAtTheTime: "huertos 6",
+    name: A_CASE.case_name,
+    citation: A_CASE.citation,
+    court: A_CASE.court,
+    decided: A_CASE.decided,
+    judiciary: JUDICIARY_LINK,
+    holds: HOLDS,
+    pinnedOn: "2026-11-28",
+    keptCopy,
+    suggestedBy: { agent: "Claude Code", leftAt },
+  };
+  // A second suggestion of the same case on riego 3, from the same agent at the same moment, whose case is not pinned there.
+  const elsewhere = { ...suggestion, identity: "riego 3 from reglamento-2025", addressAtTheTime: "riego 3" };
+  await writeFile(join(library, "suggestions", "huertos.json"), JSON.stringify({ cases: [suggestion] }));
+  await writeFile(join(library, "suggestions", "riego.json"), JSON.stringify({ cases: [elsewhere] }));
+  await writeFile(join(library, "additions", "huertos.json"), JSON.stringify({ pinnedCases: [pinned] }));
+  const site = await standIn(t, {});
+  const { tool } = await toolWith(t, site, library);
+  assert.doesNotMatch(tool.output(), /could not be read/);
+  const before = await written(library);
+
+  // The suggestion is out of the tray and the counts, as if the run had ended; the pinned case shows where it came from.
+  const page = await readerPage(tool);
+  const card = cardOf(page, "huertos 6");
+  assert.equal(trayOf(card), undefined, "the suggestion whose case is pinned from it waits no longer");
+  assert.match(pinnedOf(card), /Began as a suggestion left by Claude Code/);
+  assert.equal(waitingOf(page), "1 suggestion from an agent is waiting, unchecked. Go to the first", "only the one on riego 3 is counted");
+  assert.ok(trayOf(cardOf(page, "riego 3")), "a case pinned on another provision settles nothing here");
+  assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 200, "the copy is served for the pinned case");
+
+  // Nothing offers to accept it again, and a request from a page shown before the run stopped pins nothing twice.
+  const again = await acceptByHand(tool);
+  assert.equal(again.status, 404);
+  assert.match(visibleText(await again.text()), /No suggestion of 2026 TSPR 41 waits on huertos 6\. Nothing was accepted\./);
+
+  // Nor is it dismissed from such a page: it was accepted.
+  const dismissed = await post(tool, "/suggestions/dismiss", new URLSearchParams({ identity: IDENTITY, citation: A_CASE.citation }));
+  assert.equal(dismissed.status, 409);
+  assert.match(visibleText(await dismissed.text()), /That suggestion was already accepted: its case is pinned from it\. Nothing was changed\./);
+
+  // Leaving it again does not bring it back.
+  assert.equal(await suggest(await connect(tool, t)), "The suggestion was received.");
+  assert.equal(trayOf(cardOf(await readerPage(tool), "huertos 6")), undefined);
+  // The suggestions file may be written again in the tool's own layout, holding the same.
+  const after = await written(library);
+  assert.equal(after.additions, before.additions, "the additions file is unchanged");
+  assert.deepEqual(after.opinions, before.opinions);
+  assert.deepEqual(await storedSuggestions(library), [suggestion], "the suggestion is as it was, and not marked");
+});
+
+test("a case pinned by hand does not settle a suggestion of the same case: it still waits, for the lawyer to dismiss", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool } = await toolWith(t, site);
+  await suggest(await connect(tool, t));
+  await open(tool);
+  const pinForm = new URLSearchParams({ identity: IDENTITY, name: A_CASE.case_name, citation: A_CASE.citation, court: A_CASE.court, decided: A_CASE.decided, judiciary: JUDICIARY_LINK, holds: HOLDS });
+  assert.equal((await post(tool, "/additions/pinned/add", pinForm)).status, 303);
+  assert.ok(trayOf(cardOf(await readerPage(tool), "huertos 6")), "the suggestion still waits");
+});
+
+test("a citation already pinned however it is written, with periods, other spacing or a docket number's hyphens, cannot be pinned again by accepting or by hand", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const pairs: [string, string][] = [
+    ["2026 T.S.P.R. 41", "2026 TSPR 41"],
+    ["KLAN202400781", "KLAN-2024-00781"],
+  ];
+  for (const [byHand, suggested] of pairs) {
+    const { tool, library } = await toolWith(t, site);
+    await suggest(await connect(tool, t), { citation: suggested });
+    await open(tool);
+    const pinForm = new URLSearchParams({ identity: IDENTITY, name: A_CASE.case_name, citation: byHand, court: A_CASE.court, decided: A_CASE.decided, courtListener: COURTLISTENER_LINK, holds: HOLDS });
+    assert.equal((await post(tool, "/additions/pinned/add", pinForm)).status, 303, byHand);
+    const before = await written(library);
+
+    const response = await accept(tool);
+    assert.equal(response.status, 409, suggested);
+    assert.match(visibleText(await response.text()), new RegExp(`${suggested} is already pinned to huertos 6\\. Nothing was accepted\\.`));
+    assert.deepEqual(await written(library), before, `nothing was written for ${suggested}`);
+
+    // By hand, the same.
+    const twice = await post(tool, "/additions/pinned/add", new URLSearchParams({ ...Object.fromEntries(pinForm), citation: suggested }));
+    assert.equal(twice.status, 409, `by hand: ${suggested}`);
+    assert.match(visibleText(await twice.text()), new RegExp(`${suggested} is already pinned to huertos 6\\.`));
+    assert.deepEqual(await written(library), before, `nothing was written by hand for ${suggested}`);
+    await tool.stop();
+  }
+});
+
 test("an accept request that does not come from the Reader's pages, or comes from another origin, is refused and writes nothing", async (t) => {
   const site = await standIn(t, { [OPINION_PATH]: OPINION });
   const { tool, library } = await toolWith(t, site);

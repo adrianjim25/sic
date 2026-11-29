@@ -18,6 +18,9 @@
 // marked with the date, so git keeps it and the same suggestion is not shown
 // again. An accepted one (issue #72) is kept the same way, marked with the
 // date, while the pinned case made from it goes to the lawyer's additions.
+// The case is pinned before the suggestion is marked, so a suggestion whose
+// case is pinned from it counts as accepted even while it is not marked: a
+// run stopped between the two writes leaves nothing waiting that is decided.
 // Only the Reader shows them: no agent answer ever carries one. The
 // Reader also writes what opening a suggested case came to (issue #71): the
 // kept copy of its opinion or why none could be fetched. The copy itself is
@@ -27,7 +30,7 @@
 import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
 import type { Library } from "./build.ts";
-import { CASE_LIMITS } from "./case-details.ts";
+import { CASE_LIMITS, citationKey } from "./case-details.ts";
 import { KEPT_COPY_FIELDS, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
 import { siteOf } from "./opinions.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
@@ -83,6 +86,9 @@ export interface Decision {
 /** What opening a suggested case came to: the copy of its opinion kept, or why none could be fetched. */
 export type Opened = { keptCopy: KeptCopy } | { noCopyBecause: string };
 
+/** Whether a case is pinned to a provision from the suggestion left on it by `agent` at `leftAt`, with the kept copy named `sha256`. */
+export type PinnedFrom = (identity: string, agent: string, leftAt: string, sha256: string) => boolean;
+
 /** A suggested case as an agent sends it, before it is attached to a provision and timed. */
 export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt" | "keptCopy" | "noCopyBecause" | "decision">;
 
@@ -105,8 +111,11 @@ export class Suggestions {
   private readonly files: PlainFiles<SuggestionsFile>;
   /** The short name of every body of law the Library holds, each with a file. */
   private readonly shortNames: string[];
+  /** Whether a suggested case's case is pinned from it, with its kept copy, so that it counts as accepted. */
+  private readonly pinnedFrom: PinnedFrom;
 
-  private constructor(libraryDir: string, library: Library) {
+  private constructor(libraryDir: string, library: Library, pinnedFrom: PinnedFrom) {
+    this.pinnedFrom = pinnedFrom;
     this.shortNames = library.bodiesOfLaw.map((body) => body.shortName);
     this.held = new Map(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => [formatIdentity(n.identity), body.shortName] as const)));
     this.files = new PlainFiles(libraryDir, {
@@ -119,9 +128,13 @@ export class Suggestions {
     });
   }
 
-  /** Reads the suggestions file of each body of law the Library holds. A missing file is a body of law with no suggestions. */
-  static async read(libraryDir: string, library: Library): Promise<Suggestions> {
-    const suggestions = new Suggestions(libraryDir, library);
+  /**
+   * Reads the suggestions file of each body of law the Library holds. A
+   * missing file is a body of law with no suggestions. `pinnedFrom` says
+   * whether a case is pinned from a suggestion (Additions.holdsCaseFrom).
+   */
+  static async read(libraryDir: string, library: Library, pinnedFrom: PinnedFrom): Promise<Suggestions> {
+    const suggestions = new Suggestions(libraryDir, library, pinnedFrom);
     await suggestions.files.read(suggestions.shortNames);
     return suggestions;
   }
@@ -147,14 +160,21 @@ export class Suggestions {
 
   /**
    * The cases suggested for a provision or rule group that wait for the
-   * lawyer, in the order they were left. Only its own body of law's file is
-   * read for them, so a file vouches for its own body of law only, and one
-   * that cannot be read shows nothing.
+   * lawyer, in the order they were left: those with no decision, and whose
+   * case is not pinned from them. Only its own body of law's file is read for
+   * them, so a file vouches for its own body of law only, and one that cannot
+   * be read shows nothing. Every path that asks what waits comes here: the
+   * tray, the counts, the kept copies served, opening and accepting.
    */
   pendingCasesFor(identity: string): SuggestedCase[] {
     const shortName = this.held.get(identity);
     const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
-    return file?.cases.filter((suggested) => suggested.identity === identity && suggested.decision === undefined) ?? [];
+    return file?.cases.filter((suggested) => suggested.identity === identity && suggested.decision === undefined && !this.isPinnedFrom(suggested)) ?? [];
+  }
+
+  /** Whether a suggested case's case is pinned to its provision from it, with its kept copy: then it counts as accepted. */
+  private isPinnedFrom(suggested: SuggestedCase): boolean {
+    return suggested.keptCopy !== undefined && this.pinnedFrom(suggested.identity, suggested.agent, suggested.leftAt, suggested.keptCopy.sha256);
   }
 
   /** The suggested case with this citation, however it is written (sameCaseKey), waiting on a provision or rule group; undefined when none waits there or the lawyer has decided on it. */
@@ -234,6 +254,7 @@ export class Suggestions {
       const suggested = file.cases.find(sameCase(identity, citation));
       if (!suggested) return refused(404, "That suggestion is not in the suggestions file. Nothing was changed.");
       if (suggested.decision) return refused(409, `That suggestion was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was changed.`);
+      if (this.isPinnedFrom(suggested)) return refused(409, "That suggestion was already accepted: its case is pinned from it. Nothing was changed.");
       suggested.decision = { made: "dismissed", on };
       return undefined;
     });
@@ -313,37 +334,10 @@ function sameCase(identity: string, citation: string): (suggested: SuggestedCase
   return (suggested) => sameCaseKey(suggested.identity, suggested.citation) === key;
 }
 
-/**
- * What makes two suggested cases the same: the provision, and the citation
- * however it is written. Agents write one citation in more than one way:
- * "2026 TSPR 41", "2026  tspr 41" with a doubled or non-breaking space,
- * "2026 T.S.P.R. 41". So the key reads the citation with every run of spaces
- * as one space, without periods, and in small letters, after Unicode's
- * compatibility forms (a full-width digit, say) are read as the plain ones.
- * Periods only abbreviate in a citation, so dropping them joins no two that
- * differ. The spaces between its parts are kept: "2026 TSPR 4 1" is not
- * 2026 TSPR 41. A Court of Appeals docket number, which on CourtListener is
- * often a ruling's only citation (#68), is read without the spaces or hyphens
- * between its parts: KLAN202400781 and KLAN-2024-00781 are one case. No other
- * citation loses its hyphens. A citation is one line, so no other pair gives
- * the same key.
- */
+/** What makes two suggested cases the same: the provision, and the citation however it is written (citationKey). */
 function sameCaseKey(identity: string, citation: string): string {
   return `${identity}\n${citationKey(citation)}`;
 }
-
-function citationKey(citation: string): string {
-  const spaced = citation.normalize("NFKC").replace(/\./g, "").replace(/\s+/gu, " ").trim().toLowerCase();
-  return spaced.replace(APPEALS_DOCKET, "kl$1$2$3");
-}
-
-/**
- * A Court of Appeals docket number: KL and two letters for the kind of
- * appeal, the year, and a five-digit number, such as KLAN202400781 or
- * KLCE-2024-01352, with spaces or hyphens (of any of Unicode's kinds) between
- * the parts or none. Read in small letters.
- */
-const APPEALS_DOCKET = /\bkl([a-z]{2})[ \-\u2010-\u2015]*(\d{4})[ \-\u2010-\u2015]*(\d{5})\b/g;
 
 /** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
 function laidOut(file: SuggestionsFile): string {

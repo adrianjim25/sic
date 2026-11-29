@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
 import type { Library } from "./build.ts";
-import { caseDetailsOf, type CaseDetails } from "./case-details.ts";
+import { caseDetailsOf, citationKey, type CaseDetails } from "./case-details.ts";
 import { isFingerprint, KEPT_COPY_FIELDS, KeptCopies, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
 import { isObject } from "./record.ts";
@@ -155,6 +155,16 @@ export class Additions {
   pinnedTo(identity: string): PinnedCase[] {
     if (!this.held.has(identity)) return [];
     return this.files.readable().flatMap((file) => file.pinnedCases.filter((pinned) => pinned.identity === identity));
+  }
+
+  /**
+   * Whether a case is pinned to this provision from the suggestion left by
+   * `agent` at `leftAt`, with the kept copy named `sha256` (issue #72). Such a
+   * suggestion counts as accepted even if its file was not marked: a run
+   * stopped between pinning the case and marking the suggestion leaves it so.
+   */
+  holdsCaseFrom(identity: string, agent: string, leftAt: string, sha256: string): boolean {
+    return this.pinnedTo(identity).some((pinned) => pinned.suggestedBy?.agent === agent && pinned.suggestedBy.leftAt === leftAt && pinned.keptCopy?.sha256 === sha256);
   }
 
   /** The fingerprint of every kept copy a pinned case shown names. */
@@ -322,9 +332,15 @@ function sameLink(from: string, to: string): (link: AlsoReadLink) => boolean {
   return (link) => link.from.identity === from && link.to.identity === to;
 }
 
-/** Whether a pinned case is the one with this citation on this provision. */
+/**
+ * Whether a pinned case is the one with this citation on this provision,
+ * however the citation is written (citationKey): the same rule that makes two
+ * suggestions of a case one, so a case pinned as 2026 T.S.P.R. 41 is not
+ * pinned again as 2026 TSPR 41, by hand or by accepting a suggestion.
+ */
 export function samePinnedCase(identity: string, citation: string): (pinned: PinnedCase) => boolean {
-  return (pinned) => pinned.identity === identity && pinned.citation.trim().toLowerCase() === citation.trim().toLowerCase();
+  const key = citationKey(citation);
+  return (pinned) => pinned.identity === identity && citationKey(pinned.citation) === key;
 }
 
 /** A fingerprint of a note's text, which a form that edits or removes the note carries. */
