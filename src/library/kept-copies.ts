@@ -22,9 +22,12 @@ import { constants } from "node:fs";
 import { mkdir, open, rename, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { LARGEST_OPINION } from "./opinions.ts";
+import { isLine } from "./attached.ts";
+import { CASE_LIMITS } from "./case-details.ts";
+import { LARGEST_OPINION, siteOf } from "./opinions.ts";
 import { isObject } from "./record.ts";
 import { sha256Of } from "./signed-base-text.ts";
+import { isCalendarDate } from "./watch.ts";
 
 /** The folder of kept copies, inside the additions folder. */
 export const KEPT_COPIES_FOLDER = "opinions";
@@ -42,6 +45,29 @@ interface FileTimes {
 /** A fingerprint as the kept copies are named by: 64 lowercase hexadecimal digits. */
 export function isFingerprint(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+}
+
+/** Where and when an opinion's PDF was fetched, and the fingerprint of what was kept. A pinned case and an opened suggestion each record one. */
+export interface KeptCopy {
+  from: string;
+  fetchedOn: string;
+  sha256: string;
+}
+
+/** The fields a kept copy is written with, in a file the tool reads. */
+export const KEPT_COPY_FIELDS = ["from", "fetchedOn", "sha256"];
+
+/**
+ * A kept copy as a file holds it, or undefined when it is not one: the
+ * address on the Judiciary's site or CourtListener it was fetched from, the
+ * date, and the fingerprint. The address is checked again here, since
+ * anything on this computer can write the file (ADR 0004).
+ */
+export function keptCopyOf(value: unknown): KeptCopy | undefined {
+  if (!isObject(value) || !isLine(value.from, CASE_LIMITS.link) || siteOf(value.from) === undefined || !isCalendarDate(value.fetchedOn) || !isFingerprint(value.sha256)) {
+    return undefined;
+  }
+  return { from: value.from, fetchedOn: value.fetchedOn, sha256: value.sha256 };
 }
 
 export class KeptCopies {

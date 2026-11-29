@@ -509,6 +509,14 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75
 .suggestions .left-on { color: var(--muted); }
 .suggestions .case-name { font-style: italic; }
 .suggestions a { color: var(--accent); }
+/* Opening a suggested case (issue #71): its kept copy, shown here, or why none could be fetched. */
+.suggestions li > .kept, .suggestions li > .kept-none, .suggestions li > .open-explained { margin: 0.2rem 0; }
+.suggestions .kept-from { overflow-wrap: anywhere; }
+.suggestions .kept-none, .suggestions .open-explained { color: var(--muted); }
+.suggestions .problem { font-weight: 600; }
+.suggestions .kept-copy > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
+.suggestions .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--muted); margin-top: 0.3rem; }
+.suggestions form.open-suggestion { margin: 0.3rem 0; }
 main > p.suggestions-waiting { margin: 0 0 0.75rem; padding: 0.3rem 0.7rem; border-left: 3px dashed var(--agents); color: var(--agents); }
 main > p.suggestions-waiting a { color: var(--accent); }
 

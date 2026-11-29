@@ -1,0 +1,386 @@
+// Test place two: opening a suggested case (issue #71, spec #4), on the
+// running tool with the invented fixture bodies of law. An agent leaves a
+// suggested case through agent access; the lawyer opens it from its card's
+// tray, and the tool fetches the opinion's PDF, keeps it, and shows it beside
+// the provision. The tool fetches only from the Judiciary's site or
+// CourtListener (ADR 0001); here a stand-in on this machine answers for both,
+// as the tool is told by LEX_WORKBENCH_OPINION_STAND_IN. Expected values are
+// written by hand from the fixture and the spec; a fingerprint is worked out
+// here with Node's own SHA-256, never by the tool.
+
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { createServer, type IncomingHttpHeaders } from "node:http";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+import { copyOfFixture } from "../fixtures/copy.ts";
+import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { startTool, type RunningTool } from "./tool.ts";
+
+const FROM_THE_READER = (url: string) => ({ origin: new URL(url).origin, "sec-fetch-site": "same-origin" });
+
+/** An invented opinion, as small as a PDF can be and still start like one. */
+const OPINION = Buffer.from("%PDF-1.4\n% Comunidad Los Huertos v. Junta de Riego, opinión inventada\n%%EOF\n", "latin1");
+const OPINION_SHA256 = createHash("sha256").update(OPINION).digest("hex");
+
+const OPINION_PATH = "/ts/2026/2026tspr41.pdf";
+const JUDICIARY_LINK = `https://dts.poderjudicial.pr${OPINION_PATH}`;
+const COURTLISTENER_LINK = "https://www.courtlistener.com/opinion/1234567/comunidad-los-huertos-v-junta-de-riego/";
+
+const IDENTITY = "huertos 6 from compilacion-2025";
+
+/** A suggested case as an agent leaves it on huertos 6, linking to the opinion on the Judiciary's site. */
+const A_CASE = {
+  kind: "case",
+  address: "huertos 6",
+  agent: "Claude Code",
+  case_name: "Comunidad Los Huertos v. Junta de Riego",
+  citation: "2026 TSPR 41",
+  court: "Tribunal Supremo de Puerto Rico",
+  decided: "2026-03-12",
+  opinion_link: JUDICIARY_LINK,
+  why_it_matters: "Aplica el quórum del artículo 4-A a la revocación de un permiso.",
+  citation_check: "CourtListener's citation check found 2026 TSPR 41 and resolved it to this case.",
+};
+
+const CANNOT_BE_ACCEPTED = "This suggestion cannot be accepted until its opinion has been seen.";
+const NO_LONGER_MATCHES = "The kept copy no longer matches the fingerprint recorded when it was fetched, so it is not shown: it may not be the copy you saw.";
+
+interface StandIn {
+  origin: string;
+  /** What the stand-in answers for each path; a test may change it between requests. */
+  answers: Record<string, Buffer | string>;
+  requests: { path: string; headers: IncomingHttpHeaders }[];
+}
+
+/** A stand-in for the Judiciary's site and CourtListener, on this machine: a PDF or a web page for each path it is given, and 404 to the rest. */
+async function standIn(t: TestContext, answers: Record<string, Buffer | string>): Promise<StandIn> {
+  const requests: StandIn["requests"] = [];
+  const server = createServer((request, response) => {
+    requests.push({ path: request.url ?? "", headers: request.headers });
+    const answer = answers[request.url ?? ""];
+    if (answer === undefined) response.writeHead(404, { "content-type": "text/plain" }).end("No encontrado\n");
+    else if (typeof answer === "string") response.writeHead(200, { "content-type": "text/html" }).end(answer);
+    else response.writeHead(200, { "content-type": "application/pdf" }).end(answer);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(typeof address === "object" && address);
+  return { origin: `http://127.0.0.1:${address.port}`, answers, requests };
+}
+
+async function toolWith(t: TestContext, site: StandIn, library?: string): Promise<{ tool: RunningTool; library: string }> {
+  const folder = library ?? (await copyOfFixture());
+  const tool = await startTool(folder, { env: { LEX_WORKBENCH_OPINION_STAND_IN: site.origin } });
+  t.after(() => tool.stop());
+  return { tool, library: folder };
+}
+
+/** Leaves a suggested case through agent access, as Claude Code does. */
+async function suggest(tool: RunningTool, t: TestContext, changes: Record<string, string> = {}): Promise<void> {
+  const client = new Client({ name: "test-agent", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));
+  t.after(() => client.close());
+  const result = await client.callTool({ name: "leave_suggestion", arguments: { ...A_CASE, ...changes } });
+  assert.notEqual(result.isError, true, JSON.stringify(result.content));
+}
+
+async function readerPage(tool: RunningTool, path = "/"): Promise<string> {
+  const response = await fetch(new URL(path, tool.url));
+  assert.equal(response.status, 200);
+  return response.text();
+}
+
+/** A card's tray of suggestions: whether it is open, and what it holds, as HTML and as visible text. */
+function trayOf(card: string): { open: boolean; detail: string; html: string } {
+  // The tray holds details of its own, so it is read up to the end of its list.
+  const match = /<details\b([^>]*)class="suggestions"([^>]*)>\s*<summary\b[^>]*>[\s\S]*?<\/summary>([\s\S]*?<\/ul>)\s*<\/details>/.exec(card);
+  assert.ok(match, "the card has a tray of suggestions");
+  return { open: /\bopen\b/.test(`${match[1]}${match[2]}`), detail: visibleText(match[3]), html: match[3] };
+}
+
+/** The form that opens a suggested case in a tray: its action and its hidden fields. */
+function openFormIn(tray: string): { action: string; fields: URLSearchParams } {
+  const form = /<form\b[^>]*class="open-suggestion"[^>]*>([\s\S]*?)<\/form>/.exec(tray);
+  assert.ok(form, "the suggestion has a form that opens it");
+  assert.match(form[0], /method="post"/);
+  const action = /action="([^"]*)"/.exec(form[0])?.[1];
+  assert.ok(action);
+  const fields = new URLSearchParams();
+  for (const [input] of form[1].matchAll(/<input\b[^>]*type="hidden"[^>]*>/g)) {
+    const name = /name="([^"]*)"/.exec(input)?.[1];
+    if (name !== undefined) fields.set(name, unescapeHtml(/value="([^"]*)"/.exec(input)?.[1] ?? ""));
+  }
+  return { action: unescapeHtml(action), fields };
+}
+
+/** Opens the suggested case on huertos 6 as the lawyer does, from its tray, with the headers a browser sends from the Reader's page. */
+async function open(tool: RunningTool, headers: Record<string, string> = FROM_THE_READER(tool.url)): Promise<Response> {
+  const form = openFormIn(trayOf(cardOf(await readerPage(tool), "huertos 6")).html);
+  return fetch(new URL(form.action, tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+    body: form.fields,
+    redirect: "manual",
+  });
+}
+
+/** The suggested cases in a body of law's suggestions file, as written. */
+async function storedCases(library: string): Promise<Record<string, unknown>[]> {
+  return (JSON.parse(await readFile(join(library, "suggestions", "huertos.json"), "utf8")) as { cases: Record<string, unknown>[] }).cases;
+}
+
+function todayHere(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+
+test("opening a suggested case fetches its PDF from the Judiciary's site, shows it beside the provision, and records the copy's address, date and fingerprint", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+  assert.equal(site.requests.length, 0, "leaving a suggestion fetches nothing");
+
+  // Before it is opened, the tray says what opening does.
+  const before = trayOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.ok(before.detail.includes("Opening fetches the opinion's PDF from the link above and keeps it here with this suggestion. Only the opinion's address is sent."), before.detail);
+
+  const response = await open(tool);
+  assert.equal(response.status, 303);
+  const location = response.headers.get("location") ?? "";
+  assert.equal(location, `/?shown=${OPINION_SHA256}#huertos-6`);
+
+  // Only the opinion's address went out: one request, for that path, carrying nothing about the lawyer.
+  assert.deepEqual(site.requests.map((r) => r.path), [OPINION_PATH]);
+  for (const header of ["cookie", "referer", "origin", "authorization"]) assert.equal(site.requests[0].headers[header], undefined, header);
+
+  // Shown beside the provision: the tray is open, and so is the copy, in the Reader's own page.
+  const card = cardOf(await readerPage(tool, location), "huertos 6");
+  const tray = trayOf(card);
+  assert.equal(tray.open, true, "the tray that holds the opened suggestion is open");
+  assert.ok(tray.detail.includes(`Kept copy fetched on ${todayHere()} from ${JUDICIARY_LINK} , with the fingerprint ${OPINION_SHA256} .`), tray.detail);
+  assert.match(tray.html, new RegExp(`<details class="kept-copy" open>[\\s\\S]*?<iframe\\b[^>]*src="/opinion/${OPINION_SHA256}\\.pdf"`), "the PDF just fetched is shown");
+  assert.match(tray.html, new RegExp(`<a\\b[^>]*href="/opinion/${OPINION_SHA256}\\.pdf"[^>]*>Open the kept copy</a>`));
+  assert.ok(tray.detail.includes("An agent's suggestion, unchecked."), "still the agent's suggestion");
+  const pinned = /<div class="pinned-cases addition"[^>]*>([\s\S]*?)<details class="pin-case-form">/.exec(card)?.[1] ?? "";
+  assert.ok(!pinned.includes("2026 TSPR 41"), "opening does not pin it");
+
+  // The copy itself is served while the suggestion waits, inside the Reader's own page only.
+  const copy = await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url));
+  assert.equal(copy.status, 200);
+  assert.equal(copy.headers.get("content-type"), "application/pdf");
+  assert.match(copy.headers.get("content-security-policy") ?? "", /frame-ancestors 'self'/);
+  assert.deepEqual(Buffer.from(await copy.arrayBuffer()), OPINION);
+
+  // Kept beside the additions, named by its fingerprint, and recorded on the suggestion.
+  assert.deepEqual(await readFile(join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`)), OPINION);
+  const [stored] = await storedCases(library);
+  assert.deepEqual(stored.keptCopy, { from: JUDICIARY_LINK, fetchedOn: todayHere(), sha256: OPINION_SHA256 });
+  assert.equal(stored.noCopyBecause, undefined);
+  assert.equal(stored.link, JUDICIARY_LINK, "the agent's link stays as the agent gave it");
+  await assert.rejects(readFile(join(library, "additions", "huertos.json")), "nothing is written to the additions file");
+
+  // A tool started again still shows it.
+  await tool.stop();
+  const again = await startTool(library, { env: { LEX_WORKBENCH_OPINION_STAND_IN: site.origin } });
+  t.after(() => again.stop());
+  assert.match(trayOf(cardOf(await readerPage(again), "huertos 6")).html, /Open the kept copy/);
+  assert.equal(site.requests.length, 1);
+});
+
+test("opening a suggested case again shows the kept copy without fetching it a second time", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool } = await toolWith(t, site);
+  await suggest(tool, t);
+  assert.equal((await open(tool)).status, 303);
+
+  // Once its copy is kept, the tray shows the copy instead of the button; the same request sent again from an older page fetches nothing.
+  const tray = trayOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.equal(tray.open, false, "an ordinary page keeps the tray collapsed");
+  assert.doesNotMatch(tray.html, /<button\b[^>]*>Open the opinion<\/button>/);
+  const response = await fetch(new URL("/suggestions/open", tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+    body: new URLSearchParams({ identity: IDENTITY, citation: "2026 tspr 41" }),
+    redirect: "manual",
+  });
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), `/?shown=${OPINION_SHA256}#huertos-6`);
+  assert.equal(site.requests.length, 1, "fetched once only");
+});
+
+test("when the site cannot supply the PDF, the tray says so with the reason and that the suggestion cannot be accepted unseen, and the lawyer can try again", async (t) => {
+  // The stand-in answers 404 to every path, as the Judiciary's site does for an opinion it has moved.
+  const answers: Record<string, Buffer | string> = {};
+  const site = await standIn(t, answers);
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+
+  const response = await open(tool);
+  assert.equal(response.status, 502);
+  const answer = visibleText(await response.text());
+  assert.ok(answer.includes(`The opinion's PDF could not be fetched: the site answered 404 Not Found. ${CANNOT_BE_ACCEPTED}`), answer);
+  assert.ok(answer.includes("Back to the card"), answer);
+  assert.deepEqual(site.requests.map((r) => r.path), [OPINION_PATH]);
+
+  const tray = trayOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.ok(
+    tray.detail.includes(
+      `The opinion's PDF could not be fetched: the site answered 404 Not Found. ${CANNOT_BE_ACCEPTED} Try again, dismiss it, or read the opinion elsewhere and pin the case by hand.`,
+    ),
+    tray.detail,
+  );
+  assert.match(tray.html, /<button\b[^>]*>Try again<\/button>/);
+  assert.doesNotMatch(tray.html, /Open the kept copy|<iframe/);
+  const [stored] = await storedCases(library);
+  assert.equal(stored.noCopyBecause, "the site answered 404 Not Found.");
+  assert.equal(stored.keptCopy, undefined);
+  await assert.rejects(readdir(join(library, "additions", "opinions")), "no copy is kept");
+
+  // The site has the opinion now: trying again fetches and keeps it, and the reason is gone.
+  answers[OPINION_PATH] = OPINION;
+  const retried = await open(tool);
+  assert.equal(retried.headers.get("location"), `/?shown=${OPINION_SHA256}#huertos-6`);
+  const [kept] = await storedCases(library);
+  assert.deepEqual(kept.keptCopy, { from: JUDICIARY_LINK, fetchedOn: todayHere(), sha256: OPINION_SHA256 });
+  assert.equal(kept.noCopyBecause, undefined);
+  assert.ok(!trayOf(cardOf(await readerPage(tool), "huertos 6")).detail.includes(CANNOT_BE_ACCEPTED));
+});
+
+test("a suggested case whose link leads to a web page and not to a PDF says plainly that no opinion file was fetched", async (t) => {
+  // An older opinion cited only to P.R. Dec. may have no PDF on CourtListener: the agent can link only to the case's page.
+  const site = await standIn(t, { "/opinion/1234567/comunidad-los-huertos-v-junta-de-riego/": "<!doctype html><title>CourtListener</title>" });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t, { opinion_link: COURTLISTENER_LINK });
+
+  assert.equal((await open(tool)).status, 502);
+  const tray = trayOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.ok(tray.detail.includes(`The opinion's PDF could not be fetched: what the site sent is not a PDF. ${CANNOT_BE_ACCEPTED}`), tray.detail);
+  await assert.rejects(readdir(join(library, "additions", "opinions")), "nothing is kept");
+});
+
+test("a suggestion whose link is on any other host, written into the file by hand, is not fetched", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const library = await copyOfFixture();
+  await mkdir(join(library, "suggestions"));
+  const elsewhere = [`https://evil.example${OPINION_PATH}`, `https://dts.poderjudicial.pr.evil.example${OPINION_PATH}`, `${site.origin}${OPINION_PATH}`];
+  for (const link of elsewhere) {
+    const written = {
+      cases: [
+        {
+          identity: IDENTITY,
+          addressAtTheTime: "huertos 6",
+          name: A_CASE.case_name,
+          citation: A_CASE.citation,
+          court: A_CASE.court,
+          decided: A_CASE.decided,
+          link,
+          whyItMatters: A_CASE.why_it_matters,
+          citationCheck: A_CASE.citation_check,
+          agent: A_CASE.agent,
+          leftAt: "2026-11-28T14:05:00.000Z",
+        },
+      ],
+    };
+    await writeFile(join(library, "suggestions", "huertos.json"), `${JSON.stringify(written, null, 2)}\n`);
+    const tool = await startTool(library, { env: { LEX_WORKBENCH_OPINION_STAND_IN: site.origin } });
+    t.after(() => tool.stop());
+
+    // The file is reported, and the suggestion is neither shown nor opened.
+    assert.match(tool.output(), /The suggestions file for huertos could not be read: case 1 in "cases" cannot be read: The link to the opinion must be an https address on courtlistener\.com or poderjudicial\.pr\./);
+    assert.doesNotMatch(cardOf(await readerPage(tool), "huertos 6"), /class="suggestions"/);
+    const response = await fetch(new URL("/suggestions/open", tool.url), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+      body: new URLSearchParams({ identity: IDENTITY, citation: A_CASE.citation }),
+      redirect: "manual",
+    });
+    assert.equal(response.status, 404, link);
+    assert.match(visibleText(await response.text()), /No suggestion of 2026 TSPR 41 waits on huertos 6\. Nothing was fetched\./);
+    await tool.stop();
+  }
+  assert.equal(site.requests.length, 0, "nothing was fetched");
+});
+
+test("a kept copy changed on disk is not shown, and the Reader says it no longer matches its fingerprint", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+  await open(tool);
+  const kept = join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`);
+  await writeFile(kept, Buffer.from("%PDF-1.4\n% otra opinión, puesta en su lugar\n%%EOF\n", "latin1"));
+
+  const tray = trayOf(cardOf(await readerPage(tool, `/?shown=${OPINION_SHA256}`), "huertos 6"));
+  assert.ok(tray.detail.includes(NO_LONGER_MATCHES), tray.detail);
+  assert.doesNotMatch(tray.html, /Open the kept copy|<iframe/);
+  const opened = await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url));
+  assert.equal(opened.status, 409);
+  assert.match(await opened.text(), /no longer matches the fingerprint recorded when it was fetched/);
+
+  // Opening it again does not fetch a replacement over the copy the lawyer saw.
+  await fetch(new URL("/suggestions/open", tool.url), {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+    body: new URLSearchParams({ identity: IDENTITY, citation: A_CASE.citation }),
+    redirect: "manual",
+  });
+  assert.equal(site.requests.length, 1);
+
+  // Started again, the tool says so at once.
+  await tool.stop();
+  const again = await startTool(library, { env: { LEX_WORKBENCH_OPINION_STAND_IN: site.origin } });
+  t.after(() => again.stop());
+  assert.match(again.output(), new RegExp(`The kept copy of an opinion, ${OPINION_SHA256}\\.pdf, no longer matches its fingerprint\\.`));
+
+  // Put back as it was, it is shown again.
+  await writeFile(kept, OPINION);
+  assert.match(trayOf(cardOf(await readerPage(again), "huertos 6")).html, /Open the kept copy/);
+});
+
+test("a kept copy is served only while a pending suggestion or a pinned case names it", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+  await open(tool);
+  assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 200);
+
+  // The suggestion is taken out of the file by hand: the copy stays on disk, and is no longer served.
+  await writeFile(join(library, "suggestions", "huertos.json"), `${JSON.stringify({ cases: [] })}\n`);
+  await readerPage(tool);
+  const response = await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url));
+  assert.equal(response.status, 404);
+  assert.equal(await response.text(), "No pinned case or suggestion keeps that copy.\n");
+  assert.deepEqual(await readFile(join(library, "additions", "opinions", `${OPINION_SHA256}.pdf`)), OPINION);
+});
+
+test("an open request that does not come from the Reader's pages, or comes from another origin, is refused and fetches nothing", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+  const before = await readFile(join(library, "suggestions", "huertos.json"), "utf8");
+
+  const refused: Record<string, string>[] = [
+    {},
+    { origin: "https://evil.example" },
+    { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
+    { origin: new URL(tool.url).origin, "sec-fetch-site": "cross-site" },
+    { origin: `http://localhost:${new URL(tool.url).port}`, "sec-fetch-site": "same-site" },
+  ];
+  for (const headers of refused) {
+    const response = await open(tool, headers);
+    assert.equal(response.status, 403, JSON.stringify(headers));
+    assert.equal(await response.text(), "Writing is refused unless it comes from the Reader's own pages. Nothing was fetched.\n");
+  }
+  // Only by POST.
+  assert.equal((await fetch(new URL("/suggestions/open", tool.url))).status, 405);
+
+  assert.equal(site.requests.length, 0, "nothing was fetched");
+  assert.equal(await readFile(join(library, "suggestions", "huertos.json"), "utf8"), before, "the suggestions file is unchanged");
+  await assert.rejects(readdir(join(library, "additions", "opinions")), "nothing is kept");
+});

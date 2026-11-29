@@ -52,8 +52,10 @@ async function main(args: string[]) {
   const suggestions = await Suggestions.read(libraryDir, library);
   reportFileProblems("suggestions file", suggestions.problems());
 
+  // The kept copies of opened suggestions are checked as the pinned cases' are (issue #71).
+  await additions.keptCopies.check(suggestions.keptFingerprints());
   const keptProblems = { changed: "no longer matches its fingerprint", missing: "is missing", unreadable: "could not be read" };
-  for (const sha256 of new Set(additions.keptFingerprints())) {
+  for (const sha256 of new Set([...additions.keptFingerprints(), ...suggestions.keptFingerprints()])) {
     const state = additions.keptCopies.stateOf(sha256);
     if (state !== "matches") console.error(`The kept copy of an opinion, ${sha256}.pdf, ${keptProblems[state]}.`);
   }

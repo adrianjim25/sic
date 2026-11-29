@@ -10,7 +10,9 @@
 // programs on this computer; for additions, that refusal and git history are
 // the whole safeguard (issue #1, "An accepted limit on additions"). Agent
 // access writes one thing, an agent's suggestion (issue #69), which the
-// Reader shows in each card's tray and no agent answer carries.
+// Reader shows in each card's tray and no agent answer carries. Opening a
+// suggested case (issue #71) is the other outside call for an opinion: it
+// fetches and keeps the opinion's PDF, so it is a writing request too.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -21,7 +23,7 @@ import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
 import { samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
-import type { Suggestions } from "./library/suggestions.ts";
+import { CANNOT_BE_ACCEPTED_UNSEEN, type Opened, type Suggestions } from "./library/suggestions.ts";
 import { caseDetailsOf } from "./library/case-details.ts";
 import type { Change } from "./library/plain-files.ts";
 import { isFingerprint } from "./library/kept-copies.ts";
@@ -41,6 +43,7 @@ import {
   renderOpenedNotice,
   renderReaderPage,
   renderSearchAnswer,
+  renderSuggestionAnswer,
   supersededNoticesOf,
   type QuoteOnPage,
   withNotice,
@@ -84,10 +87,12 @@ export async function serve(
   const versionNow = () => `${additions.version}/${suggestions.version}/${additions.keptCopies.version}/${amendmentWatch.version}/${amendmentWatch.isRunning}`;
   const render = (quote?: QuoteOnPage, shown?: string) => renderReaderPage(build, watch, additions, suggestions, quote, shown, amendmentWatch.isRunning);
   let rendered = { version: versionNow(), page: render() };
+  // A kept copy is served while a pinned case or a pending suggestion names it.
+  const keptFingerprints = () => [...additions.keptFingerprints(), ...suggestions.keptFingerprints()];
   const readerPage = async () => {
-    await additions.keptCopies.check(additions.keptFingerprints());
     // Another copy of the tool may have received a suggestion since the page was last rendered.
     await suggestions.refresh();
+    await additions.keptCopies.check(keptFingerprints());
     if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: render() };
     return rendered.page;
   };
@@ -125,6 +130,14 @@ export async function serve(
         return;
       }
       void writeAddition(request, response, adding[1]);
+      return;
+    }
+    if (target?.pathname === "/suggestions/open") {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void openSuggestion(request, response);
       return;
     }
     if (target?.pathname === "/watch/check") {
@@ -220,10 +233,12 @@ export async function serve(
     send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers));
   };
 
-  // A kept copy is served only while a pinned case names it, and only while it still has the fingerprint it was kept
-  // under. It may be shown inside the Reader's own page, beside its provision, and nowhere else.
+  // A kept copy is served only while a pinned case or a pending suggestion names it, and only while it still has the
+  // fingerprint it was kept under. It may be shown inside the Reader's own page, beside its provision, and nowhere else.
   const showKeptCopy = async (response: ServerResponse, sha256: string) => {
-    if (!additions.keptFingerprints().includes(sha256)) return send(response, 404, "text/plain; charset=utf-8", "No pinned case keeps that copy.\n");
+    // The suggestions file may have been changed since it was last read, by another copy of the tool or by hand.
+    await suggestions.refresh();
+    if (!keptFingerprints().includes(sha256)) return send(response, 404, "text/plain; charset=utf-8", "No pinned case or suggestion keeps that copy.\n");
     const kept = await additions.keptCopies.read(sha256);
     await additions.keptCopies.check([sha256]);
     if (kept.state !== "matches") {
@@ -407,6 +422,64 @@ export async function serve(
     if (change.kind === "refused") return refuse(change.status, change.reason, on);
     const shown = pinned.keptCopy ? `?shown=${pinned.keptCopy.sha256}` : "";
     response.writeHead(303, { location: `/${shown}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
+  };
+
+  /**
+   * Opens a suggested case (issue #71), from the button in its tray: fetches
+   * the opinion's PDF from the suggestion's link, at this click, keeps it, and
+   * returns the lawyer to the card with the copy shown beside the provision. A
+   * suggestion whose copy is already kept is shown again, and nothing is
+   * fetched. The suggestions file is read again first, and its link's site
+   * was checked when it was read; fetchOpinion checks the site once more
+   * before anything is sent. If the PDF cannot be fetched, the answer and the
+   * tray say why, and that the suggestion cannot be accepted unseen.
+   */
+  const openSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was fetched.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, "The request did not come from a form on the Reader's page. Nothing was fetched.");
+      }
+      const form = await formOf(request);
+      if (form === undefined) return refuse(413, "The request sent more than a form on the Reader's page holds. Nothing was fetched.");
+      const on = heldWithIdentity(build, form.get("identity") ?? "");
+      if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was fetched.");
+      const identity = formatIdentity(on.numbered.identity);
+      const backToCard = `#${encodeURIComponent(anchorOf(on.numbered.address))}`;
+      const shownAt = (sha256: string) => response.writeHead(303, { location: `/?shown=${sha256}${backToCard}`, "cache-control": "no-store" }).end();
+      // Another copy of the tool, or a hand edit, may have changed the suggestion since the page was shown.
+      await suggestions.refresh();
+      const citation = (form.get("citation") ?? "").trim();
+      const suggested = suggestions.pendingCase(identity, citation);
+      if (!suggested) return refuse(404, `No suggestion of ${citation} waits on ${formatAddress(on.numbered.address)}. Nothing was fetched.`, on);
+      if (suggested.keptCopy) return shownAt(suggested.keptCopy.sha256);
+      const fetched = await fetchOpinion(suggested.link, options.opinionStandIn);
+      // The kept copy names the address its bytes came from, which a site may have moved from the link; the link stays the agent's.
+      const opened: Opened =
+        fetched.kind === "fetched" ? { keptCopy: { from: fetched.from, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) } } : { noCopyBecause: fetched.reason };
+      const change = await suggestions.recordOpened(on.body.shortName, identity, suggested.citation, opened);
+      // A copy kept for a suggestion that is then gone stays where it is, served only while something names it.
+      if (change.kind === "refused") return refuse(change.status, change.reason, on);
+      // Another copy of the tool may have recorded its own copy first; that one stands, and is the one shown.
+      const recorded = suggestions.pendingCase(identity, suggested.citation)?.keptCopy;
+      if (recorded) return shownAt(recorded.sha256);
+      const reason = "noCopyBecause" in opened ? opened.noCopyBecause : "the copy kept could not be recorded.";
+      return refuse(
+        502,
+        `The opinion's PDF could not be fetched: ${reason} ${CANNOT_BE_ACCEPTED_UNSEEN} You can try again from its card, dismiss it, or read the opinion elsewhere and pin the case by hand.`,
+        on,
+      );
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Opening a suggested case failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The suggested case could not be opened.\n");
+      else response.destroy();
+    }
   };
 
   /**
