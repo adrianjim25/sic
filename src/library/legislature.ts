@@ -141,7 +141,8 @@ function parseSearchPage(html: string): FoundMeasure[] | string {
   if (!/\bname="frase_titulo"/.test(html)) return "the page is not the legislature's search.";
   // Each result is one link to its measure's page, and holds nothing else of another result: it ends where the link ends.
   const results = [...html.matchAll(/<a\b[^>]*?\shref="\/medidas\/([1-9]\d{0,9})"[^>]*>([\s\S]*?)<\/a>/g)];
-  const linked = html.match(/\bhref="\/medidas\/[1-9]\d{0,9}"/g)?.length ?? 0;
+  // Every link to a measure's page, however it is written, must be one of the results read.
+  const linked = html.match(/\bhref\s*=\s*["']?[^"'\s>]*\/medidas\/\d/g)?.length ?? 0;
   if (linked !== results.length) return `the search page links to ${linked} measures' pages, and only ${results.length} of the links are results the watch can read.`;
   if (results.length === 0) {
     return /No se encontr(?:ó|&#243;|o) informaci(?:ó|&#243;|o)n/.test(html) ? [] : "the search page lists no measure and does not say that none was found.";
@@ -169,7 +170,6 @@ function parseMeasurePage(html: string): MeasureStage | string {
   const counts = new Set([...plainText(html).matchAll(/Eventos \((\d{1,4})\)/g)].map((m) => Number(m[1])));
   if (counts.size !== 1) return "the page does not say once how many events it lists, so the watch cannot tell that it read them all.";
   const [listed] = counts;
-  const headings = html.match(/<h2\b/g)?.length ?? 0;
   const events: { name: string; on: string }[] = [];
   for (const [, heading, when] of html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>\s*<p\b[^>]*>([\s\S]*?)<\/p>/g)) {
     const name = plainText(heading);
@@ -177,7 +177,7 @@ function parseMeasurePage(html: string): MeasureStage | string {
     if (on === undefined) return `the event “${name}” has no date the watch can read, so the watch cannot tell where the measure stands.`;
     events.push({ name, on });
   }
-  if (events.length !== headings || events.length !== listed) {
+  if (events.length !== listed) {
     return `the page says it lists ${listed} events, and the watch read ${events.length} events with their dates, so it cannot tell where the measure stands.`;
   }
   if (events.length === 0) return "the page lists no event, so the watch cannot tell where the measure stands.";
@@ -186,6 +186,8 @@ function parseMeasurePage(html: string): MeasureStage | string {
   let vetoed = false;
   for (const event of events) {
     const law = /^(Ley|Resolución Conjunta)\s+(?:Núm\.\s*)?(\d{1,4})-(\d{4})$/i.exec(event.name);
+    // An event that names a law in some other form may be the law it became; it is never passed over.
+    if (!law && /^(?:Ley|Resoluci[oó]n Conjunta)\b/i.test(event.name)) return `the event “${event.name}” names a law, and the watch cannot read its number, so it cannot tell where the measure stands.`;
     if (law) result.becameLaw = { law: `${law[1]} ${Number(law[2])}-${law[3]}`, on: event.on };
     else if (/^(?:Enviad[oa]|Remitid[oa]) a(?:l| la) Gobernador(?:a)?\b/i.test(event.name)) result.sentToGovernor = event.on;
     else if (/\bveto\b/i.test(event.name)) vetoed = true;

@@ -458,6 +458,30 @@ test("an event whose date the watch cannot read fails the check, and the bill an
   assert.equal(file.pendingBills[0].stage, "in the legislature", "the bill is left as it was");
 });
 
+test("a search result whose link the watch cannot read fails the search, instead of being passed over", async (t) => {
+  const site = await legislatureStandIn(t, [
+    bill300(),
+    { id: 9410, code: "PS0410", kind: "Proyecto del Senado", title: "Para enmendar la Ley de Huertos Comunitarios de Villa Inventada.", filed: "11/24/2026", events: [{ name: "Radicado", date: "11/24/2026" }] },
+  ]);
+  site.linkAddresses.set(9410, "https://sutra.oslpr.org/medidas/9410");
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  await checkNow(tool);
+  assert.match(watchLinesOf(await readerPage(tool)), /failed: the search for “Huertos Comunitarios”: the search page links to 2 measures' pages, and only 1 of the links are results the watch can read\./);
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
+});
+
+test("an event that names a law the watch cannot read fails the check, and the bill is left as it was", async (t) => {
+  const measure = bill300();
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" }, { name: "Ley Núm. 7 de 2026", date: "11/27/2026" });
+  const site = await legislatureStandIn(t, [measure]);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  await checkNow(tool);
+  assert.match(watchLinesOf(await readerPage(tool)), /failed: https:\/\/sutra\.oslpr\.org\/medidas\/9300: the event “Ley Núm\. 7 de 2026” names a law, and the watch cannot read its number/);
+  const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.equal(file.pendingBills[0].stage, "in the legislature");
+  assert.equal(file.amendmentsCheckedThrough, "2026-11-20");
+});
+
 test("a search that sends the same full page again fails the check, instead of passing as read to the end", async (t) => {
   // Codex review, round 1, finding 3: a site that ignores the page asked for would hide every measure after the first page.
   const many: StandInMeasure[] = Array.from({ length: 60 }, (_, i) => ({
@@ -476,7 +500,7 @@ test("a search that sends the same full page again fails the check, instead of p
   assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
 });
 
-test("a check whose outcome cannot be written to the watch's file still tells the Reader it failed, for each body of law", async (t) => {
+test("a check whose outcome cannot be written to the watch's file still tells the Reader it failed, for each body of law", { skip: process.getuid?.() === 0 && "a read-only folder does not stop root from writing" }, async (t) => {
   // Codex review, round 1, finding 4: a failed write was only logged, and the Reader went on showing the check before.
   const site = await legislatureStandIn(t, [bill300()]);
   const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));

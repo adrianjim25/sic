@@ -108,9 +108,10 @@ export class AmendmentWatch {
       .finally(async () => {
         const read = await readWatch(this.libraryDir, this.library).catch(() => undefined);
         if (read) for (const [shortName, entry] of read) this.watch.set(shortName, entry);
+        // A file that cannot be read is already reported as such, and says why nothing was recorded.
         for (const [shortName, last] of this.unrecorded) {
           const entry = this.watch.get(shortName);
-          if (entry) entry.lastCheck = last;
+          if (entry && entry.unreadable === undefined) entry.lastCheck = last;
         }
         this.running = undefined;
         this.version++;
