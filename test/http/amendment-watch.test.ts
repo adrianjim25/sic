@@ -515,6 +515,36 @@ test("a check whose outcome cannot be written to the watch's file still tells th
   assert.match(watchLinesOf(page), /Amendments checked through 2026-11-20 ?\./);
 });
 
+test("a newly found measure whose page turns out to be another measure's takes no stage from it, and the check fails until its own page is read", async (t) => {
+  // Codex review, round 2: P. de la C. 300 was recorded as Ley 7-2026, the law another measure's page named, and the date advanced.
+  const site = await legislatureStandIn(t, [bill300()]);
+  site.wrongPages.set(9300, {
+    id: 9410,
+    code: "PS0410",
+    kind: "Proyecto del Senado",
+    title: "Para enmendar la Ley de Huertos Comunitarios de Villa Inventada.",
+    filed: "02/02/2026",
+    events: [{ name: "Radicado", date: "02/02/2026" }, { name: "Enviado a la Gobernadora", date: "11/20/2026" }, { name: "Ley 7-2026", date: "11/27/2026" }],
+  });
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  await checkNow(tool);
+  assert.match(watchLinesOf(await readerPage(tool)), /failed: https:\/\/sutra\.oslpr\.org\/medidas\/9300 is the page of P\. del S\. 410, not of P\. de la C\. 300\./);
+  let file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.equal(file.notices.length, 1);
+  assert.equal(file.notices[0].bill, "P. de la C. 300");
+  assert.equal(file.notices[0].stage, undefined, "the notice takes no stage from another measure's page");
+  assert.equal(file.notices[0].becameLaw, undefined);
+  assert.equal(file.amendmentsCheckedThrough, "2026-11-20");
+
+  site.wrongPages.clear();
+  await checkNow(tool);
+  file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.equal(file.notices.length, 1);
+  assert.equal(file.notices[0].stage, "in the legislature");
+  assert.equal(file.notices[0].becameLaw, undefined);
+  assert.equal(file.amendmentsCheckedThrough, todayHere());
+});
+
 test("a law the lawyer has signed into the amendment register no longer carries the watch's flag", async (t) => {
   const site = await legislatureStandIn(t, []);
   const enacted = watchFileFollowing300(HOUR) as { pendingBills: Record<string, unknown>[] };

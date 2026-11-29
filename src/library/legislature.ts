@@ -206,8 +206,13 @@ const KINDS: readonly [code: string, printed: string][] = [
   ["RCS", "R. C. del S."],
 ];
 
-/** A measure's number as SUTRA writes it, "PC0887", from the number as printed, "P. de la C. 887", when it is one of the kinds SUTRA numbers. */
+/**
+ * A measure's number as SUTRA writes it, "PC0887", from the number as
+ * printed, "P. de la C. 887", when it is one of the kinds known here; or
+ * SUTRA's own number, which a notice of another kind keeps as its number.
+ */
 export function codeOfBill(bill: string): string | undefined {
+  if (/^[A-Z]{1,4}\d{1,6}$/.test(bill.trim())) return bill.trim();
   for (const [code, printed] of KINDS) {
     const pattern = new RegExp(`^${printed.split(" ").map(escapeRegExp).join("\\s*")}\\s*(\\d{1,6})$`, "i");
     const match = pattern.exec(bill.trim());

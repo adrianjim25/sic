@@ -191,8 +191,8 @@ export class AmendmentWatch {
       if (read === undefined) failures.push(`${parsed.bill} was entered during the check, so where it stands was not read.`);
       else if (read.kind === "failed") failures.push(read.reason);
       else {
-        const code = codeOfBill(parsed.bill);
-        if (code !== undefined && !sameMeasure(code, read.value.code)) failures.push(`${page} is the page of ${billOfCode(read.value.code)}, not of ${parsed.bill}.`);
+        const mismatch = wrongPage(parsed.bill, page, read.value);
+        if (mismatch !== undefined) failures.push(mismatch);
         else if (followed && movedBack(parsed, read.value)) {
           // Fixed rules may misread a page whose wording changed; a flag is never cleared on such a reading.
           failures.push(`${parsed.bill} is entered as sent to the Governor, but its page, ${page}, shows no event sending it there, so it was left as entered. Read its page, and set its "stage" by hand if it is still in the legislature.`);
@@ -205,9 +205,11 @@ export class AmendmentWatch {
       const notice: Record<string, unknown> = { bill: billOfCode(measure.code), page: measure.page, title: cut(measure.title, LONGEST_MEASURE_TITLE) };
       if (measure.filedOn !== undefined) notice.filedOn = measure.filedOn;
       notice.foundOn = today;
+      // A new notice takes a stage only from its own page; on any other, it is kept with no stage, and read again next time.
       const read = stages.get(measure.page);
-      if (read?.kind === "read") Object.assign(notice, stageFields(read.value));
-      else failures.push(read?.reason ?? `${notice.bill} was found during the check, so where it stands was not read.`);
+      const mismatch = read?.kind === "read" ? wrongPage(billOfCode(measure.code), measure.page, read.value) : undefined;
+      if (read?.kind === "read" && mismatch === undefined) Object.assign(notice, stageFields(read.value));
+      else failures.push(mismatch ?? (read?.kind === "failed" ? read.reason : `${notice.bill} was found during the check, so where it stands was not read.`));
       notices.push(notice);
     }
 
@@ -269,6 +271,17 @@ function isSame(entry: { bill: string; page?: string }, measure: FoundMeasure): 
   if (entry.page !== undefined) return entry.page === measure.page;
   const code = codeOfBill(entry.bill);
   return code !== undefined && sameMeasure(code, measure.code);
+}
+
+/**
+ * Why a page read for a bill is not that bill's own page, when it is not: the
+ * number in its heading names another measure, or the bill's number cannot be
+ * compared with it. A stage is never taken from such a page.
+ */
+function wrongPage(bill: string, page: string, read: MeasureStage): string | undefined {
+  const code = codeOfBill(bill);
+  if (code === undefined) return `${bill} is not a measure's number the watch can compare with its page, ${page}, so where it stands was not read from it.`;
+  return sameMeasure(code, read.code) ? undefined : `${page} is the page of ${billOfCode(read.code)}, not of ${bill}.`;
 }
 
 /** What the watch writes of where a measure stands. */

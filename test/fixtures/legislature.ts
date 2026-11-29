@@ -46,13 +46,15 @@ export interface LegislatureStandIn {
   linkAttributes: Map<number, string>;
   /** Addresses it writes for a search result's link in place of /medidas/<id>, by measure id. */
   linkAddresses: Map<number, string>;
+  /** Another measure's page it sends in place of a measure's own, by the id asked for, as a site that mixes up its pages would. */
+  wrongPages: Map<number, StandInMeasure>;
   /** While true, its search sends the first page whatever page is asked for, as a site that ignores the page asked for, or a stale cache, would. */
   ignoresPage: boolean;
 }
 
 /** Starts a stand-in holding these measures, stopped when the test ends. */
 export async function legislatureStandIn(t: TestContext, measures: StandInMeasure[]): Promise<LegislatureStandIn> {
-  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set(), linkAttributes: new Map(), linkAddresses: new Map(), ignoresPage: false };
+  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set(), linkAttributes: new Map(), linkAddresses: new Map(), wrongPages: new Map(), ignoresPage: false };
   const server = createServer((request, response) => {
     const target = new URL(request.url ?? "/", "http://stand-in");
     site.requests.push(`${target.pathname}${target.search}`);
@@ -68,7 +70,7 @@ export async function legislatureStandIn(t: TestContext, measures: StandInMeasur
       return html(searchPage(found.slice((page - 1) * perPage, page * perPage), site.linkAttributes, site.linkAddresses));
     }
     const measure = /^\/medidas\/(\d+)$/.exec(target.pathname);
-    const held = measure && site.measures.find((m) => m.id === Number(measure[1]));
+    const held = measure && (site.wrongPages.get(Number(measure[1])) ?? site.measures.find((m) => m.id === Number(measure[1])));
     if (held) return html(site.garbled.has(held.id) ? "<html><body><h1>Mantenimiento</h1></body></html>" : measurePage(held));
     response.writeHead(404, { "content-type": "text/plain" }).end("No encontrado\n");
   });
