@@ -9,7 +9,8 @@
 // provision whose amendment is known and not approved arrives with no wording,
 // the reason, and a link to the law. Every answer carries the amendment
 // register it is served under (ADR 0004). A fetched provision carries the
-// lawyer's additions, labelled as the lawyer's judgment (issues #21, #23 and #24). No tool
+// lawyer's additions, labelled as the lawyer's judgment (issues #21, #23 and #24),
+// and the definitions of the defined terms its words use (issue #26). No tool
 // writes anything.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -24,6 +25,7 @@ import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGr
 import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
 import { checkQuote } from "../library/quote.ts";
+import { definitionOf, describeWhereItApplies, termsUsedIn } from "../library/defined-terms.ts";
 import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
@@ -37,6 +39,7 @@ Rules for every answer that uses it:
 - Check every quotation with check_quote before you give it, and give the quote link it returns with the quotation, so the lawyer can check the quote in one click. When check_quote says the words are not in the provision, do not give them as a quotation.
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
+- A fetched provision lists the defined terms its words use: words the body of law itself gives a meaning to, each with its definition in the defining provision's own words. Read the provision's words in that sense. A definition is the words of the provision that defines it: quote it as that provision's, with its own address.
 - A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
 - You cannot write anything through this tool.`;
@@ -92,7 +95,7 @@ class AgentLibrary {
       {
         title: "Fetch a provision",
         description:
-          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. An unknown address returns nothing.",
+          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the definition of each defined term its words use, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. An unknown address returns nothing.",
         inputSchema: { address: z.string().describe('The address: "rpc 52.2", "rpc 52.2(e)".') },
         annotations: READ_ONLY,
       },
@@ -234,6 +237,8 @@ class Answers {
         // Each member with its own words and text status, under the approval gate (issue #19).
         ...(isRuleGroup(numbered) ? { members: numbered.members.map((number) => this.memberOf(body, number)) } : {}),
         refersTo: superseded ? [] : this.refersTo(numbered),
+        // Like its references, the terms superseded words use are not given (issue #26).
+        definedTerms: superseded ? [] : this.definedTerms(body, numbered),
         referredToBy: this.library.referringTo(numbered).map((entry) => this.referring(entry)),
         lawyersAdditions: this.lawyersAdditions(numbered),
         register: this.registerLine(body),
@@ -452,6 +457,41 @@ class Answers {
         return [{ namingWords: reference.words, ...this.summary(held.body, held.numbered), ...members, address: key, ...(flag === undefined ? {} : { statement: flag }), ...renumberingFlagOf(reference.words, target) }];
       });
       return [...named, ...leftOut];
+    });
+  }
+
+  /**
+   * The definition of each defined term the words use, in the defining
+   * provision's own words (issue #26). A rule group's answer holds its
+   * members' words too, so their terms are given with it. A definition whose
+   * words are not current is withheld, with the reason, like any other words.
+   */
+  private definedTerms(body: BuiltBodyOfLaw, numbered: NumberedText) {
+    const members = isRuleGroup(numbered)
+      ? numbered.members.flatMap((number) => {
+          const member = this.library.at({ bodyOfLaw: body.shortName, number })?.numbered;
+          return member && this.withheld(body, member) === undefined ? [member] : [];
+        })
+      : [];
+    const terms = [...new Set([numbered, ...members].flatMap((n) => termsUsedIn(body, n)))];
+    return terms.flatMap((term) => {
+      const definition = definitionOf(body, term);
+      if (!definition) return [];
+      const { source, paragraphs } = definition;
+      const definedIn = formatAddress(source.address);
+      const withheld = this.withheld(body, source);
+      return [
+        {
+          term: term.term,
+          definedIn,
+          appliesIn: describeWhereItApplies(term, definedIn),
+          readerLink: this.linkTo(source),
+          definition: withheld
+            ? null
+            : paragraphs.map((p) => ({ ...(p.inciso === undefined ? {} : { inciso: p.inciso }), depth: p.depth, words: p.words })),
+          ...(withheld ? { wordingWithheld: withheld } : {}),
+        },
+      ];
     });
   }
 

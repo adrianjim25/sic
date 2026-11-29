@@ -172,6 +172,14 @@ const definition: BodyOfLawDefinition = {
     // "Estas reglas" means the Rules as a whole; "esta regla" and "este inciso" the words' own provision and inciso.
     notCrossReferences: ["estas reglas", "Estas reglas", "esta regla", "este inciso"],
   },
+  // Regla 42.1 defines "sentencia" and "resolución" for the whole Rules: "Según se usa en estas reglas, el término
+  // “sentencia” incluye…". Regla 20.6(a) defines "fondos sobrantes" "para propósitos de esta Regla" only. The capital
+  // forms are for a term that opens a sentence.
+  definedTerms: [
+    { term: "sentencia", forms: ["sentencia", "sentencias", "Sentencia", "Sentencias"], definedIn: "42.1", appliesIn: "body of law" },
+    { term: "resolución", forms: ["resolución", "resoluciones", "Resolución", "Resoluciones"], definedIn: "42.1", appliesIn: "body of law" },
+    { term: "fondos sobrantes", forms: ["fondos sobrantes", "Fondos sobrantes"], definedIn: "20.6", appliesIn: "defining provision" },
+  ],
 };
 
 export default definition;

@@ -465,3 +465,67 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75
 .pinned-cases form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
 .pinned-cases form label { display: flex; flex-direction: column; font-size: 0.8rem; }
 .pinned-cases form .pin-explained { grid-column: 1 / -1; color: var(--muted); }
+
+/* Defined terms (issue #26): coloured in the words; their definitions are in the side panel. */
+.text .defined-term, h3 .title .defined-term {
+  color: var(--defined, #7a4f9a);
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  cursor: help;
+}
+@media (prefers-color-scheme: dark) { :root { --defined: #d0a8f0; } }
+
+/* Each card's own side panel. Without the script, or on a narrow screen, it sits at the card's foot. */
+aside.side-panel {
+  margin: 0.75rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--rule);
+  font: 0.85rem/1.5 system-ui, sans-serif;
+}
+aside.side-panel .panel-for { display: none; }
+aside.side-panel .label, .side-panel-following .label {
+  margin: 0.25rem 0;
+  font: 600 0.72rem/1.5 system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+aside.side-panel .panel-empty, .side-panel-following .panel-empty { color: var(--muted); margin: 0; }
+details.definition { margin: 0.2rem 0; }
+details.definition > summary { cursor: pointer; }
+details.definition .term { font-weight: 600; color: var(--defined, #7a4f9a); }
+details.definition .defined-in { color: var(--muted); }
+details.definition .defined-in a { color: var(--accent); }
+details.definition .definition-words {
+  margin: 0.3rem 0 0.5rem;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--defined, #7a4f9a);
+  font: 0.92rem/1.55 Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif;
+}
+details.definition .definition-words > div { margin: 0 0 0.4rem; }
+details.definition .definition-words > div.depth-1 { margin-left: 1rem; }
+details.definition .definition-words > div.depth-2 { margin-left: 2rem; }
+details.definition .definition-words > div.depth-3 { margin-left: 3rem; }
+details.definition .definition-words > div.depth-4 { margin-left: 4rem; }
+.side-panel-following > div, aside.side-panel > div { margin: 0 0 0.6rem; }
+.side-panel-following ul, aside.side-panel ul { margin: 0.2rem 0; padding-left: 1.1rem; }
+.side-panel-following a, aside.side-panel a { color: var(--accent); }
+
+/* With room beside the page, the script shows the panel of the provision in focus there, and the cards' own panels are hidden. */
+/* The page sits between the chapter rail (16.5rem) and the panel (24.5rem), centred in the room left. */
+body.panel-follows main { margin-left: max(16.5rem, calc(50vw - 26.75rem)); margin-right: 24.5rem; }
+body.panel-follows aside.side-panel { display: none; }
+.side-panel-following {
+  position: fixed;
+  top: 6.5rem;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  width: 22rem;
+  overflow-y: auto;
+  padding: 0.75rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font: 0.85rem/1.5 system-ui, sans-serif;
+}
+.side-panel-following .panel-for { margin: 0 0 0.5rem; font-weight: 600; color: var(--accent); }

@@ -40,6 +40,7 @@ import type { RegisterContents } from "../library/register.ts";
 import { addedNotApprovedOf, flagOf, numberingFingerprintOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
 import { checkQuote, type QuotedPlace } from "../library/quote.ts";
+import { definitionOf, describeWhereItApplies, termPlacesIn, termPlacesInTitle, termsUsedIn, type DefinedTerm } from "../library/defined-terms.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
 import {
@@ -121,7 +122,9 @@ export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: A
   const keys = `<p class="keys">Keys: <kbd>j</kbd> next provision, <kbd>k</kbd> previous, <kbd>g</kbd> go to a number, <kbd>/</kbd> search.</p>\n`;
   // The peeks are rendered last: rendering the cards is what finds the provisions they show.
   const content = `${rail}${keys}${checkReport.bodiesOfLaw.length > 0 ? bodies : empty}`;
-  return renderPage("Reader", content, registersOf(build), "", links.renderPeeks());
+  // The side panel follows the provision in focus: the Reader's script fills it from that card's own panel.
+  const sidePanel = `<aside id="side-panel" class="side-panel-following" aria-label="Side panel: the provision in focus" hidden></aside>`;
+  return renderPage("Reader", content, registersOf(build), "", `${sidePanel}\n${links.renderPeeks()}`);
 }
 
 /** The rail: each served body of law's outermost units of structure, such as the Rules' chapters, each a link to its heading. */
@@ -397,11 +400,20 @@ ${links.renderPinnedCases(group)}${flags === "" ? "" : `\n${flags}`}${links.rend
 <ul class="members">
 ${members.join("\n")}
 </ul>
+${links.renderSidePanel(group)}
 </div>`;
 }
 
+/** A heading: the provision word and number, then the title with its defined terms coloured. */
 function renderHeading(body: BuiltBodyOfLaw, numbered: NumberedText): string {
-  return `<h3><span class="number">${escapeHtml(body.provisionWord)} ${escapeHtml(numbered.address.number)}</span> <span class="title">${escapeHtml(numbered.title)}</span></h3>`;
+  let title = "";
+  let at = 0;
+  for (const place of termPlacesInTitle(body, numbered)) {
+    title += escapeHtml(numbered.title.slice(at, place.start)) + renderTerm(place.term, numbered.title.slice(place.start, place.end));
+    at = place.end;
+  }
+  title += escapeHtml(numbered.title.slice(at));
+  return `<h3><span class="number">${escapeHtml(body.provisionWord)} ${escapeHtml(numbered.address.number)}</span> <span class="title">${title}</span></h3>`;
 }
 
 /**
@@ -510,6 +522,7 @@ ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 ${paragraphs}
 </div>
 ${hasPages && provision.pages.length > 0 ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
+${links.renderSidePanel(provision)}
 </article>`;
 }
 
@@ -856,23 +869,112 @@ ${copy}
 <div class="not-vouched">${NOT_VOUCHED_FOR}</div></li>`;
   }
 
+  /**
+   * A card's own side panel (issue #26): the definitions of the defined terms
+   * its words use, each collapsed, in the defining provision's own words; the
+   * reasons of the lawyer's also-read links from it; and the cases pinned to
+   * it. The forms that change those stay on the card. The Reader's script shows the panel of the provision in focus beside the
+   * page; without the script, or on a narrow screen, it shows at the foot of
+   * its card.
+   */
+  renderSidePanel(numbered: NumberedText): string {
+    const held = this.byIdentity.get(formatIdentity(numbered.identity));
+    const sections: string[] = [];
+    const definitions = held ? termsUsedIn(held.body, numbered).map((term) => this.renderDefinition(held.body, numbered, term)) : [];
+    if (definitions.length > 0) sections.push(`<div class="definitions">\n<div class="label">Defined terms</div>\n${definitions.join("\n")}\n</div>`);
+    const identity = formatIdentity(numbered.identity);
+    const reasons = this.additions.alsoReadFrom(identity).map((link) => {
+      const target = this.byIdentity.get(link.to.identity);
+      const to = target
+        ? this.linkToCard(target.body, target.numbered.address)
+        : `<span class="gone">${escapeHtml(link.to.addressAtTheTime)}, which is no longer in the Library</span>`;
+      return `<li>${to} <span class="reason">— ${escapeHtml(link.reason)}</span></li>`;
+    });
+    if (reasons.length > 0) {
+      sections.push(`<div class="also-read-reasons" data-whose="lawyer">
+<div class="label">Also read <span class="whose">your links, not the text</span></div>
+<ul>
+${reasons.join("\n")}
+</ul>
+</div>`);
+    }
+    const cases = this.additions.pinnedTo(identity).map(
+      (pinned) => `<li><span class="case-name">${escapeHtml(pinned.name)}</span>, <span class="citation">${escapeHtml(pinned.citation)}</span> (<span class="court">${escapeHtml(pinned.court)}</span>, <time datetime="${escapeHtml(pinned.decided)}">${escapeHtml(pinned.decided)}</time>) <span class="holds">— ${escapeHtml(pinned.holds)}</span></li>`,
+    );
+    if (cases.length > 0) {
+      sections.push(`<div class="pinned-cases-in-panel" data-whose="lawyer">
+<div class="label">Pinned cases <span class="whose">your choice, not vouched for</span></div>
+<ul>
+${cases.join("\n")}
+</ul>
+<div class="not-vouched">${NOT_VOUCHED_FOR}</div>
+</div>`);
+    }
+    const name = held ? this.nameOf(held.body, numbered.address) : formatAddress(numbered.address);
+    const content = sections.length > 0 ? sections.join("\n") : `<div class="panel-empty">No defined terms, also-read links or pinned cases for ${escapeHtml(name)}.</div>`;
+    return `<aside class="side-panel" data-for="${escapeHtml(formatAddress(numbered.address))}" aria-label="${escapeHtml(`Side panel for ${name}`)}">
+<div class="panel-for">${escapeHtml(name)}</div>
+${content}
+</aside>`;
+  }
+
+  /**
+   * One defined term's definition, collapsed: the term, the provision that
+   * defines it, where it applies, and the paragraphs of the defining provision
+   * that use it. Those words are the Library's own, with the defining
+   * provision's superseded notice where it has one.
+   */
+  private renderDefinition(body: BuiltBodyOfLaw, numbered: NumberedText, term: DefinedTerm): string {
+    const definition = definitionOf(body, term);
+    if (!definition) return "";
+    const { source, paragraphs } = definition;
+    const here = formatIdentity(source.identity) === formatIdentity(numbered.identity);
+    const sourceName = this.nameOf(body, source.address);
+    const link = here ? escapeHtml(sourceName) : this.linkToCard(body, source.address);
+    const words = paragraphs
+      .map((p) => `<div class="depth-${Math.min(p.depth, MAX_DEPTH)}">${escapeHtml(p.words)}</div>`)
+      .join("\n");
+    return `<details class="definition" data-term="${escapeHtml(term.term)}">
+<summary><span class="term">${escapeHtml(term.term)}</span> <span class="defined-in">defined in ${link}, ${escapeHtml(describeWhereItApplies(term, sourceName))}</span></summary>
+${this.noticeOf(source)}<div class="definition-words">
+${words}
+</div>
+</details>`;
+  }
+
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
   comparisonOf(numbered: NumberedText): PageComparison | undefined {
     return this.additions.comparisonOf(formatIdentity(numbered.identity));
   }
 
-  /** A paragraph's words, each cross-reference in them marked: a link with peeks, or words shown as not linked. */
+  /**
+   * A paragraph's words, each cross-reference in them marked: a link with
+   * peeks, or words shown as not linked. Each defined term outside a
+   * cross-reference's words is coloured (issue #26).
+   */
   renderWords(numbered: NumberedText, index: number, paragraph: Paragraph): string {
     const references = numbered.crossReferences.filter((r) => r.at.paragraph === index).sort((a, b) => a.at.start - b.at.start);
+    const body = this.byIdentity.get(formatIdentity(numbered.identity))?.body;
+    const terms = body ? termPlacesIn(body, numbered).filter((p) => p.paragraph === index) : [];
+    const plain = (start: number, end: number) => {
+      let out = "";
+      let at = start;
+      for (const place of terms) {
+        if (place.start < at || place.end > end) continue;
+        out += escapeHtml(paragraph.words.slice(at, place.start)) + renderTerm(place.term, paragraph.words.slice(place.start, place.end));
+        at = place.end;
+      }
+      return out + escapeHtml(paragraph.words.slice(at, end));
+    };
     let out = "";
     let at = 0;
     for (const reference of references) {
       if (reference.at.start < at) continue;
-      out += escapeHtml(paragraph.words.slice(at, reference.at.start));
+      out += plain(at, reference.at.start);
       out += this.renderReference(reference, paragraph.words);
       at = reference.at.end;
     }
-    return out + escapeHtml(paragraph.words.slice(at));
+    return out + plain(at, paragraph.words.length);
   }
 
   /**
@@ -1062,6 +1164,15 @@ ${renderParagraphs(numbered)}
   private nameOf(body: BuiltBodyOfLaw, address: Address): string {
     return `${body.provisionWord} ${address.number}${address.inciso ?? ""}`;
   }
+}
+
+/**
+ * A defined term in a provision's title or words, coloured. It holds exactly the
+ * words, so copied text and quote highlighting see the provision's own words;
+ * its definition is in the side panel.
+ */
+function renderTerm({ term }: DefinedTerm, words: string): string {
+  return `<span class="defined-term" data-term="${escapeHtml(term)}" title="${escapeHtml(`A defined term: “${term}”. Its definition is in the side panel.`)}">${escapeHtml(words)}</span>`;
 }
 
 /** The id of the popover that peeks at an address's words. */

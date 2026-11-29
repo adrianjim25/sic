@@ -112,7 +112,8 @@ test("a quote link opens the provision with the quoted words highlighted, across
 test("a quote link highlights the words as the provision prints them, whatever marks and spacing the quotation used", async () => {
   const answer: QuoteAnswer = JSON.parse(await checkQuote("huertos 3", 'Ley, "huerto"  significa'));
   const card = cardOf((await open(answer.quoteLink)).page, "huertos 3");
-  assert.deepEqual(highlighted(card), ["Ley, “huerto” significa"]);
+  // "huerto" is a defined term (issue #26): the highlight stops at the edges of its colouring and starts again inside it.
+  assert.equal(highlighted(card).join(""), "Ley, “huerto” significa");
 });
 
 test("a quote link whose words are not in the provision opens it with a prominent message saying so", async () => {

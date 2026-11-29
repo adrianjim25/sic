@@ -25,6 +25,10 @@
 // Last, cross-references are found in the text of every body of law built, by
 // the patterns each definition gives, and resolved against the whole Library
 // (cross-references.ts).
+//
+// Each body of law's defined terms come from the hand-kept list in its
+// definition; the build keeps a term only when the provision the list names
+// uses it, so its definition is always words of the text (defined-terms.ts).
 
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
@@ -49,6 +53,8 @@ import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
 import { checkPatterns, linkCrossReferences } from "./cross-references.ts";
+import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
+import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
@@ -76,6 +82,8 @@ export interface BuiltBodyOfLaw {
   frontMatter: string[];
   /** Compiler's notes set aside by the definition's rules, one string per paragraph. They are never a provision's words. */
   compilersNotes: string[];
+  /** The words the body of law gives a meaning to, each with the provision that defines it (issue #26). */
+  definedTerms: DefinedTerm[];
   /** The rule groups, in the order of the text. Each one's members are among the provisions. */
   ruleGroups: RuleGroup[];
   /** Every provision, in the order of the text. */
@@ -170,6 +178,8 @@ export interface BaseTextReport {
   register?: RegisterContents;
   /** What the build did with the body of law's amendment records, when its text is served. */
   amendments?: AmendmentsReport;
+  /** The defined terms kept, and any left out of the list and why, when its text is served. */
+  definedTerms?: DefinedTermsReport;
 }
 
 /**
@@ -242,6 +252,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     }
     // Every example phrase of every cross-reference pattern is checked, whether or not the base text can be read.
     const patterns = checkPatterns(definition);
+    checkDefinedTermRules(definition);
     definitions.set(definition.shortName, definition);
     const file = basename(definition.baseText.file);
     try {
@@ -265,8 +276,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
         const applied = await applyAmendments(libraryDir, key, withIdentities(body, read.identities), register, definition.ruleGroups ? definition.ruleGroups.member : undefined);
         ({ amendments, problem } = applied);
         if (problem === undefined) {
-          bodiesOfLaw.push(applied.body);
-          reports.push({ ...report, ...howRead, register, amendments, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
+          // Defined terms are found in the text as served, once approved amendments are applied.
+          const defined = findDefinedTerms(applied.body, definition);
+          bodiesOfLaw.push({ ...applied.body, definedTerms: defined.terms });
+          reports.push({ ...report, ...howRead, register, amendments, definedTerms: defined.report, crossReferences: patterns, ...(baseText.pdf ? { pdf: baseText.pdf } : {}) });
         }
       }
       if (problem !== undefined) {
@@ -653,6 +666,7 @@ function splitBodyOfLaw(
       baseText: { language: definition.baseText.language, ...sourceOf(definition.baseText) },
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
+      definedTerms: [],
       ruleGroups: builtGroups,
       provisions: builtProvisions,
     },

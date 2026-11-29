@@ -1,9 +1,10 @@
 // The Reader's one browser script. The page can be read without it. It does
-// four things: copies a card's link or text; loads a provision's official page
+// five things: copies a card's link or text; loads a provision's official page
 // only when the lawyer opens it, so the tool renders each page from the
 // verified PDF at that moment and never ahead of time; moves through the page
-// by key; and warns when a page is built from an older amendment register
-// than one this browser has shown before.
+// by key; warns when a page is built from an older amendment register than one
+// this browser has shown before; and shows the side panel of the provision in
+// focus beside the page.
 
 document.addEventListener("click", async (event) => {
   const target = event.target instanceof Element ? event.target : null;
@@ -183,3 +184,79 @@ function warnOfOlderRegisters() {
 }
 
 warnOfOlderRegisters();
+
+// The side panel follows the provision in focus (issue #26). Each card holds
+// its own panel: the definitions of the defined terms its words use, its
+// also-read reasons and its pinned cases. On a screen wide enough to hold the
+// panel beside the page, the script shows the panel of the card at the reading
+// line in #side-panel and hides the cards' own; anywhere else each card's
+// panel stays at its foot. Definitions are collapsed by default; clicking a
+// coloured term opens its definition.
+
+const sidePanel = document.querySelector("#side-panel");
+const roomForPanel = matchMedia("(min-width: 78rem)");
+const panelCards = () => [...document.querySelectorAll("article.provision, div.rule-group")].filter((card) => card.querySelector(":scope > aside.side-panel"));
+let following = null;
+// A card whose term the lawyer clicked: the panel stays on it while any of it is on screen.
+let chosen = null;
+
+/** The card being read: the one that spans the reading line, or else the first below it. */
+function cardInFocus() {
+  const all = panelCards();
+  if (all.length === 0) return null;
+  const line = readingLine(all[0]) + 2;
+  return all.find((card) => card.getBoundingClientRect().bottom > line) ?? all.at(-1);
+}
+
+/** Shows a card's own panel in #side-panel. */
+function follow(card) {
+  if (!sidePanel || card === following) return;
+  following = card;
+  const own = card?.querySelector(":scope > aside.side-panel");
+  sidePanel.replaceChildren(...(own ? [...own.childNodes].map((node) => node.cloneNode(true)) : []));
+}
+
+function placePanel() {
+  if (!sidePanel) return;
+  const beside = roomForPanel.matches;
+  document.body.classList.toggle("panel-follows", beside);
+  sidePanel.hidden = !beside;
+  if (!beside) return;
+  if (chosen) {
+    const { top, bottom } = chosen.getBoundingClientRect();
+    if (bottom > readingLine(chosen) && top < innerHeight) return follow(chosen);
+    chosen = null;
+  }
+  follow(cardInFocus());
+}
+
+let placing = false;
+function placeSoon() {
+  if (placing) return;
+  placing = true;
+  requestAnimationFrame(() => {
+    placing = false;
+    placePanel();
+  });
+}
+addEventListener("scroll", placeSoon, { passive: true });
+addEventListener("resize", placeSoon);
+addEventListener("hashchange", placeSoon);
+roomForPanel.addEventListener("change", placeSoon);
+placePanel();
+
+document.addEventListener("click", (event) => {
+  const term = event.target instanceof Element ? event.target.closest(".text .defined-term, h3 .defined-term") : null;
+  const card = term?.closest("article.provision, div.rule-group");
+  if (!term || !card) return;
+  // The panel shows the clicked card, even if the reading line is on another.
+  if (sidePanel && !sidePanel.hidden) {
+    chosen = card;
+    follow(card);
+  }
+  const panel = sidePanel && !sidePanel.hidden ? sidePanel : card.querySelector(":scope > aside.side-panel");
+  const definition = [...(panel?.querySelectorAll("details.definition") ?? [])].find((d) => d.dataset.term === term.dataset.term);
+  if (!definition) return;
+  definition.open = true;
+  definition.scrollIntoView({ block: "nearest" });
+});

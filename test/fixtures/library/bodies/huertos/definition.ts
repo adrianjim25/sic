@@ -51,6 +51,8 @@ const definition: BodyOfLawDefinition = {
     ],
     notCrossReferences: ["esta Ley"],
   },
+  // Artículo 3 defines "huerto" for the whole Ley. "Huertos" in the name of the Junta is not a form of it.
+  definedTerms: [{ term: "huerto", forms: ["huerto", "huertos"], definedIn: "3", appliesIn: "body of law" }],
 };
 
 export default definition;

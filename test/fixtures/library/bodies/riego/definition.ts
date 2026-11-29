@@ -105,6 +105,8 @@ const definition: BodyOfLawDefinition = {
     ],
     notCrossReferences: ["estas normas", "esta norma"],
   },
+  // A term with its meaning in one norma only, as "fondos sobrantes" has in Regla 20.6 of the Rules.
+  definedTerms: [{ term: "parcela", forms: ["parcela", "parcelas"], definedIn: "3", appliesIn: "defining provision" }],
 };
 
 export default definition;
