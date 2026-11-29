@@ -11,7 +11,7 @@ import type { AppliedOperation } from "./amendments.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import type { BaseTextSource } from "./definition.ts";
 import type { RegisterContents, Touch } from "./register.ts";
-import type { BodyOfLawWatch, Notice, PendingBillFlag } from "./watch.ts";
+import type { BodyOfLawWatch, MeasureNotice, PendingBillFlag } from "./watch.ts";
 
 export interface TextStatus {
   language: "es";
@@ -182,10 +182,14 @@ export function describeTranscription(applied: AppliedOperation): string {
 /**
  * A flagging bill as one line: "P. de la C. 887, sent to the Governor on
  * 2026-11-17"; or, once it became law, "P. de la C. 887 became Ley 7-2026 on
- * 2026-11-27; the amendment register does not hold it yet".
+ * 2026-11-27 (sent to the Governor on 2026-11-17); the amendment register
+ * does not hold it yet".
  */
 export function describeBill(flag: PendingBillFlag): string {
-  if (flag.becameLaw !== undefined) return `${flag.bill} became ${flag.becameLaw.law} on ${flag.becameLaw.on}; the amendment register does not hold it yet`;
+  if (flag.becameLaw !== undefined) {
+    const sent = flag.sentToGovernor === undefined ? "" : ` (sent to the Governor on ${flag.sentToGovernor})`;
+    return `${flag.bill} became ${flag.becameLaw.law} on ${flag.becameLaw.on}${sent}; the amendment register does not hold it yet`;
+  }
   return `${flag.bill}, sent to the Governor on ${flag.sentToGovernor ?? "a date not recorded"}`;
 }
 
@@ -195,7 +199,7 @@ export function billHeading(flag: PendingBillFlag): string {
 }
 
 /** Where a measure the watch found stands, as words: "sent to the Governor on 2026-11-20". */
-export function describeStage(notice: Notice): string {
+export function describeStage(notice: MeasureNotice): string {
   switch (notice.stage) {
     case undefined:
       return "where it stands has not been read";

@@ -51,12 +51,16 @@ An English text of a body of law published by a government body. It is a second 
 _Avoid_: English version (used loosely), official English, machine translation
 
 **Text status**:
-What is vouched for about one text of a provision, in one language: who published it and whether that publisher calls it official, the date it is checked through, and each known later amendment with whether it has been applied. It also flags any bill awaiting signature that would amend the provision.
+What is vouched for about one text of a provision, in one language: who published it and whether that publisher calls it official, the date it is checked through, and each known later amendment with whether it has been applied. It also flags any bill awaiting signature that would amend the provision, and any such bill that became a law the amendment register does not hold yet.
 _Avoid_: currency, "in force", verified (on its own)
 
 **Amendment watch**:
 The check of the legislature's record for measures that touch a body of law held in the Library. It raises flags on provisions and never changes their words.
 _Avoid_: scraper, cron job, monitor
+
+**Measure notice**:
+A measure the amendment watch found whose title names a body of law the Library holds, shown with its number, title and stage until the lawyer follows it or dismisses it. It flags no provision: the watch does not know which ones it touches.
+_Avoid_: alert, new bill (a measure may be a joint resolution)
 
 **Address**:
 What a lawyer cites to name a provision or an inciso: the body of law, the provision's number as currently printed, and the inciso's label where there is one. A law that renumbers a provision changes its address.

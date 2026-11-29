@@ -32,16 +32,16 @@ import { calendarDate } from "./calendar.ts";
 import type { BodyOfLawDefinition } from "./definition.ts";
 import { billOfCode, codeOfBill, folded, sameMeasure, type FoundMeasure, type Legislature, type MeasureStage, type Read } from "./legislature.ts";
 import { isObject } from "./record.ts";
-import { readWatch, readWatchFile, watchFilePath, type Stage, type Watch } from "./watch.ts";
+import { LONGEST_FAILURE, LONGEST_MEASURE_TITLE, readWatch, readWatchFile, watchFilePath, type Stage, type Watch } from "./watch.ts";
 
 /** How old the last check may be before opening the Reader runs the watch again. */
-export const DAY_MS = 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The longest reason a failed check keeps in the watch's file. */
-const LONGEST_REASON = 500;
-
-/** Stages after which a measure's page is not read again. */
-const FINAL: readonly Stage[] = ["law", "vetoed"];
+/**
+ * Stages after which a measure's page is not read again. A veto is not one:
+ * the legislature may override it, and the bill may still become law.
+ */
+const FINAL: readonly Stage[] = ["law"];
 
 /** The amendment watch for one running tool: the watch's files as last read, and the check, when one is running. */
 export class AmendmentWatch {
@@ -147,14 +147,14 @@ export class AmendmentWatch {
     const notices = rawList(raw, "notices");
     const contents = file.kind === "read" ? file.contents : { pendingBills: [], notices: [] };
     const entries = [
-      ...contents.pendingBills.map((parsed, i) => ({ parsed, raw: bills[i] })),
-      ...contents.notices.map((parsed, i) => ({ parsed, raw: notices[i] })),
+      ...contents.pendingBills.map((parsed, i) => ({ parsed, raw: bills[i], followed: true })),
+      ...contents.notices.map((parsed, i) => ({ parsed, raw: notices[i], followed: false })),
     ];
-    for (const { parsed, raw: entry } of entries) {
+    for (const { parsed, raw: entry, followed } of entries) {
       if (isSettled(parsed)) continue;
       const page = parsed.page ?? pageOf(parsed.bill, found.measures);
       if (page === undefined) {
-        failures.push(`${parsed.bill} was not found on the legislature's site, so where it stands was not read.`);
+        failures.push(`${parsed.bill} was not found among the measures whose title names this body of law, so where it stands was not read. Enter its "page" on the legislature's site in the watch's file.`);
         continue;
       }
       const read = stages.get(page);
@@ -163,13 +163,16 @@ export class AmendmentWatch {
       else {
         const code = codeOfBill(parsed.bill);
         if (code !== undefined && !sameMeasure(code, read.value.code)) failures.push(`${page} is the page of ${billOfCode(read.value.code)}, not of ${parsed.bill}.`);
-        else Object.assign(entry, { page }, stageFields(read.value));
+        else if (followed && movedBack(parsed, read.value)) {
+          // Fixed rules may misread a page whose wording changed; a flag is never cleared on such a reading.
+          failures.push(`${parsed.bill} is entered as sent to the Governor, but its page, ${page}, shows no event sending it there, so it was left as entered. Read its page, and set its "stage" by hand if it is still in the legislature.`);
+        } else Object.assign(entry, { page }, stageFields(read.value));
       }
     }
 
     for (const measure of found.measures) {
       if (entries.some(({ parsed }) => isSame(parsed, measure))) continue;
-      const notice: Record<string, unknown> = { bill: billOfCode(measure.code), page: measure.page, title: measure.title };
+      const notice: Record<string, unknown> = { bill: billOfCode(measure.code), page: measure.page, title: cut(measure.title, LONGEST_MEASURE_TITLE) };
       if (measure.filedOn !== undefined) notice.filedOn = measure.filedOn;
       notice.foundOn = today;
       const read = stages.get(measure.page);
@@ -247,12 +250,31 @@ function stageFields(stage: MeasureStage): Record<string, unknown> {
   };
 }
 
-/** The reasons a check failed, as one line short enough to keep. */
+/** The reasons a check failed, as one line short enough to keep: as many whole reasons as fit, and how many more there were. */
 function summary(failures: string[]): string {
-  const first = failures[0].replace(/\s+/g, " ");
-  const more = failures.length > 1 ? ` (and ${failures.length - 1} more)` : "";
-  const room = LONGEST_REASON - more.length;
-  return `${first.length > room ? `${first.slice(0, room - 1)}…` : first}${more}`;
+  const reasons = failures.map((f) => f.replace(/\s+/g, " "));
+  for (let shown = reasons.length; shown > 1; shown--) {
+    const more = shown < reasons.length ? ` (and ${reasons.length - shown} more)` : "";
+    const line = `${reasons.slice(0, shown).join(" ")}${more}`;
+    if (line.length <= LONGEST_FAILURE) return line;
+  }
+  const more = reasons.length > 1 ? ` (and ${reasons.length - 1} more)` : "";
+  return `${cut(reasons[0], LONGEST_FAILURE - more.length)}${more}`;
+}
+
+/** Text no longer than the watch's file keeps it: whole, or its start, marked as cut. */
+function cut(text: string, longest: number): string {
+  return text.length <= longest ? text : `${text.slice(0, longest - 1)}…`;
+}
+
+/**
+ * Whether a reading puts a followed bill back before the Governor: it was
+ * entered as sent to the Governor (by the watch, or by hand with no stage),
+ * and its page now shows no event sending it there.
+ */
+function movedBack(entry: { stage?: Stage; sentToGovernor?: string }, read: MeasureStage): boolean {
+  const entered = entry.stage === undefined || entry.stage === "sent to the Governor";
+  return entered && read.stage === "in the legislature";
 }
 
 /** A watch file's text, already checked by readWatchFile, as an object whose fields can be changed. */

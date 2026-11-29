@@ -54,7 +54,7 @@ import {
   supersededBy,
   textStatusOf,
 } from "../library/status.ts";
-import type { BodyOfLawWatch, Notice, Watch } from "../library/watch.ts";
+import type { BodyOfLawWatch, MeasureNotice, Watch } from "../library/watch.ts";
 import { CASE_LIMITS, LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
 
 /**
@@ -615,7 +615,7 @@ function renderMoment(at: string): string {
  * finds touches a provision is entered in the watch's file with the
  * provisions it touches, and flags them from then on.
  */
-function renderNotices(notices: Notice[]): string {
+function renderNotices(notices: MeasureNotice[]): string {
   const items = notices.map((notice) => {
     const filed = notice.filedOn === undefined ? "" : `, filed on <time datetime="${escapeHtml(notice.filedOn)}">${escapeHtml(notice.filedOn)}</time>`;
     return `<li data-bill="${escapeHtml(notice.bill)}"><a class="measure" href="${escapeHtml(notice.page)}" rel="noreferrer">${escapeHtml(notice.bill)}</a>${filed}; ${escapeHtml(describeStage(notice))}. <q class="measure-title">${escapeHtml(notice.title)}</q></li>`;

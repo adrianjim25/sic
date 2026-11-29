@@ -32,7 +32,7 @@ import { isObject } from "./record.ts";
 export const WATCH_FOLDER = "watch";
 
 /** Where a measure stands, as the watch last read it on the legislature's site. */
-export const STAGES = ["in the legislature", "sent to the Governor", "law", "vetoed"] as const;
+const STAGES = ["in the legislature", "sent to the Governor", "law", "vetoed"] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** The law a measure became, as the legislature names it, and the day. */
@@ -54,8 +54,8 @@ export interface PendingBillFlag {
   addressAtTheTime: string;
 }
 
-/** A measure the watch found whose title names the body of law, for the lawyer to look at. */
-export interface Notice {
+/** A measure notice (GLOSSARY.md): a measure the watch found whose title names the body of law, for the lawyer to look at. */
+export interface MeasureNotice {
   /** Its number as the legislature prints it: "P. del S. 410". */
   bill: string;
   /** Its page on the legislature's site. */
@@ -89,7 +89,7 @@ export interface BodyOfLawWatch {
   /** Each bill that flags a provision, by the identity of each provision it touches. */
   flags: Map<string, PendingBillFlag[]>;
   /** New measures whose title names the body of law. */
-  notices: Notice[];
+  notices: MeasureNotice[];
   /** Why the file could not be read at all, when it could not; nothing in it is then used. */
   unreadable?: string;
   /** Entries in a readable file that could not be used, for the lawyer to see. */
@@ -153,7 +153,7 @@ export interface WatchFile {
   amendmentsCheckedThrough?: string;
   lastCheck?: LastCheck;
   pendingBills: FollowedBill[];
-  notices: Notice[];
+  notices: MeasureNotice[];
 }
 
 /** The watch's file for one body of law: its contents and its text as read; missing; or why it cannot be read. */
@@ -176,13 +176,13 @@ export async function readWatchFile(libraryDir: string, shortName: string): Prom
   return typeof contents === "string" ? { kind: "unreadable", reason: contents } : { kind: "read", contents, text };
 }
 
-/** The address of a measure's page on the legislature's site, which is the only kind of page the file may name. */
-export const MEASURE_PAGE = /^https:\/\/sutra\.oslpr\.org\/medidas\/[1-9]\d{0,9}$/;
+/** The address of a measure's page on the legislature's site (LEGISLATURE in legislature.ts), which is the only kind of page the file may name. */
+const MEASURE_PAGE = /^https:\/\/sutra\.oslpr\.org\/medidas\/[1-9]\d{0,9}$/;
 
-/** The longest title of a measure the file keeps. SUTRA's longest titles run to a few thousand characters. */
-const LONGEST_TITLE = 4000;
-/** The longest reason a failed check keeps. */
-const LONGEST_REASON = 500;
+/** The longest title of a measure the file keeps. SUTRA's longest titles run to a few thousand characters; the watch cuts a longer one. */
+export const LONGEST_MEASURE_TITLE = 4000;
+/** The longest reason for a failed check the file keeps; the watch cuts a longer one. */
+export const LONGEST_FAILURE = 500;
 
 /** The file's contents, or what is wrong with them. Only the fields named here are ever read. */
 function parseWatchFile(text: string): WatchFile | string {
@@ -202,7 +202,7 @@ function parseWatchFile(text: string): WatchFile | string {
   if (value.lastCheck !== undefined) {
     const last = value.lastCheck;
     if (!isObject(last) || !isTimestamp(last.at)) return `"lastCheck" has no "at" written as 2026-11-28T14:05:00.000Z.`;
-    if (last.failed !== undefined && !isShortLine(last.failed, LONGEST_REASON)) return `"lastCheck" has a "failed" that is not one line.`;
+    if (last.failed !== undefined && !isShortLine(last.failed, LONGEST_FAILURE)) return `"lastCheck" has a "failed" that is not one line.`;
     result.lastCheck = { at: last.at, ...(last.failed === undefined ? {} : { failed: last.failed }) };
   }
   const bills: unknown = value.pendingBills ?? [];
@@ -231,7 +231,7 @@ function parseWatchFile(text: string): WatchFile | string {
     if (!isObject(notice)) return `${where} is not an object.`;
     if (!isShortLine(notice.bill, 40)) return `${where} has no "bill" number of one short line.`;
     if (!isMeasurePage(notice.page)) return `${where} has no "page" that is a measure's page on the legislature's site.`;
-    if (!isShortLine(notice.title, LONGEST_TITLE)) return `${where} has no "title" of one line.`;
+    if (!isShortLine(notice.title, LONGEST_MEASURE_TITLE)) return `${where} has no "title" of one line.`;
     if (notice.filedOn !== undefined && !isCalendarDate(notice.filedOn)) return `${where} has a "filedOn" that is not a date written as 2026-11-17.`;
     if (!isCalendarDate(notice.foundOn)) return `${where} has no "foundOn" written as 2026-11-17.`;
     const stage = stageOf(notice, where);

@@ -97,7 +97,7 @@ test("a bill that reaches the Governor flags each provision it touches, and beco
   const enacted = statusOf(cardOf(await readerPage(tool), "huertos 5"));
   assert.equal(enacted?.mark, "new-law");
   assert.equal(enacted?.summary, "New law not yet in the register");
-  assert.ok(enacted?.detail.includes("New law not yet in the register P. de la C. 300 became Ley 7-2026 on 2026-11-27; the amendment register does not hold it yet"), enacted?.detail);
+  assert.ok(enacted?.detail.includes("New law not yet in the register P. de la C. 300 became Ley 7-2026 on 2026-11-27 (sent to the Governor on 2026-11-20); the amendment register does not hold it yet"), enacted?.detail);
 });
 
 test("a new measure whose title names a body of law the Library holds appears as a notice, and one whose title does not is passed over", async (t) => {
@@ -364,6 +364,59 @@ test("a notice the lawyer dismissed is not shown and is not found again", async 
   assert.equal(file.notices.length, 1);
   assert.equal(file.notices[0].dismissed, true);
   assert.ok(!site.requests.includes("/medidas/9410"), "a dismissed measure's page is not read");
+});
+
+test("a measure with a very long title still appears as a notice, and the watch's file stays readable", async (t) => {
+  const long = `Para enmendar la Ley de Huertos Comunitarios de Villa Inventada, ${"a fin de disponer sobre los huertos, ".repeat(150)}y para otros fines.`;
+  assert.ok(long.length > 4000);
+  const site = await legislatureStandIn(t, [{ id: 9500, code: "PC0500", kind: "Proyecto de la Cámara", title: long, filed: "11/02/2026", events: [{ name: "Radicado", date: "11/02/2026" }] }]);
+  const { tool } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  await checkNow(tool);
+  const page = await readerPage(tool);
+  assert.doesNotMatch(watchLinesOf(page), /could not be read/);
+  assert.match(page, /data-bill="P\. de la C\. 500"/);
+  assert.ok(statusOf(cardOf(page, "huertos 4-A")) !== undefined);
+});
+
+test("a page that no longer shows a bill sent to the Governor is a failed read, and the bill keeps its flag", async (t) => {
+  // P. del S. 202 is entered by hand in the fixture, with no stage: awaiting signature. Its page, as the stand-in serves it, shows no event sending it to the Governor.
+  const site = await legislatureStandIn(t, [
+    {
+      id: 9202,
+      code: "PS0202",
+      kind: "Proyecto del Senado",
+      title: "Para enmendar los Artículos 4-A y 5 de la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "02/02/2026",
+      events: [{ name: "Radicado", date: "02/02/2026" }, { name: "Recibido por la Oficina del Ejecutivo", date: "10/01/2026" }],
+    },
+    {
+      id: 9101,
+      code: "PC0101",
+      kind: "Proyecto de la Cámara",
+      title: "Para enmendar el Artículo 4-A de la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "01/12/2026",
+      events: [{ name: "Radicado", date: "01/12/2026" }, { name: "Enviado a la Gobernadora", date: "11/10/2026" }],
+    },
+  ]);
+  const { tool, library } = await toolWith(t, site);
+  await checkNow(tool);
+  const page = await readerPage(tool);
+  assert.match(watchLinesOf(page), /failed: .*P\. del S\. 202 is entered as sent to the Governor, but its page, https:\/\/sutra\.oslpr\.org\/medidas\/9202, shows no event sending it there, so it was left as entered\./);
+  assert.ok(statusOf(cardOf(page, "huertos 5"))?.detail.includes("Bill awaiting signature P. del S. 202"));
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
+});
+
+test("a vetoed bill is read again, and flagged when the veto is overridden and it becomes law", async (t) => {
+  const measure = bill300();
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" }, { name: "Veto Expreso", date: "11/25/2026" });
+  const site = await legislatureStandIn(t, [measure]);
+  const { tool } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  await checkNow(tool);
+  assert.equal(statusOf(cardOf(await readerPage(tool), "huertos 5"))?.mark, "clear", "a vetoed bill flags nothing");
+
+  measure.events.push({ name: "Ley 9-2026", date: "11/27/2026" });
+  await checkNow(tool);
+  assert.equal(statusOf(cardOf(await readerPage(tool), "huertos 5"))?.mark, "new-law");
 });
 
 test("a law the lawyer has signed into the amendment register no longer carries the watch's flag", async (t) => {

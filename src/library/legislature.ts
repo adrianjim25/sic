@@ -24,7 +24,7 @@
 
 import { STATUS_CODES } from "node:http";
 
-import type { BecameLaw, Stage } from "./watch.ts";
+import { isCalendarDate, type BecameLaw, type Stage } from "./watch.ts";
 
 /** The environment variable that names a stand-in for the legislature's site. */
 export const LEGISLATURE_STAND_IN_VARIABLE = "LEX_WORKBENCH_LEGISLATURE_STAND_IN";
@@ -133,7 +133,7 @@ export class Legislature {
 }
 
 /** The measures a search page lists, or why it cannot be read. */
-export function parseSearchPage(html: string): FoundMeasure[] | string {
+function parseSearchPage(html: string): FoundMeasure[] | string {
   if (!/\bname="frase_titulo"/.test(html)) return "the page is not the legislature's search.";
   const links = [...html.matchAll(/<a\s+href="\/medidas\/([1-9]\d{0,9})"\s*>/g)];
   if (links.length === 0) {
@@ -154,7 +154,7 @@ export function parseSearchPage(html: string): FoundMeasure[] | string {
 }
 
 /** Where the measure on a page stands, or why the page cannot be read. */
-export function parseMeasurePage(html: string): MeasureStage | string {
+function parseMeasurePage(html: string): MeasureStage | string {
   const heading = /<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html);
   const code = heading ? /\(([A-Z]{1,4}\d{1,6})\)$/.exec(plainText(heading[1]))?.[1] : undefined;
   if (code === undefined) return "the page has no measure's number where the watch reads it.";
@@ -170,7 +170,7 @@ export function parseMeasurePage(html: string): MeasureStage | string {
   for (const event of events) {
     const law = /^(Ley|Resolución Conjunta)\s+(?:Núm\.\s*)?(\d{1,4})-(\d{4})$/i.exec(event.name);
     if (law) result.becameLaw = { law: `${law[1]} ${Number(law[2])}-${law[3]}`, on: event.on };
-    else if (/^Enviad[oa] a(?:l| la) Gobernador(?:a)?\b/i.test(event.name)) result.sentToGovernor = event.on;
+    else if (/^(?:Enviad[oa]|Remitid[oa]) a(?:l| la) Gobernador(?:a)?\b/i.test(event.name)) result.sentToGovernor = event.on;
     else if (/\bveto\b/i.test(event.name)) vetoed = true;
   }
   if (result.becameLaw !== undefined) result.stage = "law";
@@ -222,10 +222,8 @@ function labelledValues(html: string): Map<string, string> {
 /** A date as SUTRA writes it, month, day and year, "11/07/2025", as 2025-11-07; undefined when it is not one. */
 function dateOf(text: string): string | undefined {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text.trim());
-  if (!match) return undefined;
-  const iso = `${match[3]}-${match[1]}-${match[2]}`;
-  const date = new Date(`${iso}T00:00:00Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(iso) ? iso : undefined;
+  const iso = match ? `${match[3]}-${match[1]}-${match[2]}` : undefined;
+  return isCalendarDate(iso) ? iso : undefined;
 }
 
 /** Text with its accents taken off and its letters in lower case, for comparing names. */
