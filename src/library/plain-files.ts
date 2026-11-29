@@ -12,7 +12,10 @@
 //
 // More than one copy of the tool may serve the same Library. Each change
 // therefore holds the file's lock, <short name>.json.lock, from reading the
-// file to writing it, so no copy writes over a change another has made.
+// file to writing it, so no copy writes over a change another has made. A
+// kind whose files another copy may write while this one shows them, such as
+// the suggestions agents leave through either copy, is read again with
+// refresh() before it is shown.
 
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
@@ -48,8 +51,8 @@ export interface PlainFileKind<T> {
   parse(text: string): T | string;
   /** The file as it is written. */
   layOut(file: T): string;
-  /** Entries in a readable file that are not shown, as problems. */
-  problemsIn(file: T): string[];
+  /** Entries in a readable file that are not shown, as problems. `shortName` names the body of law whose file it is. */
+  problemsIn(file: T, shortName: string): string[];
 }
 
 /**
@@ -63,7 +66,9 @@ export class PlainFiles<T> {
   private readonly kind: PlainFileKind<T>;
   private readonly files = new Map<string, T>();
   private readonly problemsOf = new Map<string, FileProblems>();
-  /** Writes one at a time within this copy of the tool; the file's lock keeps out the others. */
+  /** What each file said when it was last read or written: its text, that it was missing, or why it could not be read. */
+  private readonly seen = new Map<string, string>();
+  /** Writes, and reads again, one at a time within this copy of the tool; the file's lock keeps out the others. */
   private writing: Promise<unknown> = Promise.resolve();
   /** Rises at every change, so a page rendered before it can be rendered again. */
   version = 0;
@@ -75,11 +80,26 @@ export class PlainFiles<T> {
 
   /** Reads the file of each body of law named. A missing file is a body of law with an empty one. */
   async read(shortNames: string[]): Promise<void> {
-    for (const shortName of shortNames) {
-      const read = await this.readFile(shortName);
-      if (typeof read === "string") this.setUnreadable(shortName, read);
-      else this.setRead(shortName, read);
-    }
+    for (const shortName of shortNames) this.take(shortName, await this.readFile(shortName));
+  }
+
+  /**
+   * Reads the file of each body of law named again, as another copy of the
+   * tool or a hand edit may have changed it since. A file that says what it
+   * said before is left as it was held; one that has changed is held as it is
+   * now, and one that can no longer be read is reported and nothing from it is
+   * shown. Either change raises the version.
+   */
+  refresh(shortNames: string[]): Promise<void> {
+    return this.oneAtATime(async () => {
+      for (const shortName of shortNames) {
+        // Compared before it is parsed: a file that says what it said before is not parsed again.
+        const text = await this.readText(shortName);
+        if (this.seen.get(shortName) === text.seen) continue;
+        this.take(shortName, this.parsed(text));
+        this.version++;
+      }
+    });
   }
 
   /** What could not be used in each body of law's file. */
@@ -92,6 +112,11 @@ export class PlainFiles<T> {
     return [...this.files.values()];
   }
 
+  /** One body of law's file, as last read or written, if it could be read. */
+  readableFor(shortName: string): T | undefined {
+    return this.files.get(shortName);
+  }
+
   /**
    * Makes one change to a body of law's file. The file is read again first,
    * so a change made to it by hand since is kept, and one that cannot be read
@@ -99,7 +124,7 @@ export class PlainFiles<T> {
    * given and returns nothing, or refuses before it alters anything.
    */
   change(shortName: string, apply: (file: T) => Change | undefined): Promise<Change> {
-    const run = async (): Promise<Change> => {
+    return this.oneAtATime(async (): Promise<Change> => {
       await mkdir(this.dir, { recursive: true });
       const release = await lock(this.pathOf(shortName));
       if (!release) {
@@ -110,7 +135,11 @@ export class PlainFiles<T> {
       } finally {
         await release();
       }
-    };
+    });
+  }
+
+  /** Runs `run` once every write or read again this copy started before it has ended. */
+  private oneAtATime<R>(run: () => Promise<R>): Promise<R> {
     const result = this.writing.then(run, run);
     this.writing = result.catch(() => undefined);
     return result;
@@ -119,56 +148,86 @@ export class PlainFiles<T> {
   /** The change itself, made while this copy holds the file's lock. */
   private async changeLocked(shortName: string, apply: (file: T) => Change | undefined): Promise<Change> {
     const read = await this.readFile(shortName);
-    if (typeof read === "string") {
+    const file = read.file;
+    if (typeof file === "string") {
       // What was held from it before is no longer what the file says, so it is no longer shown.
-      this.files.delete(shortName);
-      this.setUnreadable(shortName, read);
+      this.take(shortName, read);
       this.version++;
-      return refused(409, `The ${this.kind.calledInMessages} for ${shortName} could not be read: ${read} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
+      return refused(409, `The ${this.kind.calledInMessages} for ${shortName} could not be read: ${file} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
     }
-    const refusal = apply(read);
+    const refusal = apply(file);
     if (refusal) {
-      // A change refuses before it alters anything, so `read` is still the file as it is. This copy
+      // A change refuses before it alters anything, so `file` is still the file as it is. This copy
       // shows it from now on: a change another copy made since appears once the lawyer reads the
       // page again, and the same refusal is not repeated against an old view.
-      this.setRead(shortName, read);
+      this.take(shortName, read);
       this.version++;
       return refusal;
     }
     const path = this.pathOf(shortName);
     // Written whole and then moved into place, so the file is never left half written.
     const temporary = `${path}.${process.pid}.writing`;
-    await writeFile(temporary, this.kind.layOut(read));
+    const text = this.kind.layOut(file);
+    await writeFile(temporary, text);
     await rename(temporary, path);
-    this.setRead(shortName, read);
+    // Held only once it is written, so a change that fails to be written is never shown.
+    this.take(shortName, { file, seen: textSeen(text) });
     this.version++;
     return { kind: "made" };
   }
 
-  private setRead(shortName: string, file: T): void {
-    this.files.set(shortName, file);
-    this.problemsOf.set(shortName, { shortName, problems: this.kind.problemsIn(file) });
-  }
-
-  private setUnreadable(shortName: string, reason: string): void {
-    this.problemsOf.set(shortName, { shortName, unreadable: reason, problems: [] });
+  /** Holds a file as it was read: its contents, or, when it could not be read, why, with nothing from it held. */
+  private take(shortName: string, { file, seen }: { file: T | string; seen: string }): void {
+    this.seen.set(shortName, seen);
+    if (typeof file === "string") {
+      this.files.delete(shortName);
+      this.problemsOf.set(shortName, { shortName, unreadable: file, problems: [] });
+    } else {
+      this.files.set(shortName, file);
+      this.problemsOf.set(shortName, { shortName, problems: this.kind.problemsIn(file, shortName) });
+    }
   }
 
   private pathOf(shortName: string): string {
     return join(this.dir, `${shortName}.json`);
   }
 
-  /** The file's contents, or what is wrong with them. A missing file holds nothing. */
-  private async readFile(shortName: string): Promise<T | string> {
-    let text: string;
-    try {
-      text = await readFile(this.pathOf(shortName), "utf8");
-    } catch (error) {
-      if (isObject(error) && error.code === "ENOENT") return this.kind.empty();
-      return `${error instanceof Error ? error.message : error}.`;
-    }
-    return this.kind.parse(text);
+  /** The file's contents, or what is wrong with them, and what it said, to tell whether it has changed when it is read again. */
+  private async readFile(shortName: string): Promise<{ file: T | string; seen: string }> {
+    return this.parsed(await this.readText(shortName));
   }
+
+  /** What the file says: its text, that it is missing, or why it could not be read; and that, as remembered. */
+  private async readText(shortName: string): Promise<FileText> {
+    try {
+      const text = await readFile(this.pathOf(shortName), "utf8");
+      return { kind: "text", text, seen: textSeen(text) };
+    } catch (error) {
+      if (isObject(error) && error.code === "ENOENT") return { kind: "missing", seen: "missing" };
+      const reason = `${error instanceof Error ? error.message : error}.`;
+      return { kind: "not read", reason, seen: `not read: ${reason}` };
+    }
+  }
+
+  /** A file's contents, or what is wrong with them. A missing file holds nothing. */
+  private parsed(text: FileText): { file: T | string; seen: string } {
+    switch (text.kind) {
+      case "missing":
+        return { file: this.kind.empty(), seen: text.seen };
+      case "not read":
+        return { file: text.reason, seen: text.seen };
+      case "text":
+        return { file: this.kind.parse(text.text), seen: text.seen };
+    }
+  }
+}
+
+/** What a file says, read from the disk and not yet parsed. */
+type FileText = { seen: string } & ({ kind: "text"; text: string } | { kind: "missing" } | { kind: "not read"; reason: string });
+
+/** What a file that holds `text` said, as PlainFiles remembers it. */
+function textSeen(text: string): string {
+  return `text: ${text}`;
 }
 
 // How long a change waits for another copy of the tool to finish its own.

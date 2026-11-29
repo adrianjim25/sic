@@ -8,7 +8,9 @@
 // approve or add anything. Pinning a case also makes one of the tool's two
 // kinds of outside call (ADR 0001): it fetches the opinion's PDF (opinions.ts). For approvals, the passphrase is what keeps out
 // programs on this computer; for additions, that refusal and git history are
-// the whole safeguard (issue #1, "An accepted limit on additions").
+// the whole safeguard (issue #1, "An accepted limit on additions"). Agent
+// access writes one thing, an agent's suggestion (issue #69), which the
+// Reader shows in each card's tray and no agent answer carries.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -19,6 +21,7 @@ import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, searchWords } from "./library/query.ts";
 import { samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
+import type { Suggestions } from "./library/suggestions.ts";
 import { caseDetailsOf } from "./library/case-details.ts";
 import type { Change } from "./library/plain-files.ts";
 import { isFingerprint } from "./library/kept-copies.ts";
@@ -65,16 +68,26 @@ export interface ServeOptions {
 }
 
 /** Serves the given build's Library, which must be the result of the build run at this start. */
-export async function serve(libraryDir: string, build: LibraryBuild, amendmentWatch: AmendmentWatch, additions: Additions, port: number, options: ServeOptions = {}): Promise<ServingTool> {
+export async function serve(
+  libraryDir: string,
+  build: LibraryBuild,
+  amendmentWatch: AmendmentWatch,
+  additions: Additions,
+  suggestions: Suggestions,
+  port: number,
+  options: ServeOptions = {},
+): Promise<ServingTool> {
   // The watch's files as last read; a check of the legislature's record replaces their entries when it ends.
   const watch = amendmentWatch.watch;
-  // The page is rendered again only after the lawyer changes an addition, a kept copy is found changed,
-  // or the amendment watch starts or ends a check.
-  const versionNow = () => `${additions.version}/${additions.keptCopies.version}/${amendmentWatch.version}/${amendmentWatch.isRunning}`;
-  const render = (quote?: QuoteOnPage, shown?: string) => renderReaderPage(build, watch, additions, quote, shown, amendmentWatch.isRunning);
+  // The page is rendered again only after the lawyer changes an addition, an agent leaves a suggestion,
+  // a kept copy is found changed, or the amendment watch starts or ends a check.
+  const versionNow = () => `${additions.version}/${suggestions.version}/${additions.keptCopies.version}/${amendmentWatch.version}/${amendmentWatch.isRunning}`;
+  const render = (quote?: QuoteOnPage, shown?: string) => renderReaderPage(build, watch, additions, suggestions, quote, shown, amendmentWatch.isRunning);
   let rendered = { version: versionNow(), page: render() };
   const readerPage = async () => {
     await additions.keptCopies.check(additions.keptFingerprints());
+    // Another copy of the tool may have received a suggestion since the page was last rendered.
+    await suggestions.refresh();
     if (rendered.version !== versionNow()) rendered = { version: versionNow(), page: render() };
     return rendered.page;
   };
@@ -83,7 +96,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, amendmentWa
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
   const sidePanelScript = await readFile(SIDE_PANEL_SCRIPT, "utf8");
-  const answerAgentRequest = agentAccess(build, watch, additions);
+  const answerAgentRequest = agentAccess(build, watch, additions, suggestions);
   const numbering = numberingFingerprintOf(build);
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {

@@ -31,7 +31,7 @@ test.after(() => tool.stop());
 test("an agent connects to the running tool and lists its tools", async (t) => {
   const agent = await connect(tool, t);
   const { tools } = await agent.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "list_bodies_of_law", "list_chapters", "list_provisions", "search"]);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "leave_suggestion", "list_bodies_of_law", "list_chapters", "list_provisions", "search"]);
 });
 
 /** The text of a tool's answer. */
@@ -358,11 +358,12 @@ test("the instructions given to agents carry the rules for quoting, text status 
   assert.match(instructions, /Verbatim, or nothing\./);
 });
 
-test("no tool lets an agent write anything", async (t) => {
+test("no tool but leave_suggestion lets an agent write anything", async (t) => {
   const agent = await connect(tool, t);
   const { tools } = await agent.listTools();
   for (const { name, annotations } of tools) {
-    assert.equal(annotations?.readOnlyHint, true, `${name} says it only reads`);
+    // Leaving a suggestion is the one write (issue #69); test/http/suggestions.test.ts tests it.
+    assert.equal(annotations?.readOnlyHint, name !== "leave_suggestion", `${name} says whether it only reads`);
     assert.equal(annotations?.destructiveHint, false, name);
   }
   // Nothing an agent calls changes what is served.

@@ -1,7 +1,8 @@
 // What identifies a case: its name, citation, court, date and a link to the
 // opinion on one of the two sites the tool fetches from. The lawyer types
 // them to pin a case (additions.ts); an agent's suggested case (#4) gives the
-// same. Each is checked as it is sent or read (ADR 0004).
+// same, checked within the same limits and to the same two sites
+// (suggestions.ts). Each is checked as it is sent or read (ADR 0004).
 
 import { isLine } from "./attached.ts";
 import { siteOf, type OpinionSite } from "./opinions.ts";

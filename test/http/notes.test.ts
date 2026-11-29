@@ -154,8 +154,8 @@ test("an agent receives a provision's note labelled as the lawyer's judgment, an
   t.after(() => agent.close());
 
   const { tools } = await agent.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "list_bodies_of_law", "list_chapters", "list_provisions", "search"], "no tool writes a note");
-  for (const tool of tools) assert.equal(tool.annotations?.readOnlyHint, true, `${tool.name} only reads`);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "leave_suggestion", "list_bodies_of_law", "list_chapters", "list_provisions", "search"], "no tool writes a note; the one that writes leaves a suggestion");
+  for (const tool of tools) assert.equal(tool.annotations?.readOnlyHint, tool.name !== "leave_suggestion", `${tool.name} only reads, but for leaving a suggestion`);
   assert.match(agent.getInstructions() ?? "", /notes[^.]*as the lawyer's judgment/);
 
   const fetch = async (address: string) => {

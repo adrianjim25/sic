@@ -10,8 +10,13 @@
 // the reason, and a link to the law. Every answer carries the amendment
 // register it is served under (ADR 0004). A fetched provision carries the
 // lawyer's additions, labelled as the lawyer's judgment (issues #21, #23 and #24),
-// and the definitions of the defined terms its words use (issue #26). No tool
-// writes anything.
+// and the definitions of the defined terms its words use (issue #26).
+//
+// One tool writes: leave_suggestion (issue #69, spec #4), which keeps a case
+// an agent suggests for the lawyer to consider in the Reader. It is checked by
+// form only, with no outside call, and the agent is told only that it was
+// received, or why it was refused. No answer ever carries a suggestion back,
+// so one agent's guess never reaches another as if it came from the Library.
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -30,6 +35,8 @@ import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToBy
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
 import { NOT_VOUCHED_FOR, type Additions, type AlsoReadLink, type PinnedCase } from "../library/additions.ts";
+import { suggestedCaseDetailsOf, type SuggestedCase, type SuggestedCaseDetails, type Suggestions } from "../library/suggestions.ts";
+import type { Change } from "../library/plain-files.ts";
 
 /** The instructions every agent receives when it connects (issue #1, "Agent access"). */
 export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
@@ -42,11 +49,17 @@ Rules for every answer that uses it:
 - A fetched provision lists the defined terms its words use: words the body of law itself gives a meaning to, each with its definition in the defining provision's own words. Read the provision's words in that sense. A definition is the words of the provision that defines it: quote it as that provision's, with its own address.
 - A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
-- You cannot write anything through this tool.`;
+- You may leave a suggestion with leave_suggestion: a case for the lawyer to consider on a provision or rule group. Before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion. Suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener. Say in one line why it matters to that provision. A suggestion is not an addition: the lawyer decides on it in the Reader, and you will not see it again.
+- The only thing you can write through this tool is a suggestion.`;
 
 /** One request to /mcp, answered by a fresh server over the given build. Nothing is kept between requests. */
-export function agentAccess(build: LibraryBuild, watch: Watch, additions: Additions): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
-  const library = new AgentLibrary(build, watch, additions);
+export function agentAccess(
+  build: LibraryBuild,
+  watch: Watch,
+  additions: Additions,
+  suggestions: Suggestions,
+): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
+  const library = new AgentLibrary(build, watch, additions, suggestions);
   return async (request, response, origin) => {
     // Whether each kept opinion still matches its fingerprint, as of this request.
     await additions.keptCopies.check(additions.keptFingerprints());
@@ -61,8 +74,11 @@ export function agentAccess(build: LibraryBuild, watch: Watch, additions: Additi
   };
 }
 
-/** Every tool says it only reads, and none of them changes anything. */
+/** Every tool but one says it only reads, and changes nothing. */
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
+
+/** The one tool that writes keeps a suggestion, and changes nothing the Library vouches for. Leaving the same one again changes nothing. */
+const LEAVES_A_SUGGESTION = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const;
 
 class AgentLibrary {
   private readonly referredToBy: Map<string, Referring[]>;
@@ -73,11 +89,13 @@ class AgentLibrary {
   private readonly build: LibraryBuild;
   private readonly watch: Watch;
   private readonly additions: Additions;
+  private readonly suggestions: Suggestions;
 
-  constructor(build: LibraryBuild, watch: Watch, additions: Additions) {
+  constructor(build: LibraryBuild, watch: Watch, additions: Additions, suggestions: Suggestions) {
     this.build = build;
     this.watch = watch;
     this.additions = additions;
+    this.suggestions = suggestions;
     this.referredToBy = referredToByOf(build.library.bodiesOfLaw);
     this.registers = registersOf(build);
     for (const body of build.library.bodiesOfLaw) {
@@ -159,6 +177,30 @@ class AgentLibrary {
       },
       ({ body_of_law, chapter }) => answers.provisions(body_of_law, chapter),
     );
+    // Every field but the kind is checked by the tool itself, so a suggestion missing one is refused with a plain reason.
+    const field = (description: string) => z.string().optional().describe(description);
+    server.registerTool(
+      "leave_suggestion",
+      {
+        title: "Leave a suggestion for the lawyer",
+        description:
+          "Leave a suggested case on a provision or rule group, for the lawyer to consider in the Reader. It is marked there as yours and unchecked; it is not an addition, and no answer of this tool will ever return it, to you or to any agent. Every field is required, each on one line. The link must be to the opinion on CourtListener (courtlistener.com) or the Judiciary's site (poderjudicial.pr). The answer says only that the suggestion was received, or why it was refused.",
+        inputSchema: {
+          kind: z.enum(["case"]).describe('What is suggested: "case".'),
+          address: field('The address of the provision or rule group, as get_provision takes it, without an inciso: "rpc 52.2", "rpc 36".'),
+          agent: field('Your name, as the lawyer should see it: "Claude Code", "Codex".'),
+          case_name: field("The case's name."),
+          citation: field('Its citation: "2026 TSPR 41".'),
+          court: field("The court that decided it."),
+          decided: field('The date of the decision, written as "2026-03-12".'),
+          opinion_link: field("The link to the opinion on CourtListener or the Judiciary's site."),
+          why_it_matters: field("One line on why it matters to that provision."),
+          citation_check: field("What CourtListener's citation check returned for the citation, in one line."),
+        },
+        annotations: LEAVES_A_SUGGESTION,
+      },
+      (args) => answers.leaveSuggestion(args),
+    );
     return server;
   }
 
@@ -172,6 +214,10 @@ class AgentLibrary {
 
   statusOf(body: BuiltBodyOfLaw, numbered: NumberedText): TextStatus | undefined {
     return statusOf(this.build, this.watch, this.additions, body, numbered);
+  }
+
+  leaveCase(shortName: string, suggested: SuggestedCase): Promise<Change> {
+    return this.suggestions.leaveCase(shortName, suggested);
   }
 
   alsoReadFrom(numbered: NumberedText): AlsoReadLink[] {
@@ -220,6 +266,48 @@ class Answers {
   constructor(library: AgentLibrary, origin: string) {
     this.library = library;
     this.origin = origin;
+  }
+
+  /**
+   * Keeps a suggested case, checked by form only and with no outside call.
+   * The answer says only that it was received, or why it was refused: never
+   * that it was accepted, and never anything it holds.
+   */
+  async leaveSuggestion(sent: { address?: string; agent?: string; case_name?: string; citation?: string; court?: string; decided?: string; opinion_link?: string; why_it_matters?: string; citation_check?: string }): Promise<CallToolResult> {
+    const refused = (reason: string): CallToolResult => ({ content: [{ type: "text", text: `The suggestion was refused: ${reason} Nothing was written.` }], isError: true });
+    // Each field as the tool's own name for it.
+    const asSent: Record<keyof SuggestedCaseDetails, string | undefined> = {
+      name: sent.case_name,
+      citation: sent.citation,
+      court: sent.court,
+      decided: sent.decided,
+      link: sent.opinion_link,
+      whyItMatters: sent.why_it_matters,
+      citationCheck: sent.citation_check,
+      agent: sent.agent,
+    };
+    const details = suggestedCaseDetailsOf((name) => asSent[name]);
+    if (typeof details === "string") return refused(details);
+    const address = (sent.address ?? "").trim();
+    if (address === "") return refused("A suggestion needs the address of the provision or rule group it is left on, such as rpc 52.2.");
+    const found = findByAddress(this.library.held, address);
+    if (!found) return refused(`No provision or rule group has the address “${address}” in the Library.`);
+    const { body, numbered, inciso } = found;
+    const whole = formatAddress(numbered.address);
+    if (inciso !== undefined) return refused(`A suggestion is left on a whole provision or rule group. Give the address ${whole}, without the inciso ${inciso}.`);
+    const change = await this.library.leaveCase(body.shortName, {
+      identity: formatIdentity(numbered.identity),
+      addressAtTheTime: whole,
+      ...details,
+      leftAt: new Date().toISOString(),
+    });
+    if (change.kind === "made") return { content: [{ type: "text", text: "The suggestion was received." }] };
+    // Why the file could not be written is the lawyer's to read, in the Reader; nothing of the file goes to the agent.
+    const why =
+      change.status === 409
+        ? `the suggestions file for ${body.shortName} cannot be read, and the lawyer is shown why in the Reader.`
+        : `another copy of the tool has been writing the suggestions file for ${body.shortName} for too long. Try again.`;
+    return { content: [{ type: "text", text: `The suggestion could not be kept: ${why} Nothing was written.` }], isError: true };
   }
 
   provision(typed: string): CallToolResult {

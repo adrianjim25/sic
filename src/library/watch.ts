@@ -279,7 +279,7 @@ function isShortLine(value: unknown, max: number): value is string {
 }
 
 /** A moment written as an ISO timestamp in UTC, as Date.prototype.toISOString writes one. */
-function isTimestamp(value: unknown): value is string {
+export function isTimestamp(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) return false;
   const date = new Date(value);
   return !Number.isNaN(date.getTime()) && date.toISOString() === value;
