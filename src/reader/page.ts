@@ -56,7 +56,8 @@ import {
   textStatusOf,
 } from "../library/status.ts";
 import type { BodyOfLawWatch, MeasureNotice, Watch } from "../library/watch.ts";
-import { CASE_LIMITS, LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
+import { LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
+import { CASE_LIMITS } from "../library/case-details.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
