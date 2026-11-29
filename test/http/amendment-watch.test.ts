@@ -269,6 +269,15 @@ async function askedFor(site: LegislatureStandIn, path: string): Promise<void> {
   }
 }
 
+/** Waits until the tool has printed this line in its terminal. */
+async function printed(tool: RunningTool, line: string): Promise<void> {
+  const deadline = Date.now() + 15_000;
+  while (!tool.output().includes(line)) {
+    assert.ok(Date.now() < deadline, `the tool printed “${line}”:\n${tool.output()}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 test("check now, pressed while the check that opening the Reader started is still running, reads the legislature again once that check ends", async (t) => {
   const measure = bill300();
   const site = await legislatureStandIn(t, [measure]);
@@ -282,9 +291,8 @@ test("check now, pressed while the check that opening the Reader started is stil
 
   measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" }, { name: "Ley 7-2026", date: "11/27/2026" });
   const pressed = checkNow(tool);
-  // Gives the press time to reach the tool while the first check still waits. A press that came later would
-  // start a check of its own, and the test would pass without showing anything; the wait can never make it fail.
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  // The tool says so once the press has reached the watch while the first check still waits on the page.
+  await printed(tool, "Check now: the amendment watch is already checking");
   answerThePage();
 
   assert.equal((await pressed).status, 303);
