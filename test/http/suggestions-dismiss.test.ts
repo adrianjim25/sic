@@ -285,6 +285,72 @@ test("a suggestions file holding a dismissed case and the same case written anot
   assert.equal(await readFile(file, "utf8"), written, "left as it is");
 });
 
+test("a Court of Appeals docket number written with or without hyphens or spaces is the same suggestion, in either order", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const agent = await connect(tool, t);
+  // The Court of Appeals' rulings are known on CourtListener by docket number only (#68).
+  const ruling = { court: "Tribunal de Apelaciones", case_name: "Junta de Riego v. Parcela Norte" };
+
+  // Dismiss the plain form on huertos 6, then leave the hyphenated one; dismiss the hyphenated form on riego 3, then leave the plain one.
+  await suggest(agent, { ...ruling, citation: "KLAN202400781" });
+  await suggest(agent, { ...ruling, address: "riego 3", citation: "KLCE-2024-01352" });
+  const before = await readerPage(tool);
+  assert.deepEqual(waitingOf(before), { text: "2 suggestions from agents are waiting, unchecked. Go to the first", href: "#huertos-6" });
+  assert.equal((await submit(tool, dismissFormFor(cardOf(before, "huertos 6"), "KLAN202400781"))).status, 303);
+  assert.equal((await submit(tool, dismissFormFor(cardOf(before, "riego 3"), "KLCE-2024-01352"))).status, 303);
+  const files = await Promise.all(["huertos", "riego"].map((name) => readFile(join(library, "suggestions", `${name}.json`), "utf8")));
+
+  for (const citation of ["KLAN-2024-00781", "klan 2024 00781", "KLAN 2024-00781", "KLAN 2024‑00781"]) {
+    assert.deepEqual(await suggest(agent, { ...ruling, citation, agent: "Codex" }), { text: RECEIVED, isError: false }, citation);
+  }
+  for (const citation of ["KLCE202401352", "klce 2024 01352"]) {
+    assert.deepEqual(await suggest(agent, { ...ruling, address: "riego 3", citation, agent: "Codex" }), { text: RECEIVED, isError: false }, citation);
+  }
+  const page = await readerPage(tool);
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "the plain form, dismissed, does not come back as the hyphenated one");
+  assert.equal(trayOf(cardOf(page, "riego 3")), undefined, "nor the hyphenated form as the plain one");
+  assert.equal(waitingOf(page), undefined, "and the counts stay at none");
+  assert.deepEqual(await Promise.all(["huertos", "riego"].map((name) => readFile(join(library, "suggestions", `${name}.json`), "utf8"))), files, "the files are unchanged");
+
+  // Another docket number is another case.
+  assert.deepEqual(await suggest(agent, { ...ruling, citation: "KLAN-2024-00782" }), { text: RECEIVED, isError: false });
+  assert.equal(trayOf(cardOf(await readerPage(tool), "huertos 6"))?.summary, "Suggestions from agents, unchecked (1)");
+});
+
+test("a suggestions file holding a dismissed docket number and the same one hyphenated cannot be read, is left as it is, and says which entry to keep", async (t) => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "suggestions"));
+  const entry = {
+    identity: "huertos 6 from compilacion-2025",
+    addressAtTheTime: "huertos 6",
+    name: "Junta de Riego v. Parcela Norte",
+    citation: "KLAN-2024-00781",
+    court: "Tribunal de Apelaciones",
+    decided: "2024-09-30",
+    link: COURTLISTENER_LINK,
+    whyItMatters: "Aplica el quórum del artículo 4-A a la revocación de un permiso.",
+    citationCheck: "CourtListener's citation check found KLAN202400781.",
+    agent: "Claude Code",
+    leftAt: "2026-11-28T14:05:00.000Z",
+  };
+  const file = join(library, "suggestions", "huertos.json");
+  const written = JSON.stringify({ cases: [{ ...entry, citation: "KLAN202400781", agent: "Codex" }, { ...entry, decision: { made: "dismissed", on: "2026-11-29" } }] }, null, 2);
+  await writeFile(file, written);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  assert.match(
+    tool.output(),
+    /The suggestions file for huertos could not be read: case 2 in "cases" is a second suggestion of KLAN-2024-00781 on huertos 6\. Case 1 is the same case\. Remove the one that has no "decision", so the lawyer's decision is kept\./,
+  );
+  const page = await readerPage(tool);
+  assert.equal(trayOf(cardOf(page, "huertos 6")), undefined, "the waiting copy is not shown");
+  assert.equal(waitingOf(page), undefined);
+  assert.equal(await readFile(file, "utf8"), written, "left as it is, with the dismissal");
+});
+
 test("a dismiss request that does not come from the Reader's pages, or comes from another origin, is refused and changes nothing", async (t) => {
   const library = await copyOfFixture();
   const tool = await startTool(library);

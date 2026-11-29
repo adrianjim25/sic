@@ -235,15 +235,28 @@ function sameCase(identity: string, citation: string): (suggested: SuggestedCase
  * compatibility forms (a full-width digit, say) are read as the plain ones.
  * Periods only abbreviate in a citation, so dropping them joins no two that
  * differ. The spaces between its parts are kept: "2026 TSPR 4 1" is not
- * 2026 TSPR 41. A citation is one line, so no other pair gives the same key.
+ * 2026 TSPR 41. A Court of Appeals docket number, which on CourtListener is
+ * often a ruling's only citation (#68), is read without the spaces or hyphens
+ * between its parts: KLAN202400781 and KLAN-2024-00781 are one case. No other
+ * citation loses its hyphens. A citation is one line, so no other pair gives
+ * the same key.
  */
 function sameCaseKey(identity: string, citation: string): string {
   return `${identity}\n${citationKey(citation)}`;
 }
 
 function citationKey(citation: string): string {
-  return citation.normalize("NFKC").replace(/\./g, "").replace(/\s+/gu, " ").trim().toLowerCase();
+  const spaced = citation.normalize("NFKC").replace(/\./g, "").replace(/\s+/gu, " ").trim().toLowerCase();
+  return spaced.replace(APPEALS_DOCKET, "kl$1$2$3");
 }
+
+/**
+ * A Court of Appeals docket number: KL and two letters for the kind of
+ * appeal, the year, and a five-digit number, such as KLAN202400781 or
+ * KLCE-2024-01352, with spaces or hyphens (of any of Unicode's kinds) between
+ * the parts or none. Read in small letters.
+ */
+const APPEALS_DOCKET = /\bkl([a-z]{2})[ \-\u2010-\u2015]*(\d{4})[ \-\u2010-\u2015]*(\d{5})\b/g;
 
 /** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
 function laidOut(file: SuggestionsFile): string {
