@@ -25,6 +25,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { NOTE_ON_A_HEADING, copyOfFixtureWithNotes } from "../fixtures/huertos-notes.ts";
 import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
 import { inventedPdf } from "./opinion-pdf.ts";
 import { startTool, type RunningTool } from "./tool.ts";
@@ -674,6 +675,28 @@ test("a kept copy changed or removed while an acceptance waits for the locks is 
     assert.deepEqual(await files(), before, `neither file is written when the copy was ${what}`);
     await tool.stop();
   }
+});
+
+test("a card with a compiler's note shows the note apart and a case accepted from a suggestion with where it came from", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  // The main fixture with its compiler's notes marked (issue #57): one opens on Artículo 5's heading.
+  const { tool } = await toolWith(t, site, await copyOfFixtureWithNotes());
+  await suggest(await connect(tool, t), { address: "huertos 5" });
+  const tray = trayOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.ok(tray, "huertos 5 has a tray");
+  const opening = formIn(tray, "open-suggestion");
+  assert.equal((await post(tool, opening.action, opening.fields)).status, 303);
+  const opened = trayOf(cardOf(await readerPage(tool), "huertos 5"));
+  assert.ok(opened);
+  const form = formIn(opened, "accept-suggestion");
+  form.fields.set("holds", HOLDS);
+  assert.equal((await post(tool, form.action, form.fields)).status, 303);
+
+  const card = cardOf(await readerPage(tool), "huertos 5");
+  const notes = [...card.matchAll(/<aside class="compilers-note">([\s\S]*?)<\/aside>/g)].map(([, inner]) => visibleText(inner));
+  assert.equal(notes.length, 1, "the compiler's note is still shown apart");
+  assert.ok(notes[0].includes(NOTE_ON_A_HEADING), notes[0]);
+  assert.match(pinnedOf(card), /Began as a suggestion left by Claude Code/);
 });
 
 test("a case pinned by hand does not settle a suggestion of the same case: it still waits, for the lawyer to dismiss", async (t) => {
