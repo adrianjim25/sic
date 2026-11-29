@@ -1,0 +1,152 @@
+// The trial build (issue #87; GLOSSARY.md): the build's own split and checks
+// for one body of law, run by an agent as often as it needs, before the
+// lawyer signs its amendment register.
+//
+// It has no logic of its own. It is the Library build, run with that one body
+// of law read without its register (buildLibrary's `trial`): its base text is
+// read only once its signed fingerprint verifies (ADR 0004), then split,
+// checked word for word against a second reading, its cross-reference
+// examples and defined terms checked, and its cross-references found against
+// the bodies of law the Library serves and itself. It passes when the build
+// would serve it under a register that names its base text.
+//
+// It vouches for nothing and serves nothing. It writes none of the build's
+// records, only its own report for the agent, in the library folder's trial/
+// folder, which keeps itself out of git. Nothing in the tool reads it back.
+
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { BaseTextReport, BuiltBodyOfLaw, LibraryBuild, NumberedText, PlaceInText } from "./build.ts";
+import { addressesOf, BODIES_FOLDER, BuildError, buildLibrary } from "./build.ts";
+import { formatAddress } from "./address.ts";
+import type { CrossReference, Target } from "./cross-references.ts";
+import { formatBaseTextReport, formatProvisionList } from "./outputs.ts";
+
+/** The folder inside a library folder that holds the trial build's reports. */
+export const TRIAL_FOLDER = "trial";
+
+/** One check the trial failed, with its place in the base text when it is at one. */
+export interface TrialFailure {
+  problem: string;
+  at?: PlaceInText;
+}
+
+export interface TrialBuild {
+  shortName: string;
+  passed: boolean;
+  /** Each check that failed. Empty when it passed. */
+  failures: TrialFailure[];
+  /** The build's own report on the body of law, as the check report would give it, when the library holds it. */
+  report?: BaseTextReport;
+  /** The body of law as split, with the cross-references found in it, when it passed. */
+  body?: BuiltBodyOfLaw;
+}
+
+/** Runs the trial build of one body of law in a library folder. It writes nothing. */
+export async function trialBuild(libraryDir: string, shortName: string, { now = new Date() }: { now?: Date } = {}): Promise<TrialBuild> {
+  let build: LibraryBuild;
+  try {
+    build = await buildLibrary(libraryDir, { now, trial: shortName });
+  } catch (error) {
+    // A problem that stops the whole build, such as two definitions cited by the same name, stops the trial too.
+    if (!(error instanceof BuildError)) throw error;
+    return { shortName, passed: false, failures: [{ problem: error.message, ...(error.at ? { at: error.at } : {}) }] };
+  }
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
+  if (!report) {
+    return { shortName, passed: false, failures: [{ problem: `The library holds no body of law ${shortName}: there is no folder ${BODIES_FOLDER}/${shortName}.` }] };
+  }
+  if (report.problem !== undefined) {
+    return { shortName, passed: false, failures: [{ problem: report.problem, ...(report.problemAt ? { at: report.problemAt } : {}) }], report };
+  }
+  const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
+  if (!body) throw new Error(`The build served no text of ${shortName}, and gave no reason.`);
+  return { shortName, passed: true, failures: [], report, body };
+}
+
+/** A failure as one line: its page and line first, when it has them. */
+export function describeFailure({ problem, at }: TrialFailure): string {
+  return at ? `Page ${at.page}, line ${at.line}: ${problem}` : problem;
+}
+
+/** The trial build's report, as Markdown for the agent. */
+export function formatTrialReport(trial: TrialBuild): string {
+  const { shortName, report, body } = trial;
+  const out = [
+    `# Trial build of ${shortName}`,
+    "",
+    `This is a trial build: the Library build's own split and checks for ${shortName}, without its amendment register. It vouches for nothing and needs no amendment register. It serves nothing, signs nothing, and writes none of the build's records. This report is for the agent: it is not committed, and the tool never reads it back.`,
+    "",
+    `Result: ${trial.passed ? "passed" : "failed"}.`,
+  ];
+  if (trial.failures.length > 0) {
+    out.push("", "## Failures", "", "Each check that failed, with its page and line in the base text where it is at one place:", "");
+    out.push(...trial.failures.map((failure) => `- ${describeFailure(failure)}`));
+  }
+  if (body) {
+    const found = [...body.ruleGroups, ...body.provisions].sort(inOrderOf(body)).flatMap((numbered) =>
+      numbered.crossReferences.map((reference) => `- ${formatAddress(numbered.address)}: "${reference.words}" ${describeReference(reference)}`),
+    );
+    out.push(
+      "",
+      "## Cross-references found",
+      "",
+      `Each place the text of ${shortName} names something, found by its definition's patterns against the bodies of law the Library serves and ${shortName} itself:`,
+      "",
+      ...(found.length > 0 ? found : ["None."]),
+    );
+  }
+  if (report) out.push("", "## The build's report", "", ...formatBaseTextReport(report).map((line) => (line.startsWith("#") ? `#${line}` : line)));
+  if (body && report) out.push("", "## Headings found", "", formatProvisionList(body, report.file).trimEnd());
+  return out.join("\n").trimEnd() + "\n";
+}
+
+/** Writes the trial build's report into the library folder's trial/ folder, which keeps itself out of git. Returns its path. */
+export async function writeTrialReport(libraryDir: string, trial: TrialBuild): Promise<string> {
+  const folder = join(libraryDir, TRIAL_FOLDER);
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, ".gitignore"), "*\n");
+  const path = join(folder, `${trial.shortName}.md`);
+  await writeFile(path, formatTrialReport(trial));
+  return path;
+}
+
+/** Orders a body of law's rule groups and provisions as its text does, each rule group just before its first member. */
+function inOrderOf(body: BuiltBodyOfLaw): (a: NumberedText, b: NumberedText) => number {
+  const order = new Map(addressesOf(body).map((address, i) => [address, i]));
+  const at = (numbered: NumberedText) => order.get(formatAddress(numbered.address)) ?? 0;
+  return (a, b) => at(a) - at(b);
+}
+
+/** What a cross-reference names, as the agent reads it. */
+function describeReference(reference: CrossReference): string {
+  switch (reference.kind) {
+    case "refers":
+      return `names ${reference.targets.map(describeTarget).join(", ")}`;
+    case "outside":
+      return `names ${reference.body}, which the Library does not hold`;
+    case "body of law":
+      return `names the body of law ${reference.bodyOfLaw}`;
+    case "set aside":
+      return `names ${reference.bodyOfLaw}, whose text is set aside`;
+    case "points back":
+      return "points back to an earlier reference";
+    case "cite not held":
+      return `names the cite ${reference.cite}, which no provision in the Library carries`;
+  }
+}
+
+function describeTarget(target: Target): string {
+  const address = formatAddress(target.address);
+  switch (target.status) {
+    case "found":
+      return address;
+    case "missing":
+      return `${address}, which no provision has`;
+    case "inciso not found":
+      return `${address}, which has no inciso ${target.inciso}`;
+    case "member not determined":
+      return `${target.inciso} of the rule group ${address}, member not determined`;
+  }
+}

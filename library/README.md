@@ -21,8 +21,10 @@ library/
 ├── verification-key.json    the lawyer's verification key, which every signature is checked against
 ├── library.json             the record of the last build, for git
 ├── check-report.md          what the last build did to each base text
-└── provisions/
-    └── <short name>.txt     every heading the last build found, with its pages
+├── provisions/
+│   └── <short name>.txt     every heading the last build found, with its pages
+└── trial/
+    └── <short name>.md      the last trial build's report, for the agent; kept out of git, never read back
 ```
 
 It holds the Reglas de Procedimiento Civil (`rpc`), split from `sources/rpc/reglas-de-procedimiento-civil-marzo-2023.es.pdf`, under the amendment register `registers/rpc.json`.
@@ -75,6 +77,14 @@ Every start writes both again from the build. Neither is ever read back.
 
 - `check-report.md` says how each base text was read (for a PDF, the poppler version and options, because extraction can differ between versions), each declared rule that set lines aside (the table of contents, running headers, page numbers, front matter) with how many lines it took, and each inciso label that skips ahead in its sequence.
 - `provisions/<short name>.txt` lists every structure heading, rule group and provision in order, with the PDF pages each came from. The lawyer reviews it once against the PDF's headings (issue #1, "Only the lawyer can do these").
+
+## The trial build
+
+An agent writing a body of law's definition runs the trial build as often as it needs, before the lawyer signs anything (issue #87):
+
+    npm run trial -- <short name> [library folder]
+
+It is the build itself, with that one body of law read without its amendment register: the signed base text is read only once its fingerprint verifies, then split and checked as at every start, and its cross-references are found against the bodies of law the Library serves and itself. It vouches for nothing and serves nothing, and writes none of the files above but `trial/<short name>.md`, its report for the agent, which says at the top that it needs no register. The `trial/` folder keeps itself out of git, and nothing reads it back. The command ends with a failure when any check fails, each failure with its page and line where it is at one place. A PDF in which no page has words is refused, as by the build: it may be a scan, and scanned PDFs are not supported yet. A page without words is listed, here and in `check-report.md`.
 
 ## The record is a record, not a source
 

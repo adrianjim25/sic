@@ -14,19 +14,22 @@
 // justified text do not count, but a space inside a word or a word joined to
 // the next does.
 
-import type { BuiltBodyOfLaw, NumberedText, StructureUnit } from "./build.ts";
+import type { BuiltBodyOfLaw, NumberedText, PlaceInText, StructureUnit } from "./build.ts";
 import { unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
 import type { SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
-export type CheckOutcome = { passed: true } | { passed: false; difference: string };
+/** The check's verdict; a failure says where the two first part, and, when the second reading has words there, their page and line in it. */
+export type CheckOutcome = { passed: true } | { passed: false; difference: string; at?: PlaceInText };
 
 /** One word, and where it is: a page of the second reading, or a place in the Library. */
 interface Word {
   word: string;
   where: string;
+  /** Its page and line in the second reading, for a word of the second reading. */
+  at?: PlaceInText;
 }
 
 const PARTS = ["provisions", "front matter", "compiler's notes", "compiler's notes inside provisions"] as const;
@@ -38,7 +41,10 @@ export function checkWords(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw
   const held = wordsOfLibrary(definition, body);
   for (const part of PARTS) {
     const difference = firstDifference(held[part], read[part]);
-    if (difference !== undefined) return { passed: false, difference: `In the ${part}, ${difference}` };
+    if (difference !== undefined) {
+      const at = difference.at;
+      return { passed: false, difference: `In the ${part}, ${difference.text}`, ...(at ? { at } : {}) };
+    }
   }
   return { passed: true };
 }
@@ -55,12 +61,12 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
   const rules = setAsideRules(definition);
   const takingFrom = new Map<SetAsideRule, number>();
   // The lines no rule takes, which hold the provisions and the notes marked inside them.
-  const provisionLines: { page: number; words: string }[] = [];
+  const provisionLines: { page: number; lineOnPage: number; words: string }[] = [];
   for (const line of linesOf(text)) {
     const taker = rules.find(({ rule }) => takes(rule, line, takingFrom));
     const part = taker ? into[taker.kind] : "provisions";
     if (part === "provisions") provisionLines.push(line);
-    else if (part !== undefined) for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}` });
+    else if (part !== undefined) for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}`, at: { page: line.page, line: line.lineOnPage } });
   }
   const read = readAroundNotes(provisionLines, definition.markedCompilersNotes ?? []);
   words.provisions = read.outside;
@@ -118,7 +124,7 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
  * where none was printed. A note ends at the first closing words after it
  * opens; one that never closes runs to the end.
  */
-function readAroundNotes(lines: { page: number; words: string }[], marks: readonly CompilersNoteMarks[]): { outside: Word[]; notes: Word[] } {
+function readAroundNotes(lines: { page: number; lineOnPage: number; words: string }[], marks: readonly CompilersNoteMarks[]): { outside: Word[]; notes: Word[] } {
   // The run of text, and the offset in it at which each line starts.
   const starts: number[] = [];
   let run = "";
@@ -126,7 +132,14 @@ function readAroundNotes(lines: { page: number; words: string }[], marks: readon
     starts.push(run.length);
     run += `${line.words}\n`;
   }
-  const pageAt = (offset: number) => lines[lastAtOrBefore(starts, offset)]?.page ?? 0;
+  const placeAt = (offset: number): PlaceInText => {
+    const line = lines[lastAtOrBefore(starts, offset)];
+    return { page: line?.page ?? 0, line: line?.lineOnPage ?? 0 };
+  };
+  const wordAt = (word: string, offset: number): Word => {
+    const at = placeAt(offset);
+    return { word, where: `page ${at.page}`, at };
+  };
   // The stretches of the run outside notes, kept touching each other, and the notes.
   const outside: { text: string; from: number }[] = [];
   const notes: Word[] = [];
@@ -143,7 +156,7 @@ function readAroundNotes(lines: { page: number; words: string }[], marks: readon
     outside.push({ text: run.slice(at, opening.index), from: at });
     const close = run.indexOf(opening.marks.closes, opening.index + opening.marks.opens.length);
     const end = close === -1 ? run.length : close + opening.marks.closes.length;
-    for (const word of wordsIn(run.slice(opening.index, end))) notes.push({ word, where: `page ${pageAt(opening.index)}` });
+    for (const word of wordsIn(run.slice(opening.index, end))) notes.push(wordAt(word, opening.index));
     at = end;
   }
   // Words are found in the stretches joined as they stand, so two pieces of a word either side of a note are one word.
@@ -159,7 +172,7 @@ function readAroundNotes(lines: { page: number; words: string }[], marks: readon
   for (const match of joined.matchAll(/\S+/gu)) {
     const stretch = lastAtOrBefore(joinedStarts, match.index);
     const offset = (outside[stretch]?.from ?? 0) + match.index - (joinedStarts[stretch] ?? 0);
-    words.push({ word: match[0], where: `page ${pageAt(offset)}` });
+    words.push(wordAt(match[0], offset));
   }
   return { outside: words, notes };
 }
@@ -185,8 +198,12 @@ function wordsIn(text: string): string[] {
   return text.split(/\s+/u).filter((word) => word !== "");
 }
 
-/** Where the Library's words first part from the second reading's, for the lawyer to find in the PDF. */
-function firstDifference(held: Word[], read: Word[]): string | undefined {
+/**
+ * Where the Library's words first part from the second reading's, for the
+ * lawyer to find in the PDF, with the second reading's page and line there:
+ * its last word's, when the Library goes on after it ends.
+ */
+function firstDifference(held: Word[], read: Word[]): { text: string; at: PlaceInText | undefined } | undefined {
   let i = 0;
   while (i < held.length && i < read.length && held[i].word === read[i].word) i++;
   if (i === held.length && i === read.length) return undefined;
@@ -196,12 +213,12 @@ function firstDifference(held: Word[], read: Word[]): string | undefined {
     return `"${i > CONTEXT ? "… " : ""}${shown}${i + CONTEXT < words.length ? " …" : ""}"`;
   };
   if (i === held.length) {
-    return `the Library ends where the second reading goes on, at ${read[i].where}: ${around(read)}`;
+    return { text: `the Library ends where the second reading goes on, at ${read[i].where}: ${around(read)}`, at: read[i].at };
   }
   if (i === read.length) {
-    return `the Library goes on, in ${held[i].where}, after the second reading ends: ${around(held)}`;
+    return { text: `the Library goes on, in ${held[i].where}, after the second reading ends: ${around(held)}`, at: read.at(-1)?.at };
   }
-  return `${held[i].where} has ${around(held)} where the second reading has, at ${read[i].where}, ${around(read)}`;
+  return { text: `${held[i].where} has ${around(held)} where the second reading has, at ${read[i].where}, ${around(read)}`, at: read[i].at };
 }
 
 // How many words on each side of a difference are shown.
