@@ -1,6 +1,6 @@
 # Adding a body of law
 
-This is the one recipe an agent (Claude Code or Codex) follows to add a statute or regulation to the Library. Claude Code reaches it through the `add-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
+This is the one recipe an agent (Claude Code or Codex) follows to add a body of law to the Library: a law, a code of rules or a regulation, held in full. Claude Code reaches it through the `add-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
 
 Read first: `GLOSSARY.md` (the words used below), ADR 0002 (no model writes primary-source text), ADR 0004 (served text is rebuilt from signed sources), ADR 0006 (the Spanish governs) and ADR 0007 (an agent writes a definition and the lawyer signs it). `library/README.md` says what each folder of the Library holds. The Reglas de Procedimiento Civil (`rpc`) are the worked example: `library/bodies/rpc/definition.json` and `library/sources/rpc/README.md`. They are one body of law among many; copy their shape, never their wording or their assumptions.
 
@@ -8,7 +8,7 @@ Read first: `GLOSSARY.md` (the words used below), ADR 0002 (no model writes prim
 
 You write a **definition**: data that tells the tool how the base PDF is laid out, which lines are no part of any provision, and how its text names other provisions. The tool's fixed rules then split the text, check it word for word against a second reading, and find the cross-references. The lawyer reviews your work on the review page and signs it.
 
-**No agent ever writes a provision's words (ADR 0002).** Every word the Library serves comes from the signed base PDF, read by the tool. You never type, correct, complete, translate or summarise a provision's text into any file, and you never pass the text through a model to clean it up. The only words of the law you copy are the example phrases of cross-reference patterns (step 4), exactly as the text prints them, and the build checks each one against the text.
+**No agent ever writes a provision's words (ADR 0002).** Every word the Library serves comes from the signed base PDF, read by the tool. You never type, correct, complete, translate or summarise a provision's text into any file, and you never pass the text through a model to clean it up. The only words of the law you copy are the example phrases of cross-reference patterns (step 3), exactly as the text prints them, and the build checks each one against the text.
 
 ## The files you may write
 
@@ -41,7 +41,7 @@ process.exitCode = verdict.kind === "verified" ? 0 : 1;
 ' library/sources/<short name>/<base PDF>
 ```
 
-Run it from the repository root. It must print `Verified:` with the fingerprint and the day the lawyer signed it. Anything else (no `.signature.json`, a signature that does not verify, a file that does not match its fingerprint) means stop and tell the lawyer what it printed. Do not go on: the trial build reads only a base PDF whose signed fingerprint verifies (ADR 0004).
+Run it from the repository root. It must print `Verified:` with the fingerprint and the day the lawyer signed it. Anything else (no `.signature.json`, a signature that does not verify, a file that does not match its fingerprint) means stop and tell the lawyer what it printed. Do not go on: the trial build reads only a base PDF whose signed fingerprint verifies (ADR 0004), and checks it again at every run.
 
 ### 2. Read the PDF through poppler, with its layout kept
 
@@ -61,7 +61,7 @@ Write `library/bodies/<short name>/definition.json`. It is data, never a program
 - Patterns are strings. The build compiles them with its own flags; give none. A piece used in several patterns goes once in `patternPieces` and is used as `{{NAME}}`.
 - Any object may carry a `note` for the people who read the file. Use notes to say why a rule is there and which page it comes from.
 - Set-aside rules (`exclusions`, `compilersNotes`, `frontMatter`) each have a `name` that says exactly what the rule takes ("Running header", "Table of contents"), and the narrowest `pages`, `line` or `from` that takes it.
-- `crossReferences`: every pattern has at least one example. **Copy every example phrase from the text, exactly as printed, with the provision it is in as the example's `note`** ("Regla 42.3"). Never invent or tidy an example. `names` gives what the phrase names, as written.
+- `crossReferences`: every pattern has at least one example. **Copy every example phrase from the text, exactly as printed, with the provision it is in as the example's `note`** ("Regla 42.3"). Never invent or tidy an example. `names` gives what the phrase names, as written. A phrase that names another body of law gives that name in `body`, exactly as printed ("Procedimiento Civil de 1979").
 - `definedTerms` may start empty (`[]`).
 - `measureTitles` may give the words a measure's title on the legislature's site names the body of law by, for the amendment watch, where titles name it more loosely than `title` and `citedAs`.
 
@@ -92,7 +92,7 @@ Write `library/sources/<short name>/README.md` beside the base PDF, as `library/
 Commit only the two files, on your own branch, and open a pull request; `npm run check` runs on it. In the pull request and in your report to the lawyer, say:
 
 - the trial build's result, with the number of headings found and the counts of lines each set-aside rule took;
-- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Definitions to review" on `/review`. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it. Name the rules and pages you are least sure of;
+- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Definitions to review" on `/review` while no signed amendment register names its definition and base PDF, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it. Name the rules and pages you are least sure of;
 - any feature of the PDF the definition could not describe, with its page.
 
 The lawyer reviews the definition there and signs; you sign nothing.
