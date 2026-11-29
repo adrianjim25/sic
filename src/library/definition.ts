@@ -55,10 +55,11 @@ export type ParagraphRule =
        * lines that continue it, as "(a) Agencia — Significa…" stands at the
        * left edge with its next lines indented. `hang` is how many columns
        * further right those lines stand than the label. Such a line continues
-       * the inciso, across a page break too. A line that opens with a label
-       * opens an inciso wherever it stands, even at the left edge, where a
-       * sentence may begin: after a heading, or after a line that ends a
-       * sentence. Left out, no inciso hangs.
+       * the inciso, across a page break too, even when it opens with a label,
+       * since a label printed there is a reference wrapped to the next line.
+       * Anywhere else, a line that opens with a label opens an inciso, even
+       * at the left edge, where a sentence may begin: after a heading, or
+       * after a line that ends a sentence. Left out, no inciso hangs.
        *
        * A line without a label that stands where an inciso's lines continue
        * is read as more of that inciso. So where a paragraph's first line is

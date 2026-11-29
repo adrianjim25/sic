@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cp } from "node:fs/promises";
+import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,10 +16,17 @@ import { signChangedBaseText } from "../fixtures/passphrase.ts";
 
 const MERCADOS = fileURLToPath(new URL("../fixtures/layout-library/bodies/mercados", import.meta.url));
 
-const library = await copyOfFixture();
-await cp(MERCADOS, join(library, "bodies", "mercados"), { recursive: true });
-await signChangedBaseText(library, "mercados", join(library, "bodies", "mercados", "texto.txt"));
-const built = await buildLibrary(library);
+/** The fixture library with mercados copied in, its text perhaps changed, and signed with the test passphrase. */
+async function libraryWithMercados(change: (text: string) => string = (text) => text): Promise<string> {
+  const library = await copyOfFixture();
+  await cp(MERCADOS, join(library, "bodies", "mercados"), { recursive: true });
+  const baseText = join(library, "bodies", "mercados", "texto.txt");
+  await writeFile(baseText, change(await readFile(baseText, "utf8")));
+  await signChangedBaseText(library, "mercados", baseText);
+  return library;
+}
+
+const built = await buildLibrary(await libraryWithMercados());
 const mercados = built.library.bodiesOfLaw.find((body) => body.shortName === "mercados");
 const report = built.checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados");
 
@@ -88,4 +95,33 @@ test("the fixture bodies of law, whose text does not hang, split as before", () 
       ["riego", undefined, true],
     ],
   );
+});
+
+// A reference wrapped after an abbreviation, on the second page, whose lines stand a column further right.
+const LAST_LINE = " (b) El Alcalde podrá extender el horario en días de fiesta.\n";
+const WRAPPED = "\n Sección 1.4.- Remisión.\n (a) Véase el apartado Núm.\n     (b) del reglamento.\n";
+
+async function remision(change: (text: string) => string): Promise<Paragraph[] | undefined> {
+  const { library: rebuilt, checkReport } = await buildLibrary(await libraryWithMercados(change));
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.problem, undefined);
+  return rebuilt.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4")?.text;
+}
+
+test("a label printed where a hanging inciso's lines continue continues it, though the line before ends with an abbreviation's period", async () => {
+  const added = (text: string) => {
+    assert.equal(text.split(LAST_LINE).length, 2);
+    return text.replace(LAST_LINE, () => LAST_LINE + WRAPPED);
+  };
+  assert.deepEqual(await remision(added), [{ inciso: "(a)", depth: 0, words: "(a) Véase el apartado Núm. (b) del reglamento." }]);
+});
+
+test("after a wrapped reference, a real label at the inciso's own column opens the next inciso", async () => {
+  const added = (text: string) => {
+    assert.equal(text.split(LAST_LINE).length, 2);
+    return text.replace(LAST_LINE, () => `${LAST_LINE}${WRAPPED} (b) Otro.\n`);
+  };
+  assert.deepEqual(await remision(added), [
+    { inciso: "(a)", depth: 0, words: "(a) Véase el apartado Núm. (b) del reglamento." },
+    { inciso: "(b)", depth: 0, words: "(b) Otro." },
+  ]);
 });

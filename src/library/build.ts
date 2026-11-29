@@ -676,9 +676,12 @@ function splitBodyOfLaw(
     }
     current.lastPage = line.page;
     const last = current.paragraphs.at(-1);
-    // A line at the indent a hanging inciso continues at continues it.
+    // A line at the indent a hanging inciso continues at continues it, even
+    // one that opens with a label: a hanging inciso's own label stands
+    // further left, so a label printed there is a wrapped reference, as in
+    // "Véase el apartado Núm." followed by "(b) del reglamento."
     const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
-    const starts = opensInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
+    const starts = !continuesHanging && (opensInciso || (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
     if (starts || !last) {
       current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}) });
     } else last.lines.push(line.words);
