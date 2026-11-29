@@ -23,6 +23,7 @@
 // and an additions change never takes the suggestions file's lock, so two
 // such changes never wait on each other.
 
+import { constants } from "node:fs";
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
@@ -210,15 +211,30 @@ export class PlainFiles<T> {
     return this.parsed(await this.readText(shortName));
   }
 
-  /** What the file says: its text, that it is missing, or why it could not be read; and that, as remembered. */
+  /**
+   * What the file says: its text, that it is missing, or why it could not be
+   * read; and that, as remembered. Only a plain file is read. It is opened
+   * without waiting and what was opened is checked, so a special file put in
+   * its place, such as a named pipe, is reported as unreadable at once and
+   * never holds up the reads and changes queued behind it (#77), as the kept
+   * copies already guard against (kept-copies.ts).
+   */
   private async readText(shortName: string): Promise<FileText> {
+    let file;
     try {
-      const text = await readFile(this.pathOf(shortName), "utf8");
+      file = await open(this.pathOf(shortName), constants.O_RDONLY | constants.O_NONBLOCK);
+    } catch (error) {
+      return isObject(error) && error.code === "ENOENT" ? { kind: "missing", seen: "missing" } : notRead(error);
+    }
+    try {
+      // What was opened is checked, not the name, so the file cannot be swapped between the check and the read.
+      if (!(await file.stat()).isFile()) return notRead("it is not a plain file, so it was not read");
+      const text = await file.readFile("utf8");
       return { kind: "text", text, seen: textSeen(text) };
     } catch (error) {
-      if (isObject(error) && error.code === "ENOENT") return { kind: "missing", seen: "missing" };
-      const reason = `${error instanceof Error ? error.message : error}.`;
-      return { kind: "not read", reason, seen: `not read: ${reason}` };
+      return notRead(error);
+    } finally {
+      await file.close();
     }
   }
 
@@ -237,6 +253,12 @@ export class PlainFiles<T> {
 
 /** What a file says, read from the disk and not yet parsed. */
 type FileText = { seen: string } & ({ kind: "text"; text: string } | { kind: "missing" } | { kind: "not read"; reason: string });
+
+/** A file that could not be read, with why: an error's message, or the tool's own words. */
+function notRead(why: unknown): FileText {
+  const reason = `${why instanceof Error ? why.message : why}.`;
+  return { kind: "not read", reason, seen: `not read: ${reason}` };
+}
 
 /** What a file that holds `text` said, as PlainFiles remembers it. */
 function textSeen(text: string): string {

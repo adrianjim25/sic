@@ -16,7 +16,8 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -206,4 +207,44 @@ test("an additions file damaged after start is reported on the next page load, a
   const mended = await readerPage(first);
   assert.doesNotMatch(visibleText(mended), /Your additions file for this body of law could not be read/);
   assert.ok(visibleText(cardOf(mended, "huertos 6")).includes(NOTE));
+});
+
+test("an additions file replaced by a named pipe after start is reported as unreadable, and nothing else waits on it", async (t) => {
+  const { library, first, second } = await twoCopies(t);
+  await submit(second, "huertos 6", "add-note", { text: NOTE });
+  await submit(second, "riego 3", "add-note", { text: RIEGO_NOTE });
+  const agent = await connect(first, t);
+  assert.ok(visibleText(cardOf(await readerPage(first), "huertos 6")).includes(NOTE));
+
+  // A named pipe with no writer, which a plain read would wait on for ever.
+  const file = join(library, "additions", "huertos.json");
+  await rm(file);
+  execFileSync("mkfifo", [file]);
+  const quickly = { signal: AbortSignal.timeout(10_000) };
+
+  const response = await fetch(first.url, quickly);
+  assert.equal(response.status, 200);
+  const page = await response.text();
+  assert.match(visibleText(page), /Your additions file for this body of law could not be read: it is not a plain file, so it was not read\. None of its additions are shown, and it will not be changed until it can be read\./);
+  assert.ok(!visibleText(cardOf(page, "huertos 6")).includes(NOTE), "nothing from the pipe's body of law is shown");
+  assert.ok(visibleText(cardOf(page, "riego 3")).includes(RIEGO_NOTE), "the other body of law's additions are still shown");
+
+  // Agent access answers at once, for both bodies of law.
+  const huertos = await agent.callTool({ name: "get_provision", arguments: { address: "huertos 6" } }, undefined, { timeout: 5_000 });
+  const riego = await agent.callTool({ name: "get_provision", arguments: { address: "riego 3" } }, undefined, { timeout: 5_000 });
+  const noteIn = (result: typeof huertos) => (JSON.parse(String((Array.isArray(result.content) ? result.content : [])[0]?.text)) as ProvisionAnswer).lawyersAdditions.note;
+  assert.equal(noteIn(huertos), null);
+  assert.equal(noteIn(riego), RIEGO_NOTE);
+
+  // A change to the other body of law's additions is made; one to the pipe's is refused, and the pipe is left as it is.
+  const riegoCard = cardOf(await readerPage(first), "riego 3");
+  const edit = formOn(riegoCard, "edit-note");
+  edit.fields.set("text", "Nota de riego, corregida.");
+  const edited = await fetch(new URL(edit.action, first.url), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(first.url) }, body: edit.fields, redirect: "manual", ...quickly });
+  assert.equal(edited.status, 303);
+  const add = formOn(cardOf(await readerPage(first), "huertos 5"), "add-note");
+  add.fields.set("text", "Una nota nueva.");
+  const refused = await fetch(new URL(add.action, first.url), { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(first.url) }, body: add.fields, redirect: "manual", ...quickly });
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /The additions file for huertos could not be read: it is not a plain file, so it was not read\. It is left as it is, and nothing was changed\./);
 });
