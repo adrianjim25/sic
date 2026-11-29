@@ -22,7 +22,7 @@
 
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, rename, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { isLine } from "./attached.ts";
@@ -73,6 +73,18 @@ export function keptCopyOf(value: unknown): KeptCopy | undefined {
   return { from: value.from, fetchedOn: value.fetchedOn, sha256: value.sha256 };
 }
 
+/**
+ * A fetched PDF written beside the kept copies but not yet kept: kept once
+ * what names it has been recorded, or discarded. Discarding removes only
+ * the staged file, never a copy already kept under the same fingerprint,
+ * which a pinned case or another suggestion may name.
+ */
+export interface StagedCopy {
+  sha256: string;
+  keep(): Promise<void>;
+  discard(): Promise<void>;
+}
+
 export class KeptCopies {
   private readonly folder: string;
   /**
@@ -91,17 +103,33 @@ export class KeptCopies {
 
   /** Keeps a fetched PDF, named by its fingerprint, and returns that fingerprint. */
   async keep(bytes: Buffer): Promise<string> {
+    const staged = await this.stage(bytes);
+    await staged.keep();
+    return staged.sha256;
+  }
+
+  /**
+   * Writes a fetched PDF whole beside the kept copies, under a name of its
+   * own, to be kept once what names it is recorded (issue #71). Each write has
+   * its own staged file: two fetches of the same opinion at once write the
+   * same bytes, and neither may move the other's away.
+   */
+  async stage(bytes: Buffer): Promise<StagedCopy> {
     const sha256 = sha256Of(bytes);
     await mkdir(this.folder, { recursive: true });
     const path = this.pathOf(sha256);
-    // Written whole and then moved into place, so a copy is never left half written. Each write has its own
-    // temporary file: two pins of the same opinion at once write the same bytes, and neither may move the other's away.
-    const temporary = `${path}.${randomUUID()}.writing`;
-    await writeFile(temporary, bytes);
-    await rename(temporary, path);
-    this.checked.delete(sha256);
-    await this.check([sha256]);
-    return sha256;
+    const staged = `${path}.${randomUUID()}.writing`;
+    await writeFile(staged, bytes);
+    return {
+      sha256,
+      // Moved into place whole, so a copy is never left half written.
+      keep: async () => {
+        await rename(staged, path);
+        this.checked.delete(sha256);
+        await this.check([sha256]);
+      },
+      discard: () => rm(staged, { force: true }),
+    };
   }
 
   /** The copy's bytes, only if they still have the fingerprint they were kept under. */

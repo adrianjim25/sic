@@ -21,12 +21,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { inventedPdf, withRevision } from "./opinion-pdf.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const FROM_THE_READER = (url: string) => ({ origin: new URL(url).origin, "sec-fetch-site": "same-origin" });
 
-/** An invented opinion, as small as a PDF can be and still start like one. */
-const OPINION = Buffer.from("%PDF-1.4\n% Comunidad Los Huertos v. Junta de Riego, opinión inventada\n%%EOF\n", "latin1");
+/** An invented opinion, as small as a whole PDF can be. */
+const OPINION = inventedPdf("Comunidad Los Huertos v. Junta de Riego, opinión inventada");
 const OPINION_SHA256 = createHash("sha256").update(OPINION).digest("hex");
 
 const OPINION_PATH = "/ts/2026/2026tspr41.pdf";
@@ -428,7 +429,7 @@ test("a PDF that arrives without its end, though the answer is complete, is not 
   assert.equal((await open(tool)).status, 502);
   const tray = trayOf(cardOf(await readerPage(tool), "huertos 6"));
   assert.ok(
-    tray.detail.includes(`The opinion's PDF could not be fetched: the file the site sent is not a whole PDF: it does not end with a PDF's end-of-file mark. ${CANNOT_BE_ACCEPTED}`),
+    tray.detail.includes(`The opinion's PDF could not be fetched: the file the site sent is not a whole PDF: its end is missing or cut short. ${CANNOT_BE_ACCEPTED}`),
     tray.detail,
   );
   assert.match(tray.html, /<button\b[^>]*>Try again<\/button>/);
@@ -471,7 +472,7 @@ test("a fetch that ends after the suggestion's link was corrected by hand is not
   let release = () => {};
   const after = new Promise<void>((resolve) => (release = resolve));
   const CORRECTED_PATH = "/ts/2026/2026tspr41-corregida.pdf";
-  const CORRECTED = Buffer.from("%PDF-1.4\n% la opinión corregida\n%%EOF\n", "latin1");
+  const CORRECTED = inventedPdf("la opinión corregida");
   const CORRECTED_SHA256 = createHash("sha256").update(CORRECTED).digest("hex");
   const site = await standIn(t, { [OPINION_PATH]: { after, pdf: OPINION }, [CORRECTED_PATH]: CORRECTED });
   const { tool, library } = await toolWith(t, site);
@@ -489,6 +490,7 @@ test("a fetch that ends after the suggestion's link was corrected by hand is not
   assert.match(visibleText(await response.text()), /The suggestion of 2026 TSPR 41 was changed while its opinion was being fetched, so what was fetched is not recorded on it\. Open it again\./);
   const [stale] = await storedCases(library);
   assert.equal(stale.keptCopy, undefined, "the old document is not attached to the corrected suggestion");
+  assert.deepEqual(await readdir(join(library, "additions", "opinions")).catch(() => []), [], "nothing fetched for it is left on disk");
   assert.equal(stale.noCopyBecause, undefined);
   assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 404, "the stale copy is not served");
 
@@ -498,4 +500,46 @@ test("a fetch that ends after the suggestion's link was corrected by hand is not
   assert.deepEqual(site.requests.map((r) => r.path), [OPINION_PATH, CORRECTED_PATH]);
   const [kept] = await storedCases(library);
   assert.deepEqual(kept.keptCopy, { from: `https://dts.poderjudicial.pr${CORRECTED_PATH}`, fetchedOn: todayHere(), sha256: CORRECTED_SHA256 });
+  assert.deepEqual(await readdir(join(library, "additions", "opinions")), [`${CORRECTED_SHA256}.pdf`], "only the copy recorded is kept");
+});
+
+test("a PDF is kept only when its last revision ends whole: its last startxref leads to a cross-reference section, then %%EOF", async (t) => {
+  const answers: Record<string, Answer> = {};
+  const site = await standIn(t, answers);
+  const { tool, library } = await toolWith(t, site);
+
+  const twoRevisions = withRevision(withRevision(inventedPdf("una opinión revisada dos veces"), "table"), "stream");
+  const lastSection = twoRevisions.lastIndexOf("2 0 obj");
+  const cases: { what: string; pdf: Buffer; kept: boolean }[] = [
+    { what: "several revisions, the last with a cross-reference stream", pdf: twoRevisions, kept: true },
+    { what: "a revision with a cross-reference table", pdf: withRevision(inventedPdf("una opinión revisada"), "table"), kept: true },
+    { what: "spaces, line breaks and NUL bytes after %%EOF", pdf: Buffer.concat([inventedPdf("una opinión con espacio al final"), Buffer.from(" \r\n\0\0\n", "latin1")]), kept: true },
+    { what: "its last revision cut off in its cross-reference section", pdf: twoRevisions.subarray(0, lastSection + 20), kept: false },
+    { what: "its last %%EOF missing", pdf: twoRevisions.subarray(0, twoRevisions.lastIndexOf("%%EOF")), kept: false },
+    { what: "its last startxref leading to no cross-reference section", pdf: Buffer.from(twoRevisions.toString("latin1").replace(/startxref\n\d+\n%%EOF\n$/, "startxref\n5\n%%EOF\n"), "latin1"), kept: false },
+    { what: "its last startxref leading past its end", pdf: Buffer.from(twoRevisions.toString("latin1").replace(/startxref\n\d+\n%%EOF\n$/, "startxref\n999999\n%%EOF\n"), "latin1"), kept: false },
+  ];
+  for (const [i, { what, pdf, kept }] of cases.entries()) {
+    const path = `/ts/2026/2026tspr${50 + i}.pdf`;
+    answers[path] = pdf;
+    const citation = `2026 TSPR ${50 + i}`;
+    await suggest(tool, t, { citation, opinion_link: `https://dts.poderjudicial.pr${path}` });
+    const response = await fetch(new URL("/suggestions/open", tool.url), {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", ...FROM_THE_READER(tool.url) },
+      body: new URLSearchParams({ identity: IDENTITY, citation }),
+      redirect: "manual",
+    });
+    const stored = (await storedCases(library)).find((c) => c.citation === citation);
+    if (kept) {
+      const sha256 = createHash("sha256").update(pdf).digest("hex");
+      assert.equal(response.headers.get("location"), `/?shown=${sha256}#huertos-6`, what);
+      assert.deepEqual(await readFile(join(library, "additions", "opinions", `${sha256}.pdf`)), pdf, what);
+    } else {
+      assert.equal(response.status, 502, what);
+      assert.equal(stored?.noCopyBecause, "the file the site sent is not a whole PDF: its end is missing or cut short.", what);
+      assert.equal(stored?.keptCopy, undefined, what);
+    }
+  }
+  assert.equal((await readdir(join(library, "additions", "opinions"))).length, 3, "only the three whole PDFs are kept");
 });

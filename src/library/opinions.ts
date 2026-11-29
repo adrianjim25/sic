@@ -9,8 +9,12 @@
 // A file is kept only when it arrived whole (CODING_STANDARDS.md, "A read
 // from outside is whole, or it fails"): the connection did not end early,
 // every byte an uncompressed answer announced arrived, and the file starts as
-// a PDF starts and ends with a PDF's end-of-file mark.
-// No more of the PDF than that is read; the tool does not parse opinions.
+// a PDF starts and ends as a whole PDF ends. Its last revision ends with
+// "startxref", the place where its last cross-reference section begins, and
+// "%%EOF", and that place does begin one. A revision added later and cut off
+// therefore fails, even though an earlier revision's end is still in the
+// file. No more of the PDF than that is read; the tool does not parse
+// opinions.
 //
 // Every reason a fetch fails is one short line, made from the tool's own
 // words and the address, so it can be kept in the additions file.
@@ -34,8 +38,10 @@ export const LARGEST_OPINION = 50 * 1024 * 1024;
 const LONGEST_FETCH_MS = 30_000;
 /** How many times a site may send the tool on to another address. */
 const MOST_REDIRECTS = 5;
-/** How far from a PDF's end its end-of-file mark may be, after any trailing spaces and line breaks. Readers look this far. */
-const END_MARK_WITHIN = 1024;
+/** The longest stretch at a PDF's end that holds its last "startxref", its number and "%%EOF". */
+const PDF_END_WITHIN = 1024;
+/** Spaces, tabs, line breaks, form feeds and NUL bytes, which may follow a PDF's "%%EOF". */
+const AFTER_THE_END = new Set([0x20, 0x09, 0x0a, 0x0d, 0x0c, 0x00]);
 
 /** What fetching an opinion came to: its bytes and the address they came from, after any move within the two sites; or why there are none. */
 export type Fetched = { kind: "fetched"; bytes: Buffer; from: string } | { kind: "not fetched"; reason: string };
@@ -113,7 +119,7 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
         return { kind: "not fetched", reason: "the site's answer was cut short: fewer bytes arrived than it said it would send." };
       }
       if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return { kind: "not fetched", reason: "what the site sent is not a PDF, so there is no opinion file at that address: it may be a page about the case, not the opinion itself." };
-      if (!endsAsAPdfEnds(bytes)) return { kind: "not fetched", reason: "the file the site sent is not a whole PDF: it does not end with a PDF's end-of-file mark." };
+      if (!endsAsAPdfEnds(bytes)) return { kind: "not fetched", reason: "the file the site sent is not a whole PDF: its end is missing or cut short." };
       return { kind: "fetched", bytes, from: current };
     }
     return { kind: "not fetched", reason: `the site sent the tool on more than ${MOST_REDIRECTS} times.` };
@@ -174,9 +180,20 @@ function isShorterThanAnnounced(response: Response, bytes: Buffer): boolean {
   return announced !== null && /^\d+$/.test(announced.trim()) && encoding === "identity" && bytes.length < Number(announced);
 }
 
-/** Whether a PDF's end-of-file mark, %%EOF, is in its last stretch, after any trailing spaces and line breaks. */
+/**
+ * Whether a PDF ends as a whole one does. Apart from trailing spaces, line
+ * breaks and NUL bytes, its last bytes are "startxref", a number, a line
+ * break and "%%EOF"; and the number is a place earlier in the file where a
+ * cross-reference section begins: "xref", or an object header such as
+ * "12 0 obj", which begins a cross-reference stream.
+ */
 function endsAsAPdfEnds(bytes: Buffer): boolean {
   let end = bytes.length;
-  while (end > 0 && [0x20, 0x09, 0x0a, 0x0d, 0x0c, 0x00].includes(bytes[end - 1])) end--;
-  return bytes.subarray(Math.max(0, end - END_MARK_WITHIN), end).includes("%%EOF");
+  while (end > 0 && AFTER_THE_END.has(bytes[end - 1])) end--;
+  const start = Math.max(0, end - PDF_END_WITHIN);
+  const last = /startxref[ \t\r\n\f\0]+(\d{1,15})[ \t\f\0]*(?:\r\n|\r|\n)[ \t\f\0]*%%EOF$/.exec(bytes.subarray(start, end).toString("latin1"));
+  if (!last) return false;
+  const section = Number(last[1]);
+  if (section >= start + last.index) return false;
+  return /^[ \t\r\n\f\0]*(?:xref|\d+[ \t\r\n\f\0]+\d+[ \t\r\n\f\0]+obj)/.test(bytes.subarray(section, section + 64).toString("latin1"));
 }

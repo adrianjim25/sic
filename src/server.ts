@@ -27,7 +27,7 @@ import { CANNOT_BE_ACCEPTED_UNSEEN, type Opened, type Suggestions } from "./libr
 import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
 import { isLine } from "./library/attached.ts";
 import type { Change } from "./library/plain-files.ts";
-import { isFingerprint } from "./library/kept-copies.ts";
+import { isFingerprint, type StagedCopy } from "./library/kept-copies.ts";
 import { fetchOpinion } from "./library/opinions.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
@@ -462,16 +462,29 @@ export async function serve(
       const fetched = await fetchOpinion(suggested.link, options.opinionStandIn);
       // The kept copy names the address its bytes came from, which a site may have moved from the link; the link stays the agent's.
       // An address longer than any link the tool keeps cannot be recorded, so nothing is kept from it.
+      // The PDF is staged, and kept only once the suggestion is recorded as naming it, so a fetch that is
+      // not recorded leaves nothing behind in the kept copies.
       let opened: Opened;
+      let staged: StagedCopy | undefined;
       if (fetched.kind !== "fetched") opened = { noCopyBecause: fetched.reason };
       else if (!isLine(fetched.from, CASE_LIMITS.link)) opened = { noCopyBecause: `the site sent the tool on to an address longer than ${CASE_LIMITS.link} characters, which it does not keep.` };
-      else opened = { keptCopy: { from: fetched.from, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) } };
-      // Recorded only if the suggestion still has the link this fetch started from.
-      const change = await suggestions.recordOpened(on.body.shortName, identity, suggested.citation, suggested.link, opened);
-      // A copy kept for a suggestion that is then gone stays where it is, served only while something names it.
-      if (change.kind === "refused") return refuse(change.status, change.reason, on);
+      else {
+        staged = await additions.keptCopies.stage(fetched.bytes);
+        opened = { keptCopy: { from: fetched.from, fetchedOn: today(), sha256: staged.sha256 } };
+      }
+      let change: Change;
+      try {
+        // Recorded only if the suggestion still has the link this fetch started from.
+        change = await suggestions.recordOpened(on.body.shortName, identity, suggested.citation, suggested.link, opened);
+      } catch (error) {
+        await staged?.discard();
+        throw error;
+      }
       // Another copy of the tool may have recorded its own copy first; that one stands, and is the one shown.
-      const recorded = suggestions.pendingCase(identity, suggested.citation)?.keptCopy;
+      const recorded = change.kind === "made" ? suggestions.pendingCase(identity, suggested.citation)?.keptCopy : undefined;
+      if (staged && recorded?.sha256 === staged.sha256) await staged.keep();
+      else await staged?.discard();
+      if (change.kind === "refused") return refuse(change.status, change.reason, on);
       if (recorded) return shownAt(recorded.sha256);
       const reason = "noCopyBecause" in opened ? opened.noCopyBecause : "the copy kept could not be recorded.";
       return refuse(
