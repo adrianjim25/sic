@@ -14,6 +14,10 @@ _Avoid_: platform, corpus, database, store
 One instrument held in full, such as the Reglas de Procedimiento Civil de Puerto Rico.
 _Avoid_: corpus, code, statute (as a general name)
 
+**Definition**:
+What the tool is told about one body of law's base text: how its headings and numbers are printed, which lines are no part of its provisions, and how its text names other provisions. An agent may write it; the lawyer's signature on the amendment register covers it.
+_Avoid_: config, template, parser, layout file
+
 **Provision**:
 A numbered unit of a body of law that has text of its own and is cited by its number, such as Regla 47, Regla 52.2 or Sección 3.15 of the LPAU.
 _Avoid_: section, rule entry, article (as a general name)
@@ -103,6 +107,14 @@ _Avoid_: sign-off, review (for the record itself), acceptance
 **Hand-applied text**:
 A provision's words taken from an approved amendment record instead of the base text. The lawyer's approval is its only check.
 _Avoid_: patched text, manual edit
+
+**Trial build**:
+A run of the build for one body of law that is not yet served, before its amendment register is signed. It vouches for nothing and serves nothing; it shows whether the definition splits the base text and passes the checks.
+_Avoid_: dry run, preview, test build
+
+**Page check**:
+A comparison, in order, of what OCR sees on each page of a base PDF with the words read from it, which flags the pages the lawyer must compare by eye. The OCR's words are never the Library's text.
+_Avoid_: OCR check, coverage check, visual check
 
 ### Where it is read
 
