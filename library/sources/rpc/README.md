@@ -14,4 +14,4 @@ Which issue uses which file:
 - The Spanish PDF: #7 splits it into provisions, #8 runs the mechanical check over it, and #10 shows its page beside each card.
 - The English PDF: #5 (English text).
 
-The build reads only `library/bodies/`. `library/bodies/rpc/definition.ts` names the Spanish PDF, so the build reads it at every start. Nothing names the English PDF yet.
+The build reads only `library/bodies/`. `library/bodies/rpc/definition.json` names the Spanish PDF, so the build reads it at every start. Nothing names the English PDF yet.
