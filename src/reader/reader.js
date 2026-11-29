@@ -291,3 +291,23 @@ import("/side-panel.js").then(
   },
   () => console.warn("The side panel's module did not load; the panel follows the reading line only."),
 );
+
+// A definition's review page follows its page check while it runs (issue #89), reading its section again until
+// the check ends. The section says where its progress is read.
+const followPageCheck = async () => {
+  for (;;) {
+    const section = document.querySelector("section.page-check[data-running]");
+    const progress = section?.dataset.progress;
+    if (!section || !progress) return;
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    let answer;
+    try {
+      answer = await fetch(progress, { cache: "no-store" });
+    } catch {
+      continue;
+    }
+    if (!answer.ok) return;
+    section.outerHTML = await answer.text();
+  }
+};
+void followPageCheck();

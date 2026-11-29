@@ -18,6 +18,10 @@
 // is pinned in the lawyer's additions, and a suggested also-read link (issue
 // #73) becomes the lawyer's own also-read link, made as any other is; then the
 // suggestion is marked as accepted. Either kind may be dismissed instead.
+// On a definition's review page the lawyer marks each page the page check
+// flagged as compared (issue #89): that mark is held in this process's memory
+// only, by the owner's choice on #80, and is refused unless it comes from the
+// Reader's own pages like every other write.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -39,8 +43,9 @@ import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
-import { basePdfPage, bodiesToReview, readForDefinitionReview } from "./library/definition-review.ts";
-import { renderDefinitionReviewPage } from "./reader/definition-review.ts";
+import { basePdfPage, bodiesToReview, readForDefinitionReview, verifiedBasePdf } from "./library/definition-review.ts";
+import { PageChecks } from "./library/page-check.ts";
+import { definitionReviewPathOf, flaggedPageAnchorOf, renderDefinitionReviewPage, renderPageCheck, type PageCheckOnPage } from "./reader/definition-review.ts";
 import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
@@ -127,6 +132,8 @@ export async function serve(
   const sidePanelScript = await readFile(SIDE_PANEL_SCRIPT, "utf8");
   const answerAgentRequest = agentAccess(build, watch, additions, suggestions);
   const numbering = numberingFingerprintOf(build);
+  // The page check of each body of law under review, and the lawyer's marks, for as long as the tool runs (issue #89).
+  const pageChecks = new PageChecks();
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (!fromThisMachine(request)) {
@@ -145,6 +152,15 @@ export async function serve(
         return;
       }
       void approve(request, response, { shortName: approving[1], name: approving[2] });
+      return;
+    }
+    const markingPage = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/page-check\/compared$/.exec(target.pathname);
+    if (markingPage) {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void markPageCompared(request, response, markingPage[1]);
       return;
     }
     const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add)$/.exec(target.pathname);
@@ -208,17 +224,20 @@ export async function serve(
     const path = target.pathname;
     const reviewing = /^\/review\/([^/]+)\/([^/]+)(?:\/scan\/([1-9]\d{0,4})\.png)?$/.exec(path);
     const opinion = /^\/opinion\/([0-9a-f]{64})\.pdf$/.exec(path);
-    const reviewingDefinition = /^\/definition-review\/([^/]+)(?:\/page\/([1-9]\d{0,4})\.png)?$/.exec(path);
+    const reviewingDefinition = /^\/definition-review\/([^/]+)(?:\/page\/([1-9]\d{0,4})\.png|\/(page-check))?$/.exec(path);
     if (path === "/review") {
       void answerOrReportFailure(response, "the list of things to review", async () =>
         send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), await bodiesToReview(libraryDir), registers)),
       );
     } else if (reviewingDefinition) {
       const shortName = reviewingDefinition[1];
+      const pdf = target.searchParams.get("pdf") ?? "";
       void answerOrReportFailure(response, "a definition's review page", () =>
-        reviewingDefinition[2] === undefined
-          ? showDefinitionReview(response, shortName)
-          : showBasePdfPage(response, shortName, target.searchParams.get("pdf") ?? "", Number(reviewingDefinition[2])),
+        reviewingDefinition[2] !== undefined
+          ? showBasePdfPage(response, shortName, pdf, Number(reviewingDefinition[2]))
+          : reviewingDefinition[3] !== undefined
+            ? showPageCheckProgress(response, shortName, pdf)
+            : showDefinitionReview(response, shortName),
       );
     } else if (reviewing) {
       const named = { shortName: reviewing[1], name: reviewing[2] };
@@ -308,10 +327,31 @@ export async function serve(
   };
 
   // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).
+  // Opening it starts the page check of the base PDF it shows, unless one of those bytes is running or finished (issue #89).
   const showDefinitionReview = async (response: ServerResponse, shortName: string) => {
     const read = await readForDefinitionReview(libraryDir, shortName);
     if (read.kind === "not offered") return send(response, 404, "text/plain; charset=utf-8", "No definition of that body of law is offered for review.\n");
-    send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, registers));
+    const baseText = read.review.baseText;
+    let pageCheck: PageCheckOnPage = { kind: "none", why: "The page check runs once the base PDF's signature verifies." };
+    if (baseText?.isPdf) {
+      const pdf = await verifiedBasePdf(libraryDir, shortName, baseText.sha256);
+      if (pdf.kind === "none") pageCheck = { kind: "none", why: `The page check cannot read the base PDF. ${pdf.why}` };
+      else {
+        await pageChecks.open(shortName, baseText.sha256, pdf.bytes);
+        const state = pageChecks.stateOf(shortName, baseText.sha256);
+        if (state) pageCheck = { kind: "state", state };
+      }
+    }
+    send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, pageCheck, registers));
+  };
+
+  // The page check's section alone, for the review page's script to follow it while it runs. It starts nothing.
+  const showPageCheckProgress = async (response: ServerResponse, shortName: string, sha256: string) => {
+    const state = pageChecks.stateOf(shortName, sha256);
+    if (!state) return send(response, 404, "text/plain; charset=utf-8", "No page check of that base PDF is held. Open the review page again.\n");
+    const read = await readForDefinitionReview(libraryDir, shortName);
+    const file = read.kind === "review" ? read.review.baseText?.file : undefined;
+    send(response, 200, "text/html; charset=utf-8", renderPageCheck(shortName, { file: file ?? "the base PDF", sha256, isPdf: true }, { kind: "state", state }));
   };
 
   // A page of the base PDF the review page showed, only from bytes with the fingerprint it showed, which the lawyer signed.
@@ -351,6 +391,34 @@ export async function serve(
       return send(response, 404, "text/plain; charset=utf-8", "No such page of the scan.\n");
     }
     send(response, 200, "image/png", await renderPdfPage(review.scan.bytes, page));
+  };
+
+  /**
+   * Marks a page the page check flagged as compared, for the base PDF the
+   * review page showed (issue #89). The mark is held in memory only, and
+   * returns the lawyer to that page on the review page.
+   */
+  const markPageCompared = async (request: IncomingMessage, response: ServerResponse, shortName: string) => {
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. No page was marked.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return send(response, 415, "text/plain; charset=utf-8", "The mark did not come from the review page's form. No page was marked.\n");
+      }
+      const form = await formOf(request);
+      if (form === undefined) return send(response, 413, "text/plain; charset=utf-8", "The mark sent more than the review page's form holds. No page was marked.\n");
+      const page = Number(form.get("page") ?? "");
+      const outcome = Number.isInteger(page) ? pageChecks.markCompared(shortName, form.get("pdf") ?? "", page) : { kind: "refused" as const, why: "The form named no page." };
+      if (outcome.kind === "refused") return send(response, 409, "text/plain; charset=utf-8", `${outcome.why} No page was marked.\n`);
+      response.writeHead(303, { location: `${definitionReviewPathOf(shortName)}#${flaggedPageAnchorOf(page)}`, "cache-control": "no-store" }).end();
+    } catch (error) {
+      console.error(`Marking a page of ${shortName} as compared failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The page could not be marked.\n");
+      else response.destroy();
+    }
   };
 
   /**
