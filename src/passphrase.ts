@@ -22,8 +22,7 @@ import { relative, resolve } from "node:path";
 import { setUpKeys, SHORTEST_PASSPHRASE, KEY_FILE } from "./library/keys.ts";
 import { fingerprintOf, signBaseText } from "./library/signed-base-text.ts";
 import { readBodyOfLawForRegister } from "./library/build.ts";
-import type { RegisterContents } from "./library/register.ts";
-import { describeTouch, readThroughHistory, readRegisterDraft, signRegister } from "./library/register.ts";
+import { describeLaw, readThroughHistory, readRegisterDraft, registerToSign, signRegister } from "./library/register.ts";
 import { calendarDate } from "./library/calendar.ts";
 import { approveRecord, readAmendmentRecord, scanFingerprintOf } from "./library/amendments.ts";
 import { visible } from "./library/showable.ts";
@@ -103,29 +102,20 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   const body = await readBodyOfLawForRegister(libraryDir, shortName);
   if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
 
-  // The identity history is kept for good once written (issue #1, "Addresses and provision identity").
-  const identities = draft.identities ?? body.addresses.map((address) => `${address} from ${body.source}`);
-  const register: RegisterContents = {
-    bodyOfLaw: shortName,
-    number: (draft.number ?? 0) + 1,
-    signedOn: calendarDate(new Date()),
-    baseTexts: { es: { file: body.file, sha256: body.sha256 } },
-    laws: draft.laws,
-    identities,
-  };
+  const register = registerToSign(draft, shortName, body, calendarDate(new Date()));
   const history = readThroughHistory(register, body.language, body.addresses, body.source);
   if (history.kind === "problem") return refuse(`${history.problem} Nothing was signed.`);
 
   const laws = register.laws.map((law) => {
-    const included = law.includedInBaseText[body.language] ? `in the ${body.language} base text` : `not in the ${body.language} base text`;
-    return `    ${law.law}, ${included}: ${law.touches.map(describeTouch).join("; ")}\n      ${law.link}`;
+    const { touches, link } = describeLaw(law, body.language);
+    return `    ${touches}\n      ${link}`;
   });
   console.error(
     [
       `Signing the amendment register of ${shortName} (${body.title})`,
       `  Register number: ${register.number}, signed on ${register.signedOn}`,
       `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}`,
-      `  Provision identities: ${identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
+      `  Provision identities: ${register.identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
       laws.length === 0 ? "  Laws: none" : `  Laws (${laws.length}), latest last:\n${laws.join("\n")}`,
     ]
       .join("\n")

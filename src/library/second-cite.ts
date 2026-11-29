@@ -14,6 +14,8 @@
 // The build tests a definition's cross-reference patterns that read a second
 // cite against the written styles that definition declares (issue #116), with
 // the cites written here: each style, each spacing the cite matcher forgives.
+// A pattern in a definition that declares no second cite, which names another
+// body's cites, is tested against that body's styles (issue #122).
 
 import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText, SecondCite } from "./build.ts";

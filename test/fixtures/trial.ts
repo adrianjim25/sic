@@ -19,6 +19,8 @@ import { textPdf } from "./text-pdf.ts";
 
 const MERCADOS = fileURLToPath(new URL("./layout-library/bodies/mercados", import.meta.url));
 const PLAZAS = fileURLToPath(new URL("./trial/plazas", import.meta.url));
+// The first line under mercados' running header on its first page.
+const FIRST_HEADING = "CAPÍTULO I. DISPOSICIONES GENERALES\n";
 // The last line of words on mercados' second page, its line 12.
 const LAST_LINE = " (b) El Alcalde podrá extender el horario en días de fiesta.\n";
 
@@ -26,10 +28,11 @@ const LAST_LINE = " (b) El Alcalde podrá extender el horario en días de fiesta
  * A copy of the fixture library with mercados in it, signed and without a
  * register. `lines` are added after its last provision, on page 2 from line
  * 13: a blank line, then each line a column further right as that page is.
+ * `firstLines` are added on page 1 before its first heading, from line 2.
  * `definition` may change its definition first.
  */
 export async function copyWithUnregisteredMercados(
-  { lines = [], definition }: { lines?: string[]; definition?: (definition: Record<string, unknown>) => void } = {},
+  { lines = [], firstLines = [], definition }: { lines?: string[]; firstLines?: string[]; definition?: (definition: Record<string, unknown>) => void } = {},
 ): Promise<string> {
   const library = await copyOfFixture();
   const folder = join(library, "bodies", "mercados");
@@ -37,14 +40,11 @@ export async function copyWithUnregisteredMercados(
   const baseText = join(folder, "texto.txt");
   const text = await readFile(baseText, "utf8");
   assert.equal(text.split(LAST_LINE).length, 2, "mercados' text holds its last line once");
+  assert.equal(text.split(FIRST_HEADING).length, 2, "mercados' text holds its first heading once");
   const added = lines.length === 0 ? "" : `\n${lines.map((line) => ` ${line}`).join("\n")}\n`;
-  await writeFile(baseText, text.replace(LAST_LINE, () => LAST_LINE + added));
-  if (definition) {
-    const file = join(folder, "definition.json");
-    const parsed = JSON.parse(await readFile(file, "utf8"));
-    definition(parsed);
-    await writeFile(file, JSON.stringify(parsed, null, 2));
-  }
+  const before = firstLines.map((line) => `${line}\n`).join("");
+  await writeFile(baseText, text.replace(LAST_LINE, () => LAST_LINE + added).replace(FIRST_HEADING, () => before + FIRST_HEADING));
+  if (definition) await changeDefinition(join(folder, "definition.json"), definition);
   await signWithTestPassphrase(library, baseText);
   return library;
 }
@@ -56,13 +56,27 @@ export const PLAZAS_PAGES: string[][] = [
   ["Artículo 3. Fiestas.", "En días de fiesta las plazas cierran a la medianoche,", "como en los huertos según la Ley de Huertos Comunitarios."],
 ];
 
-/** A copy of the fixture library with plazas in it, its texto.pdf drawn from `pages`, signed and without a register. */
-export async function copyWithUnregisteredPlazas(pages: string[][] = PLAZAS_PAGES): Promise<string> {
+/**
+ * A copy of the fixture library with plazas in it, its texto.pdf drawn from `pages`, signed and without a register.
+ * `definition` may change its definition first.
+ */
+export async function copyWithUnregisteredPlazas(
+  pages: string[][] = PLAZAS_PAGES,
+  { definition }: { definition?: (definition: Record<string, unknown>) => void } = {},
+): Promise<string> {
   const library = await copyOfFixture();
   const folder = join(library, "bodies", "plazas");
   await cp(PLAZAS, folder, { recursive: true });
+  if (definition) await changeDefinition(join(folder, "definition.json"), definition);
   const baseText = join(folder, "texto.pdf");
   await writeFile(baseText, textPdf(pages));
   await signWithTestPassphrase(library, baseText);
   return library;
+}
+
+/** Rewrites a definition file with the change given made to it. */
+export async function changeDefinition(file: string, change: (definition: Record<string, unknown>) => void): Promise<void> {
+  const parsed = JSON.parse(await readFile(file, "utf8"));
+  change(parsed);
+  await writeFile(file, JSON.stringify(parsed, null, 2));
 }

@@ -52,7 +52,7 @@ import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
-import { checkPatterns, definitionFaults, itemPattern, linkCrossReferences } from "./cross-references.ts";
+import { checkCitesOfOtherBodies, checkPatterns, definitionFaults, itemPattern, linkCrossReferences } from "./cross-references.ts";
 import { DEFAULT_TIME_LIMIT_MS, tooSlowProblem, withinTimeLimit } from "./time-limit.ts";
 import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
 import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
@@ -188,12 +188,20 @@ export interface BaseTextReport {
   definitionSetAside?: string;
   /** The fingerprint the lawyer signed, which the base text's bytes matched. */
   signed?: SignedOn;
+  /** The SHA-256 fingerprint of the definition file's bytes the build parsed, when it could be read (ADR 0007). */
+  definitionSha256?: string;
   /** How its text was read: the poppler version and options for a PDF. */
   extraction?: string;
-  /** Each declared rule that set lines aside, and how many lines with words it took. */
-  setAside: { kind: SetAsideKind; rule: SetAsideRule; lines: number }[];
+  /**
+   * Each declared rule that set lines aside, how many lines with words it
+   * took, and each of those lines in full with its place, for the review page
+   * (issue #88). The check report gives only the count.
+   */
+  setAside: { kind: SetAsideKind; rule: SetAsideRule; lines: number; taken: LineSetAside[] }[];
   /** Each line printed in a heading's form that was read as text, because the line before it does not end a sentence. */
   readAsText: { page: number; line: number; words: string }[];
+  /** Every structure heading, rule group and provision heading the split found, in the order of the text, when it split the base text (issue #88). */
+  headings?: HeadingFound[];
   /** Each inciso label that skips ahead in its sequence. */
   skippedLabels: { number: string; label: string; follows: string }[];
   /** Each place the definition declares a word printed with a gap inside, read whole. */
@@ -216,6 +224,26 @@ export interface BaseTextReport {
   amendments?: AmendmentsReport;
   /** The defined terms kept, and any left out of the list and why, when its text is served. */
   definedTerms?: DefinedTermsReport;
+}
+
+/** A heading the split found, with the page it is printed on. */
+export interface HeadingFound {
+  kind: "structure" | "rule group" | "provision";
+  /** How deep it stands: a structure heading at its level, a provision under the structure it is in, a rule group's member one further in. */
+  depth: number;
+  /** The structure level's name, or the word that heads a provision, each as its definition gives it. */
+  level: string;
+  number: string;
+  /** Its name or title as the split read it, a second cite taken out. */
+  title: string;
+  page: number;
+}
+
+/** One line with words that a declared rule set aside, in full, with its place in the reading the split works on. */
+export interface LineSetAside {
+  page: number;
+  line: number;
+  words: string;
 }
 
 /**
@@ -295,7 +323,9 @@ export async function buildLibrary(
   const bodiesOfLaw: BuiltBodyOfLaw[] = [];
   const reports: BaseTextReport[] = [];
   const definitions = new Map<string, BodyOfLawDefinition>();
+  const definitionFiles = new Map<string, string>();
   const setAside = new Map<string, string>();
+  const definitionFingerprints = new Map<string, string>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
     // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
@@ -307,6 +337,7 @@ export async function buildLibrary(
       continue;
     }
     const definition = read.definition;
+    definitionFingerprints.set(folder, read.sha256);
     let patterns: ReturnType<typeof checkPatterns>;
     try {
       patterns = inTime(timeLimitMs, "checking its definition's examples", () => checkDefinition(folder, definition));
@@ -316,6 +347,7 @@ export async function buildLibrary(
       continue;
     }
     definitions.set(definition.shortName, definition);
+    definitionFiles.set(definition.shortName, read.file);
     const file = basename(definition.baseText.file);
     try {
       const baseText = await readBaseText(join(dir, definition.baseText.file), key);
@@ -386,6 +418,15 @@ export async function buildLibrary(
       addProblem(reports, shortName, problem);
     }
   }
+  // A pattern that names another body's cites is tested against that body's written styles once every definition is
+  // known; a definition that fails is refused, and its body of law alone is set aside (issue #122).
+  for (const [shortName, file] of definitionFiles) {
+    const definition = definitions.get(shortName);
+    if (definition === undefined) continue;
+    const checked = withinTimeLimit(timeLimitMs, () => checkCitesOfOtherBodies(definition, [...definitions.values()]));
+    const problem = checked.kind === "too slow" ? tooSlowProblem(timeLimitMs, "testing its cites of other bodies of law") : checked.value;
+    if (problem !== undefined) addProblem(reports, shortName, `${file} is refused: ${problem}`);
+  }
   // A fault between two definitions, as two bodies of law cited by the same name, sets aside the bodies it
   // involves, never the whole build (issue #119).
   const servable = bodiesOfLaw.filter((body) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined);
@@ -425,6 +466,8 @@ export async function buildLibrary(
     // Every report on a folder's body of law bears the folder's name, as its definition must.
     const definitionSetAside = setAside.get(report.shortName);
     if (definitionSetAside !== undefined) report.definitionSetAside = definitionSetAside;
+    const definitionSha256 = definitionFingerprints.get(report.shortName);
+    if (definitionSha256 !== undefined) report.definitionSha256 = definitionSha256;
   }
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }
@@ -715,12 +758,14 @@ function splitBodyOfLaw(
     "compiler's note": compilersNotes,
     "front matter": frontMatter,
   };
-  const setAside = setAsideRules(definition).map(({ kind, rule }) => ({ kind, rule, lines: 0, into: into[kind] }));
+  const setAside = setAsideRules(definition).map(({ kind, rule }) => ({ kind, rule, lines: 0, taken: [] as LineSetAside[], into: into[kind] }));
   // The page on which each rule with a "from" line has begun to take lines.
   const takingFrom = new Map<SetAsideRule, number>();
   const readAsText: BaseTextReport["readAsText"] = [];
 
   const entries: Entry[] = [];
+  // Every heading read, in the order of the text: a structure unit, with its depth and page, or a provision's entry.
+  const headingsRead: ({ unit: StructureUnit; depth: number; page: number } | { entry: Entry })[] = [];
   const path: (StructureUnit | undefined)[] = [];
   let current: Entry | undefined;
   // Adds a line to the name of the heading just read, while that name may still run on.
@@ -760,7 +805,10 @@ function splitBodyOfLaw(
     keepOpenedNotes();
     const taker = setAside.find((r) => takes(r.rule, read, takingFrom));
     if (taker) {
-      if (read.words !== "") taker.lines++;
+      if (read.words !== "") {
+        taker.lines++;
+        taker.taken.push({ page: read.page, line: read.lineOnPage, words: read.words });
+      }
       taker.into?.add(read);
       continue;
     }
@@ -818,6 +866,7 @@ function splitBodyOfLaw(
       path.length = levelIndex;
       const unit = { level: definition.structure[levelIndex].name, number: levelHeading.number, name: levelHeading.name };
       path[levelIndex] = unit;
+      headingsRead.push({ unit, depth: levelIndex, page: line.page });
       runOn = (words) => (unit.name = joinLines([unit.name, words]));
       headingRunningOn = undefined;
       previous = line.words;
@@ -837,6 +886,7 @@ function splitBodyOfLaw(
         members: [],
       };
       entries.push(entry);
+      headingsRead.push({ entry });
       current = entry;
       runOn = (words) => (entry.title = joinLines([entry.title, words]));
       headingRunningOn = entry;
@@ -938,6 +988,22 @@ function splitBodyOfLaw(
       })
     : undefined;
 
+  const builtByNumber = new Map([...builtGroups, ...builtProvisions].map((numbered) => [numbered.address.number, numbered]));
+  const groupNumbers = new Set(ruleGroups.map((group) => group.number));
+  const memberNumbers = new Set(ruleGroups.flatMap((group) => group.members.map((member) => member.number)));
+  const headings: HeadingFound[] = headingsRead.map((read) => {
+    if ("unit" in read) return { kind: "structure", depth: read.depth, level: read.unit.level, number: read.unit.number, title: read.unit.name, page: read.page };
+    const { entry } = read;
+    return {
+      kind: groupNumbers.has(entry.number) ? "rule group" : "provision",
+      depth: entry.structure.length + (memberNumbers.has(entry.number) ? 1 : 0),
+      level: definition.provision.word,
+      number: entry.number,
+      title: builtByNumber.get(entry.number)?.title ?? entry.title,
+      page: entry.firstPage,
+    };
+  });
+
   if (builtProvisions.length === 0) {
     throw new BuildError(`${definition.shortName}: no provision found in ${file}.`);
   }
@@ -959,8 +1025,9 @@ function splitBodyOfLaw(
       shortName: definition.shortName,
       title: definition.title,
       file,
-      setAside: setAside.map(({ kind, rule, lines }) => ({ kind, rule, lines })),
+      setAside: setAside.map(({ kind, rule, lines, taken }) => ({ kind, rule, lines, taken })),
       readAsText,
+      headings,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
       ...(compilersNotesInText.length > 0 ? { compilersNotesInText } : {}),

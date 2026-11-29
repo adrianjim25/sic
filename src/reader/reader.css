@@ -618,3 +618,23 @@ body.panel-follows aside.side-panel { display: none; }
   font: 0.85rem/1.5 system-ui, sans-serif;
 }
 .side-panel-following .panel-for { margin: 0 0 0.5rem; font-weight: 600; color: var(--accent); }
+
+/* The review page for a definition (issue #88): every heading with its PDF page on request, every line set aside. */
+.definition-review section { margin: 1.5rem 0; padding: 1rem; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.definition-review h2 { margin-top: 0; }
+.definition-review h3 { font: 600 0.95rem/1.4 system-ui, sans-serif; }
+.definition-review .not-library, .definition-review .label { font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.definition-review ol.headings { list-style: none; padding-left: 0; }
+.definition-review li.heading { margin: 0.3rem 0; }
+.definition-review li.heading.depth-1 { margin-left: 1.75rem; }
+.definition-review li.heading.depth-2 { margin-left: 3.5rem; }
+.definition-review li.heading.depth-3 { margin-left: 5.25rem; }
+.definition-review li.heading.depth-4 { margin-left: 7rem; }
+.definition-review li.heading details { display: inline; font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.definition-review li.heading details[open] { display: block; }
+.definition-review li.heading img { display: block; max-width: 100%; height: auto; margin: 0.5rem 0; border: 1px solid var(--rule); background: #fff; }
+.definition-review .page { font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.definition-review ul.lines q { font-family: ui-monospace, monospace; quotes: none; }
+.definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.75rem; font: 0.85rem/1.4 system-ui, sans-serif; }
+.definition-review dt { color: var(--muted); }
+.definition-review dd { margin: 0; overflow-wrap: anywhere; }
