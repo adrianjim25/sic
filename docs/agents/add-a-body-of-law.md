@@ -1,0 +1,107 @@
+# Adding a body of law
+
+This is the one recipe an agent (Claude Code or Codex) follows to add a body of law to the Library: a law, a code of rules or a regulation, held in full. Claude Code reaches it through the `add-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
+
+Read first: `GLOSSARY.md` (the words used below), ADR 0002 (no model writes primary-source text), ADR 0004 (served text is rebuilt from signed sources), ADR 0006 (the Spanish governs) and ADR 0007 (an agent writes a definition and the lawyer signs it). `library/README.md` says what each folder of the Library holds. The Reglas de Procedimiento Civil (`rpc`) are the worked example: `library/bodies/rpc/definition.json` and `library/sources/rpc/README.md`. They are one body of law among many; copy their shape, never their wording or their assumptions.
+
+## What you do, and what you never do
+
+You write a **definition**: data that tells the tool how the base PDF is laid out, which lines are no part of any provision, and how its text names other provisions. The tool's fixed rules then split the text, check it word for word against a second reading, and find the cross-references. The lawyer reviews your work on the review page and signs it.
+
+**No agent ever writes a provision's words (ADR 0002).** Every word the Library serves comes from the signed base PDF, read by the tool. You never type, correct, complete, translate or summarise a provision's text into any file, and you never pass the text through a model to clean it up. The only words of the law you copy are the example phrases of cross-reference patterns (step 3), exactly as the text prints them, and the build checks each one against the text.
+
+## The files you may write
+
+Exactly two, and nothing else:
+
+- `library/bodies/<short name>/definition.json`, the body of law's definition;
+- `library/sources/<short name>/README.md`, the source's README beside its base PDF.
+
+You never write or change the tool's code, an amendment register (`library/registers/`), a signature or `.signature.json` file, an approval, an amendment record (`library/amendments/`), `library/library.json`, `library/check-report.md`, the list of provisions (`library/provisions/`), the watch file, the verification key or the base PDF itself. The trial build's report (`library/trial/`) is written by the tool, not by you. You never sign anything and never run `npm run passphrase`: signing is the lawyer's act.
+
+## Before you start
+
+- The lawyer has put the base PDF in `library/sources/<short name>/` and signed its fingerprint. The short name is letters, digits, `-` and `_` (`lpau`, `rpc`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
+- Work on your own branch, cut from a fresh `origin/main`, and run `npm ci`.
+- The base text is the Spanish (ADR 0006). An English translation is a second text for later work, never the base text of a definition.
+
+## The steps
+
+### 1. Check that the base PDF's signature verifies
+
+```bash
+node --input-type=module -e '
+import { readFile } from "node:fs/promises";
+import { readVerificationKey } from "./src/library/keys.ts";
+import { checkSignedBaseText } from "./src/library/signed-base-text.ts";
+const [file, library = "library"] = process.argv.slice(1);
+const verdict = await checkSignedBaseText(await readVerificationKey(library), file, await readFile(file));
+console.log(verdict.kind === "verified" ? `Verified: ${verdict.sha256}, signed on ${verdict.signedOn}.` : verdict.problem);
+process.exitCode = verdict.kind === "verified" ? 0 : 1;
+' library/sources/<short name>/<base PDF>
+```
+
+Run it from the repository root. It must print `Verified:` with the fingerprint and the day the lawyer signed it. Anything else (no `.signature.json`, a signature that does not verify, a file that does not match its fingerprint) means stop and tell the lawyer what it printed. Do not go on: the trial build reads only a base PDF whose signed fingerprint verifies (ADR 0004), and checks it again at every run.
+
+### 2. Read the PDF through poppler, with its layout kept
+
+```bash
+pdftotext -layout -enc UTF-8 library/sources/<short name>/<base PDF> -
+```
+
+This is the reading the split works from: each page ends with a form feed, and the lines and their indentation are as the build will see them. Read every page, not a sample: the table of contents, the running headers and page numbers, the footnotes, the compiler's notes, the front matter, and how headings, provisions and incisos are printed. Keep the output out of the repository.
+
+If the reading has no text (blank pages, or only page numbers), the PDF is a scan. Stop and tell the lawyer: scanned PDFs are not supported, and the trial build refuses them.
+
+### 3. Write the definition
+
+Write `library/bodies/<short name>/definition.json`. It is data, never a program (ADR 0007): the one reader, `src/library/definition-file.ts`, checks it against a fixed schema and refuses a field it does not know, a value of the wrong kind, a pattern that does not compile or a piece that is not named, with the field named. `src/library/definition.ts` documents every field.
+
+- `baseText.file` names the PDF by a path relative to the definition's folder (`../../sources/<short name>/<base PDF>`), with `language` `"es"`. `compilation`, `publisher`, `upToDate` and `official` are the publisher's own words, from the PDF, with a `note` saying where in it you found them.
+- Patterns are strings. The build compiles them with its own flags; give none. A piece used in several patterns goes once in `patternPieces` and is used as `{{NAME}}`.
+- Any object may carry a `note` for the people who read the file. Use notes to say why a rule is there and which page it comes from.
+- Set-aside rules (`exclusions`, `compilersNotes`, `frontMatter`) each have a `name` that says exactly what the rule takes ("Running header", "Table of contents"), and the narrowest `pages`, `line` or `from` that takes it.
+- `crossReferences`: every pattern has at least one example. **Copy every example phrase from the text, exactly as printed, with the provision it is in as the example's `note`** ("Regla 42.3"). Never invent or tidy an example. `names` gives what the phrase names, as written. A phrase that names another body of law gives that name in `body`, exactly as printed ("Procedimiento Civil de 1979").
+- `definedTerms` may start empty (`[]`).
+- `measureTitles` may give the words a measure's title on the legislature's site names the body of law by, for the amendment watch, where titles name it more loosely than `title` and `citedAs`.
+
+### 4. Run the trial build until it passes
+
+```bash
+npm run trial -- <short name>
+```
+
+It runs the Library build's own split and checks for that one body of law, without its amendment register, and serves nothing. It ends with `Trial build of <short name>: passed.` or with each failure and, where it is at one place, its page and line. Its full report is in `library/trial/<short name>.md`: the build's report (how the text was read, each rule that set lines aside and how many lines it took), the cross-references found and every heading found with its pages.
+
+Correct the definition and run it again until it passes. Fix a failure only by changing the definition. If the only way to pass would be to change any other file, stop and tell the lawyer (see below).
+
+### 5. Check that each set-aside rule takes only what its name says
+
+A line a rule sets aside is in neither reading, so the mechanical check cannot see a sentence of the law taken by a rule that is too wide. Check every rule yourself:
+
+- For each rule in `exclusions`, `compilersNotes` and `frontMatter`, find in the reading from step 2 every line it takes (its `line` or `from` pattern on its `pages`, or every line of its pages) and read each one. Every line must be what the rule's name says, and no line may hold a word of a provision.
+- Compare the counts in the trial report's table with what you expect: a running header on every page takes about one line a page; a sudden large count is a rule taking text.
+- Narrow any rule that takes more, and run the trial build again.
+
+### 6. Write the source's README
+
+Write `library/sources/<short name>/README.md` beside the base PDF, as `library/sources/rpc/README.md` does: what the PDF is, who published it, how up to date it says it is, its page count, where it came from and when the lawyer supplied it, and its SHA-256 fingerprint (`sha256sum <file>`), marked as a note for people and not the signed fingerprint. Say which file the definition names. Put no text of the law in it beyond the publisher's own description.
+
+### 7. Open a pull request, and report to the lawyer
+
+Commit only the two files, on your own branch, and open a pull request; `npm run check` runs on it. In the pull request and in your report to the lawyer, say:
+
+- the trial build's result, with the number of headings found and the counts of lines each set-aside rule took;
+- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Definitions to review" on `/review` while no signed amendment register names its definition and base PDF, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it. Name the rules and pages you are least sure of;
+- any feature of the PDF the definition could not describe, with its page.
+
+The lawyer reviews the definition there and signs; you sign nothing.
+
+## When to stop and tell the lawyer
+
+Stop, change nothing more, and tell the lawyer when:
+
+- the base PDF's signature does not verify (step 1);
+- the PDF has no text (step 2);
+- the PDF has a feature a definition cannot describe: name the feature and its page;
+- passing the trial build, or anything else in this recipe, would need a change to any file other than the body of law's `definition.json` and the source's README.
