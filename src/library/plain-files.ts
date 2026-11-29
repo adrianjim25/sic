@@ -93,9 +93,10 @@ export class PlainFiles<T> {
   refresh(shortNames: string[]): Promise<void> {
     return this.oneAtATime(async () => {
       for (const shortName of shortNames) {
-        const read = await this.readFile(shortName);
-        if (this.seen.get(shortName) === read.seen) continue;
-        this.take(shortName, read);
+        // Compared before it is parsed: a file that says what it said before is not parsed again.
+        const text = await this.readText(shortName);
+        if (this.seen.get(shortName) === text.seen) continue;
+        this.take(shortName, this.parsed(text));
         this.version++;
       }
     });
@@ -191,23 +192,38 @@ export class PlainFiles<T> {
     return join(this.dir, `${shortName}.json`);
   }
 
-  /**
-   * The file's contents, or what is wrong with them, and what it said, to
-   * tell whether it has changed when it is read again. A missing file holds
-   * nothing.
-   */
+  /** The file's contents, or what is wrong with them, and what it said, to tell whether it has changed when it is read again. */
   private async readFile(shortName: string): Promise<{ file: T | string; seen: string }> {
-    let text: string;
+    return this.parsed(await this.readText(shortName));
+  }
+
+  /** What the file says: its text, that it is missing, or why it could not be read; and that, as remembered. */
+  private async readText(shortName: string): Promise<FileText> {
     try {
-      text = await readFile(this.pathOf(shortName), "utf8");
+      const text = await readFile(this.pathOf(shortName), "utf8");
+      return { kind: "text", text, seen: textSeen(text) };
     } catch (error) {
-      if (isObject(error) && error.code === "ENOENT") return { file: this.kind.empty(), seen: "missing" };
+      if (isObject(error) && error.code === "ENOENT") return { kind: "missing", seen: "missing" };
       const reason = `${error instanceof Error ? error.message : error}.`;
-      return { file: reason, seen: `not read: ${reason}` };
+      return { kind: "not read", reason, seen: `not read: ${reason}` };
     }
-    return { file: this.kind.parse(text), seen: textSeen(text) };
+  }
+
+  /** A file's contents, or what is wrong with them. A missing file holds nothing. */
+  private parsed(text: FileText): { file: T | string; seen: string } {
+    switch (text.kind) {
+      case "missing":
+        return { file: this.kind.empty(), seen: text.seen };
+      case "not read":
+        return { file: text.reason, seen: text.seen };
+      case "text":
+        return { file: this.kind.parse(text.text), seen: text.seen };
+    }
   }
 }
+
+/** What a file says, read from the disk and not yet parsed. */
+type FileText = { seen: string } & ({ kind: "text"; text: string } | { kind: "missing" } | { kind: "not read"; reason: string });
 
 /** What a file that holds `text` said, as PlainFiles remembers it. */
 function textSeen(text: string): string {

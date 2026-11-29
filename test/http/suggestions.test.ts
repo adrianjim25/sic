@@ -335,6 +335,34 @@ test("an unreadable suggestions file is reported and left as it is, and the Read
   assert.equal(fetched.address, "huertos 6");
 });
 
+test("a suggestions file that holds the same case on the same provision twice cannot be read, and is reported", async (t) => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "suggestions"));
+  const entry = {
+    identity: "huertos 6 from compilacion-2025",
+    addressAtTheTime: "huertos 6",
+    name: "Comunidad Los Huertos v. Junta de Riego",
+    citation: "2026 TSPR 41",
+    court: "Tribunal Supremo de Puerto Rico",
+    decided: "2026-03-12",
+    link: COURTLISTENER_LINK,
+    whyItMatters: "Aplica el quórum del artículo 4-A a la revocación de un permiso.",
+    citationCheck: "CourtListener's citation check found 2026 TSPR 41.",
+    agent: "Claude Code",
+    leftAt: "2026-11-28T14:05:00.000Z",
+  };
+  // The same citation, in other capitals, on the same provision.
+  const other = { ...entry, citation: "2026 tspr 41", agent: "Codex" };
+  // The same citation on another provision is another suggestion.
+  const elsewhere = { ...entry, identity: "huertos 5 from compilacion-2025", addressAtTheTime: "huertos 5" };
+  await writeFile(join(library, "suggestions", "huertos.json"), JSON.stringify({ cases: [entry, elsewhere, other] }));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  assert.match(tool.output(), /The suggestions file for huertos could not be read: case 3 in "cases" is a second suggestion of 2026 tspr 41 on huertos 6\./);
+  assert.equal(trayOf(cardOf(await readerPage(tool), "huertos 5")), undefined, "nothing from it is shown");
+});
+
 test("a suggestion another copy of the tool receives shows in this copy's Reader at the next page load", async (t) => {
   const library = await copyOfFixture();
   const shown = await startTool(library);

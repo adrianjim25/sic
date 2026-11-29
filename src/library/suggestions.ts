@@ -184,7 +184,13 @@ export function suggestedCaseDetailsOf(field: (name: keyof SuggestedCaseDetails)
 
 /** Whether a suggested case is the one with this citation on this provision, whatever its capitals. */
 function sameCase(identity: string, citation: string): (suggested: SuggestedCase) => boolean {
-  return (suggested) => suggested.identity === identity && suggested.citation.toLowerCase() === citation.toLowerCase();
+  const key = sameCaseKey(identity, citation);
+  return (suggested) => sameCaseKey(suggested.identity, suggested.citation) === key;
+}
+
+/** What makes two suggested cases the same: the provision and the citation, whatever its capitals. A citation is one line, so no other pair gives the same key. */
+function sameCaseKey(identity: string, citation: string): string {
+  return `${identity}\n${citation.toLowerCase()}`;
 }
 
 /** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
@@ -214,11 +220,15 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
   const cases: unknown = value.cases ?? [];
   if (!Array.isArray(cases)) return `"cases" is not a list.`;
   const file: SuggestionsFile = { cases: [] };
+  // Each case already read, by sameCaseKey, so a file is read in one pass however many cases it holds.
+  const read = new Set<string>();
   for (const [i, suggested] of cases.entries()) {
-    const read = suggestedCaseOf(suggested);
-    if (typeof read === "string") return `case ${i + 1} in "cases" ${read}`;
-    if (file.cases.some(sameCase(read.identity, read.citation))) return `case ${i + 1} in "cases" is a second suggestion of ${read.citation} on ${read.addressAtTheTime}.`;
-    file.cases.push(read);
+    const checked = suggestedCaseOf(suggested);
+    if (typeof checked === "string") return `case ${i + 1} in "cases" ${checked}`;
+    const key = sameCaseKey(checked.identity, checked.citation);
+    if (read.has(key)) return `case ${i + 1} in "cases" is a second suggestion of ${checked.citation} on ${checked.addressAtTheTime}.`;
+    read.add(key);
+    file.cases.push(checked);
   }
   return file;
 }
