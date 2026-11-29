@@ -32,7 +32,7 @@ import { calendarDate } from "./calendar.ts";
 import type { BodyOfLawDefinition } from "./definition.ts";
 import { billOfCode, codeOfBill, folded, sameMeasure, type FoundMeasure, type Legislature, type MeasureStage, type Read } from "./legislature.ts";
 import { isObject } from "./record.ts";
-import { LONGEST_FAILURE, LONGEST_MEASURE_TITLE, readWatch, readWatchFile, watchFilePath, type Stage, type Watch } from "./watch.ts";
+import { LONGEST_FAILURE, LONGEST_MEASURE_TITLE, readWatch, readWatchFile, watchFilePath, type LastCheck, type Stage, type Watch } from "./watch.ts";
 
 /** How old the last check may be before opening the Reader runs the watch again. */
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -54,6 +54,13 @@ export class AmendmentWatch {
   private readonly legislature: Legislature;
   private readonly now: () => Date;
   private running: Promise<void> | undefined;
+  /**
+   * Checks the watch's file for a body of law does not record: one whose
+   * outcome could not be written there, or that stopped before it could be.
+   * Each stands in for the file's last check, so the Reader says the check
+   * failed, until a later check of that body of law is written.
+   */
+  private readonly unrecorded = new Map<string, LastCheck>();
 
   constructor(libraryDir: string, library: Library, watch: Watch, legislature: Legislature, now: () => Date = () => new Date()) {
     this.libraryDir = libraryDir;
@@ -91,19 +98,27 @@ export class AmendmentWatch {
 
   /** Checks now, or waits for the check already running. Resolves when it has ended; a check that fails says so in the watch's files. */
   checkNow(): Promise<void> {
-    this.running ??= this.check()
-      .catch((error: unknown) => console.error(`The amendment watch stopped: ${error instanceof Error ? error.message : error}`))
+    const started = this.now();
+    this.running ??= this.check(started)
+      .catch((error: unknown) => {
+        const reason = `the check stopped before it could be recorded: ${messageOf(error)}`;
+        console.error(`The amendment watch ${reason}`);
+        for (const body of this.library.bodiesOfLaw) this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: cut(reason, LONGEST_FAILURE) });
+      })
       .finally(async () => {
         const read = await readWatch(this.libraryDir, this.library).catch(() => undefined);
         if (read) for (const [shortName, entry] of read) this.watch.set(shortName, entry);
+        for (const [shortName, last] of this.unrecorded) {
+          const entry = this.watch.get(shortName);
+          if (entry) entry.lastCheck = last;
+        }
         this.running = undefined;
         this.version++;
       });
     return this.running;
   }
 
-  private async check(): Promise<void> {
-    const started = this.now();
+  private async check(started: Date): Promise<void> {
     const bodies = await Promise.all(
       this.library.bodiesOfLaw.map(async (body) => ({ shortName: body.shortName, names: await measureTitlesOf(this.libraryDir, body.shortName), file: await readWatchFile(this.libraryDir, body.shortName) })),
     );
@@ -127,17 +142,31 @@ export class AmendmentWatch {
     const stages = new Map<string, Read<MeasureStage>>();
     for (const page of pages) stages.set(page, await this.legislature.stageOf(page));
 
+    // Each body of law's outcome is recorded on its own: one that cannot be written stops none of the others.
     for (const body of bodies) {
-      const outcome = await this.record(body.shortName, foundFor(body.names, searches), stages, started);
-      if (outcome !== undefined) console.error(`The amendment watch's check of ${body.shortName} failed: ${outcome}`);
+      try {
+        const outcome = await this.record(body.shortName, foundFor(body.names, searches), stages, started);
+        if (outcome.recorded) this.unrecorded.delete(body.shortName);
+        else this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: outcome.failed });
+        if (outcome.failed !== undefined) console.error(`The amendment watch's check of ${body.shortName} failed: ${outcome.failed}`);
+      } catch (error) {
+        const failed = cut(`what it found could not be written to the watch's file: ${messageOf(error)}`, LONGEST_FAILURE);
+        this.unrecorded.set(body.shortName, { at: started.toISOString(), failed });
+        console.error(`The amendment watch's check of ${body.shortName} failed: ${failed}`);
+      }
     }
   }
 
-  /** Records what the reads found in one body of law's watch file. Returns why the check failed, when it did. */
-  private async record(shortName: string, found: { measures: FoundMeasure[]; failures: string[] }, stages: Map<string, Read<MeasureStage>>, started: Date): Promise<string | undefined> {
+  /** Records what the reads found in one body of law's watch file. Says whether it was written, and why the check failed, when it did. */
+  private async record(
+    shortName: string,
+    found: { measures: FoundMeasure[]; failures: string[] },
+    stages: Map<string, Read<MeasureStage>>,
+    started: Date,
+  ): Promise<{ recorded: true; failed?: string } | { recorded: false; failed: string }> {
     const file = await readWatchFile(this.libraryDir, shortName);
     // A file that cannot be read is evidence of something; it is reported by the Reader and never overwritten.
-    if (file.kind === "unreadable") return `its watch file could not be read: ${file.reason}`;
+    if (file.kind === "unreadable") return { recorded: false, failed: cut(`what it found could not be recorded, because the watch's file could not be read: ${file.reason}`, LONGEST_FAILURE) };
     const raw: Record<string, unknown> = file.kind === "read" ? parsedObject(file.text) : {};
     const failures = [...found.failures];
     const today = calendarDate(started);
@@ -186,7 +215,7 @@ export class AmendmentWatch {
     if (failures.length === 0) raw.amendmentsCheckedThrough = today;
     raw.lastCheck = { at: started.toISOString(), ...(failures.length === 0 ? {} : { failed: summary(failures) }) };
     await writeAtomically(watchFilePath(this.libraryDir, shortName), `${JSON.stringify(raw, null, 2)}\n`);
-    return failures.length === 0 ? undefined : summary(failures);
+    return failures.length === 0 ? { recorded: true } : { recorded: true, failed: summary(failures) };
   }
 }
 
@@ -260,6 +289,10 @@ function summary(failures: string[]): string {
   }
   const more = reasons.length > 1 ? ` (and ${reasons.length - 1} more)` : "";
   return `${cut(reasons[0], LONGEST_FAILURE - more.length)}${more}`;
+}
+
+function messageOf(error: unknown): string {
+  return (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ");
 }
 
 /** Text no longer than the watch's file keeps it: whole, or its start, marked as cut. */

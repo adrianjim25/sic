@@ -88,9 +88,13 @@ export class Legislature {
       if (read.kind === "failed") return { kind: "failed", reason: `the search for “${phrase}”: ${read.reason}` };
       const listed = parseSearchPage(read.value);
       if (typeof listed === "string") return { kind: "failed", reason: `the search for “${phrase}”: ${listed}` };
-      const before = found.size;
+      // SUTRA gives no count of what it found. A page that repeats a measure already listed may be the same page
+      // sent again, by a site that ignores the page asked for or by a stale cache, and the rest would go unseen.
+      if (listed.some((measure) => found.has(measure.page))) {
+        return { kind: "failed", reason: `the search for “${phrase}”: page ${page} of the search lists measures already listed, so the site may not be sending the pages asked for, and the list was not read to the end.` };
+      }
       for (const measure of listed) found.set(measure.page, measure);
-      if (listed.length < PER_PAGE || found.size === before) return { kind: "read", value: [...found.values()] };
+      if (listed.length < PER_PAGE) return { kind: "read", value: [...found.values()] };
     }
     return { kind: "failed", reason: `the search for “${phrase}” listed more than ${MOST_PAGES * PER_PAGE} measures, so it was not read to the end.` };
   }
@@ -135,20 +139,22 @@ export class Legislature {
 /** The measures a search page lists, or why it cannot be read. */
 function parseSearchPage(html: string): FoundMeasure[] | string {
   if (!/\bname="frase_titulo"/.test(html)) return "the page is not the legislature's search.";
-  const links = [...html.matchAll(/<a\s+href="\/medidas\/([1-9]\d{0,9})"\s*>/g)];
-  if (links.length === 0) {
+  // Each result is one link to its measure's page, and holds nothing else of another result: it ends where the link ends.
+  const results = [...html.matchAll(/<a\b[^>]*?\shref="\/medidas\/([1-9]\d{0,9})"[^>]*>([\s\S]*?)<\/a>/g)];
+  const linked = html.match(/\bhref="\/medidas\/[1-9]\d{0,9}"/g)?.length ?? 0;
+  if (linked !== results.length) return `the search page links to ${linked} measures' pages, and only ${results.length} of the links are results the watch can read.`;
+  if (results.length === 0) {
     return /No se encontr(?:ó|&#243;|o) informaci(?:ó|&#243;|o)n/.test(html) ? [] : "the search page lists no measure and does not say that none was found.";
   }
   const found: FoundMeasure[] = [];
-  for (const [i, link] of links.entries()) {
-    const entry = html.slice((link.index ?? 0) + link[0].length, links[i + 1]?.index ?? html.length);
+  for (const [, id, entry] of results) {
     const number = /Medida:\s*<\/span>([\s\S]*?)<\/h1>/.exec(entry);
     const code = number ? /^([A-Z]{1,4}\d{1,6})$/.exec(plainText(number[1]))?.[1] : undefined;
     const labelled = labelledValues(entry);
     const title = labelled.get("titulo");
-    if (code === undefined || title === undefined || title === "") return `a measure the search lists, /medidas/${link[1]}, has no number or title where the watch reads them.`;
+    if (code === undefined || title === undefined || title === "") return `a measure the search lists, /medidas/${id}, has no number or title where the watch reads them.`;
     const filedOn = dateOf(labelled.get("radicada") ?? "");
-    found.push({ code, page: `${LEGISLATURE}/medidas/${link[1]}`, title, ...(filedOn === undefined ? {} : { filedOn }) });
+    found.push({ code, page: `${LEGISLATURE}/medidas/${id}`, title, ...(filedOn === undefined ? {} : { filedOn }) });
   }
   return found;
 }
@@ -158,12 +164,23 @@ function parseMeasurePage(html: string): MeasureStage | string {
   const heading = /<h1\b[^>]*>([\s\S]*?)<\/h1>/.exec(html);
   const code = heading ? /\(([A-Z]{1,4}\d{1,6})\)$/.exec(plainText(heading[1]))?.[1] : undefined;
   if (code === undefined) return "the page has no measure's number where the watch reads it.";
+  // Every event must be read, or the stage could be wrong: the page says how many it lists, each is a heading
+  // followed by its date, and an event whose date cannot be read fails the page.
+  const counts = new Set([...plainText(html).matchAll(/Eventos \((\d{1,4})\)/g)].map((m) => Number(m[1])));
+  if (counts.size !== 1) return "the page does not say once how many events it lists, so the watch cannot tell that it read them all.";
+  const [listed] = counts;
+  const headings = html.match(/<h2\b/g)?.length ?? 0;
   const events: { name: string; on: string }[] = [];
-  for (const [, name, when] of html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>\s*<p\b[^>]*>([\s\S]*?)<\/p>/g)) {
-    const on = dateOf(/Fecha:\s*(\S+)/.exec(plainText(when))?.[1] ?? "");
-    if (on !== undefined) events.push({ name: plainText(name), on });
+  for (const [, heading, when] of html.matchAll(/<h2\b[^>]*>([\s\S]*?)<\/h2>\s*<p\b[^>]*>([\s\S]*?)<\/p>/g)) {
+    const name = plainText(heading);
+    const on = dateOf(/^Fecha:\s*(\S+)$/.exec(plainText(when))?.[1] ?? "");
+    if (on === undefined) return `the event “${name}” has no date the watch can read, so the watch cannot tell where the measure stands.`;
+    events.push({ name, on });
   }
-  if (events.length === 0) return "the page lists no event with a date, so the watch cannot tell where the measure stands.";
+  if (events.length !== headings || events.length !== listed) {
+    return `the page says it lists ${listed} events, and the watch read ${events.length} events with their dates, so it cannot tell where the measure stands.`;
+  }
+  if (events.length === 0) return "the page lists no event, so the watch cannot tell where the measure stands.";
 
   const result: MeasureStage = { code, stage: "in the legislature" };
   let vetoed = false;

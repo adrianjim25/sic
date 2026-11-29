@@ -42,11 +42,15 @@ export interface LegislatureStandIn {
   failing: boolean;
   /** Pages it answers with markup that is not SUTRA's, by measure id. */
   garbled: Set<number>;
+  /** Attributes it writes on a search result's link before its address, by measure id, as `class="result"`. */
+  linkAttributes: Map<number, string>;
+  /** While true, its search sends the first page whatever page is asked for, as a site that ignores the page asked for, or a stale cache, would. */
+  ignoresPage: boolean;
 }
 
 /** Starts a stand-in holding these measures, stopped when the test ends. */
 export async function legislatureStandIn(t: TestContext, measures: StandInMeasure[]): Promise<LegislatureStandIn> {
-  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set() };
+  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set(), linkAttributes: new Map(), ignoresPage: false };
   const server = createServer((request, response) => {
     const target = new URL(request.url ?? "/", "http://stand-in");
     site.requests.push(`${target.pathname}${target.search}`);
@@ -54,12 +58,12 @@ export async function legislatureStandIn(t: TestContext, measures: StandInMeasur
     if (site.failing) return void response.writeHead(500, { "content-type": "text/plain" }).end("Error interno\n");
     if (target.pathname === "/medidas") {
       const phrase = folded(target.searchParams.get("frase_titulo") ?? "");
-      const page = Number(target.searchParams.get("page") ?? "1");
+      const page = site.ignoresPage ? 1 : Number(target.searchParams.get("page") ?? "1");
       const perPage = Number(target.searchParams.get("per_page") ?? "10");
       // SUTRA matches the phrase loosely; the stand-in matches any one of its words, so it also lists measures the watch must pass over.
       const words = phrase.split(" ").filter((w) => w.length > 3);
       const found = site.measures.filter((m) => words.some((w) => folded(m.title).includes(w)));
-      return html(searchPage(found.slice((page - 1) * perPage, page * perPage)));
+      return html(searchPage(found.slice((page - 1) * perPage, page * perPage), site.linkAttributes));
     }
     const measure = /^\/medidas\/(\d+)$/.exec(target.pathname);
     const held = measure && site.measures.find((m) => m.id === Number(measure[1]));
@@ -86,7 +90,7 @@ const HEAD = `<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><title
 const FOOT = `<footer class="hidden bg-zinc-100 mt-2 sm:block"><p>Sistema Único de Trámite Legislativo</p><p>Oficina de Servicios Legislativos de Puerto Rico</p></footer></body></html>`;
 
 /** SUTRA's search page, with its filter form and the measures found streamed in below it. */
-function searchPage(found: StandInMeasure[]): string {
+function searchPage(found: StandInMeasure[], linkAttributes: Map<number, string>): string {
   const form = `<form><input name="frase_titulo" type="text"/><input name="num_medida" type="text"/><select name="per_page"><option>10</option><option>50</option></select><button type="button">Buscar </button></form>`;
   const results =
     found.length === 0
@@ -94,7 +98,7 @@ function searchPage(found: StandInMeasure[]): string {
       : found
           .map(
             (m) =>
-              `<a href="/medidas/${m.id}"><li class="relative border border-zinc-400 shadow-md"><div class="flex flex-col px-4 pb-5"><div class=" flex justify-between"><div class="flex min-w-0 gap-x-4"><div class="min-w-0 flex-auto"><span class="max-w-prose"><span class="absolute inset-x-0 -top-px bottom-0"></span><h1 class="block text-sm"><span class="font-bold">Medida:</span> <!-- -->${m.code}</h1></span></div></div><div class="flex items-center gap-x-4"><button type="button"><svg viewBox="0 0 24 24"><path d="M7.875 1.5"></path></svg><span>Detalle</span></button></div></div><div class="flex"><p data-slot="text" class="text-sm"><strong>Radicada</strong>${m.filed}</p><p data-slot="text"><strong>Autor(es): </strong><span>Persona  Inventada</span></p></div><div><span><p data-slot="text" class="text-sm"><strong>Título: </strong> <!-- -->${escaped(m.title)}</p></span></div></div><div><nav aria-label="Progress"><ol role="list"><li><span>Radicado</span></li></ol></nav></div></li></a>`,
+              `<a ${linkAttributes.has(m.id) ? `${linkAttributes.get(m.id)} ` : ""}href="/medidas/${m.id}"><li class="relative border border-zinc-400 shadow-md"><div class="flex flex-col px-4 pb-5"><div class=" flex justify-between"><div class="flex min-w-0 gap-x-4"><div class="min-w-0 flex-auto"><span class="max-w-prose"><span class="absolute inset-x-0 -top-px bottom-0"></span><h1 class="block text-sm"><span class="font-bold">Medida:</span> <!-- -->${m.code}</h1></span></div></div><div class="flex items-center gap-x-4"><button type="button"><svg viewBox="0 0 24 24"><path d="M7.875 1.5"></path></svg><span>Detalle</span></button></div></div><div class="flex"><p data-slot="text" class="text-sm"><strong>Radicada</strong>${m.filed}</p><p data-slot="text"><strong>Autor(es): </strong><span>Persona  Inventada</span></p></div><div><span><p data-slot="text" class="text-sm"><strong>Título: </strong> <!-- -->${escaped(m.title)}</p></span></div></div><div><nav aria-label="Progress"><ol role="list"><li><span>Radicado</span></li></ol></nav></div></li></a>`,
           )
           .join("");
   return `${HEAD}<main><div class="filters">${form}</div><div><!--$?--><template id="B:0"></template><!--/$--></div></main>${FOOT}<div hidden id="S:0"><ul>${results}</ul></div>`;

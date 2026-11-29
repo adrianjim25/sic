@@ -6,7 +6,7 @@
 
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
@@ -417,6 +417,78 @@ test("a vetoed bill is read again, and flagged when the veto is overridden and i
   measure.events.push({ name: "Ley 9-2026", date: "11/27/2026" });
   await checkNow(tool);
   assert.equal(statusOf(cardOf(await readerPage(tool), "huertos 5"))?.mark, "new-law");
+});
+
+test("each search result keeps its own number and title, whatever attributes its link carries", async (t) => {
+  // Codex review, round 1, finding 1: a link with another attribute was passed over, and the result before it took its title.
+  const site = await legislatureStandIn(t, [
+    bill300(),
+    {
+      id: 9410,
+      code: "PS0410",
+      kind: "Proyecto del Senado",
+      title: "Para añadir un Artículo 6-A a la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "11/24/2026",
+      events: [{ name: "Radicado", date: "11/24/2026" }],
+    },
+  ]);
+  site.linkAttributes.set(9410, `class="result"`);
+  const followingNothing = { ...watchFileFollowing300(HOUR), pendingBills: [] };
+  const { tool, library } = await toolWith(t, site, followingNothing);
+  await checkNow(tool);
+  const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  const titles = Object.fromEntries(file.notices.map((n: { bill: string; title: string }) => [n.bill, n.title]));
+  assert.deepEqual(titles, {
+    "P. de la C. 300": "Para enmendar el Artículo 5 de la Ley de Huertos Comunitarios de Villa Inventada, a fin de aclarar quién otorga los permisos.",
+    "P. del S. 410": "Para añadir un Artículo 6-A a la Ley de Huertos Comunitarios de Villa Inventada.",
+  });
+});
+
+test("an event whose date the watch cannot read fails the check, and the bill and the date are left as they were", async (t) => {
+  // Codex review, round 1, finding 2: the law's event was dropped for its date, and the check passed with the bill only sent to the Governor.
+  const measure = bill300();
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" }, { name: "Ley 7-2026", date: "2026-11-27" });
+  const site = await legislatureStandIn(t, [measure]);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  await checkNow(tool);
+  const page = await readerPage(tool);
+  assert.match(watchLinesOf(page), /failed: https:\/\/sutra\.oslpr\.org\/medidas\/9300: the event “Ley 7-2026” has no date the watch can read/);
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
+  const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.equal(file.pendingBills[0].stage, "in the legislature", "the bill is left as it was");
+});
+
+test("a search that sends the same full page again fails the check, instead of passing as read to the end", async (t) => {
+  // Codex review, round 1, finding 3: a site that ignores the page asked for would hide every measure after the first page.
+  const many: StandInMeasure[] = Array.from({ length: 60 }, (_, i) => ({
+    id: 9600 + i,
+    code: `PC${String(600 + i).padStart(4, "0")}`,
+    kind: "Proyecto de la Cámara",
+    title: `Para enmendar la Ley de Huertos Comunitarios de Villa Inventada, sobre el huerto número ${i + 1}.`,
+    filed: "10/01/2026",
+    events: [{ name: "Radicado", date: "10/01/2026" }],
+  }));
+  const site = await legislatureStandIn(t, many);
+  site.ignoresPage = true;
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  await checkNow(tool);
+  assert.match(watchLinesOf(await readerPage(tool)), /failed: the search for “Huertos Comunitarios”: page 2 of the search lists measures already listed/);
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
+});
+
+test("a check whose outcome cannot be written to the watch's file still tells the Reader it failed, for each body of law", async (t) => {
+  // Codex review, round 1, finding 4: a failed write was only logged, and the Reader went on showing the check before.
+  const site = await legislatureStandIn(t, [bill300()]);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR));
+  const folder = join(library, "watch");
+  await chmod(folder, 0o555);
+  t.after(() => chmod(folder, 0o755));
+  await checkNow(tool);
+  const page = await readerPage(tool);
+  assert.match(watchLinesOf(page), /The last check of the legislature's record, at .*, failed: what it found could not be written to the watch's file: .*The “checked through” date was left where it was\./);
+  const riego = visibleText(/<section\b[^>]*data-body-of-law="riego"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "");
+  assert.match(riego, /failed: what it found could not be written to the watch's file/);
+  assert.match(watchLinesOf(page), /Amendments checked through 2026-11-20 ?\./);
 });
 
 test("a law the lawyer has signed into the amendment register no longer carries the watch's flag", async (t) => {
