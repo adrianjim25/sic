@@ -5,13 +5,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cp, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { buildLibrary } from "../../src/library/build.ts";
-import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
-import { signChangedBaseText } from "../fixtures/passphrase.ts";
+import { FIXTURE_LIBRARY } from "../fixtures/copy.ts";
+import { SOBRE, copyOfFixtureWithMercados } from "../fixtures/mercados-copy.ts";
 import { HUERTOS_PROVISIONS } from "../fixtures/huertos-expected.ts";
 import { HUERTOS_CITES, NOTE_AFTER_A_CITE, copyOfFixtureWithCites } from "../fixtures/huertos-cites.ts";
 import { NOTE_ON_A_HEADING } from "../fixtures/huertos-notes.ts";
@@ -102,28 +99,28 @@ test("a cite broken across a page break, in a text that splits paragraphs on bla
   assert.deepEqual(proposito?.pages, [2, 3]);
 });
 
-test("in a layout-kept text, a cite that a running-on title introduces is held whole, though its last line stands at a paragraph's indent", async () => {
-  const library = await copyOfFixture();
-  const mercados = join(library, "bodies", "mercados");
-  await cp(fileURLToPath(new URL("../fixtures/layout-library/bodies/mercados", import.meta.url)), mercados, { recursive: true });
-  const baseText = join(mercados, "texto.txt");
-  const last = " (b) El Alcalde podrá extender el horario en días de fiesta.\n";
-  const text = await readFile(baseText, "utf8");
-  assert.equal(text.split(last).length, 2);
-  // On the second page, whose lines stand a column further right.
-  const added = [
-    " Sección 1.4.- Un título que sigue",
-    "                          en la otra línea (99 L.P.R.A. §",
-    "     104)",
-    "     Texto de la sección.",
-  ].join("\n");
-  await writeFile(baseText, text.replace(last, () => `${last}\n${added}\n`));
-  await signChangedBaseText(library, "mercados", baseText);
-
-  const { library: built, checkReport } = await buildLibrary(library);
+/** Sección 1.4 of mercados, as built with `lines` added to its text. */
+async function mercadosSeccion14(lines: string[]) {
+  const { library, checkReport } = await buildLibrary(await copyOfFixtureWithMercados(lines));
   assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.problem, undefined);
-  const seccion = built.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4");
+  return library.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4");
+}
+
+test("in a layout-kept text, a cite that a running-on title introduces is held whole, though its last line stands at a paragraph's indent", async () => {
+  const seccion = await mercadosSeccion14([
+    "Sección 1.4.- Un título que sigue",
+    "                         en la otra línea (99 L.P.R.A. §",
+    "    104)",
+    "    Texto de la sección.",
+  ]);
   assert.equal(seccion?.title, "Un título que sigue en la otra línea");
   assert.deepEqual(seccion?.secondCite, { printed: "(99 L.P.R.A. § 104)", title: "99", section: "104" });
   assert.deepEqual(seccion?.text, [{ depth: 0, words: "Texto de la sección." }]);
+});
+
+test("a cite-looking string inside a title that runs on stays in the title, and the real cite after it is held whole", async () => {
+  const seccion = await mercadosSeccion14(SOBRE);
+  assert.equal(seccion?.title, "Sobre (99 L.P.R.A. § 101) y su alcance");
+  assert.deepEqual(seccion?.secondCite, { printed: "(99 L.P.R.A. § 104)", title: "99", section: "104" });
+  assert.deepEqual(seccion?.text, [{ depth: 0, words: "Texto." }]);
 });

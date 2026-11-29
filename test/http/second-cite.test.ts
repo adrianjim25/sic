@@ -12,6 +12,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { HUERTOS_CITES, copyOfFixtureWithCites } from "../fixtures/huertos-cites.ts";
+import { SOBRE, copyOfFixtureWithMercados } from "../fixtures/mercados-copy.ts";
 import { cardOf, visibleText } from "./cards.ts";
 import { searchResults } from "./search-results.ts";
 import { startTool } from "./tool.ts";
@@ -79,4 +80,25 @@ test("a quote check never matches a cite's words, whole or in part", async () =>
   for (const words of ["(99 L.P.R.A. § 102)", "L.P.R.A. § 102", "102)"]) {
     assert.match(await call("check_quote", { address: "huertos 2", words }), /are not in huertos 2\. No quote link is given\./, `checking "${words}"`);
   }
+});
+
+test("after a cite-looking string inside a title that runs on, the real cite's last piece is neither found by search nor accepted by a quote check", async (t) => {
+  const mercados = await startTool(await copyOfFixtureWithMercados(SOBRE));
+  t.after(() => mercados.stop());
+  const client = new Client({ name: "test-agent", version: "1.0.0" });
+  await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", mercados.url)));
+  t.after(() => client.close());
+  const answer = async (name: string, args: Record<string, string>) => {
+    const result = await client.callTool({ name, arguments: args });
+    return String((Array.isArray(result.content) ? result.content : [])[0]?.text);
+  };
+
+  const fetched = JSON.parse(await answer("get_provision", { address: "mercados 1.4" }));
+  assert.equal(fetched.title, "Sobre (99 L.P.R.A. § 101) y su alcance");
+  assert.deepEqual(fetched.secondCite, { name: "L.P.R.A.", printed: "(99 L.P.R.A. § 104)", title: "99", section: "104" });
+  assert.deepEqual(fetched.words, [{ depth: 0, words: "Texto." }]);
+
+  assert.deepEqual(searchResults(await (await fetch(new URL(`/search?q=${encodeURIComponent("104)")}`, mercados.url))).text()), []);
+  assert.match(await answer("search", { words: "104)" }), /^Nothing was found for/);
+  assert.match(await answer("check_quote", { address: "mercados 1.4", words: "104)" }), /are not in mercados 1\.4\. No quote link is given\./);
 });

@@ -575,6 +575,8 @@ function splitBodyOfLaw(
   // the provision's text begins, or another heading. A title that runs on renews the wait.
   const citeAtEnd = definition.secondCite ? secondCitePattern(definition.shortName, definition.secondCite.pattern) : undefined;
   let citeMayRunOn: Entry | undefined;
+  // The provision whose heading's name may still run on, in a text with its layout kept.
+  let headingRunningOn: Entry | undefined;
   // The last line of words kept, and whether it belonged to a heading.
   let previous: string | undefined;
   let previousWasHeading = false;
@@ -662,6 +664,7 @@ function splitBodyOfLaw(
       const unit = { level: definition.structure[levelIndex].name, number: levelHeading.number, name: levelHeading.name };
       path[levelIndex] = unit;
       runOn = (words) => (unit.name = joinLines([unit.name, words]));
+      headingRunningOn = undefined;
       previous = line.words;
       previousWasHeading = true;
       continue;
@@ -680,6 +683,7 @@ function splitBodyOfLaw(
       entries.push(entry);
       current = entry;
       runOn = (words) => (entry.title = joinLines([entry.title, words]));
+      headingRunningOn = entry;
       if (citeAtEnd && !citeAtEnd.test(entry.title)) citeMayRunOn = entry;
       previous = line.words;
       previousWasHeading = true;
@@ -695,7 +699,9 @@ function splitBodyOfLaw(
     const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
     if (runOn && layout && !beginsParagraph && !opensInciso) {
       runOn(line.words);
-      if (headed && citeAtEnd && !citeAtEnd.test(headed.title)) citeMayRunOn = headed;
+      // The wait for a cite is worked out again from the whole title so far:
+      // words that ran on may follow what looked like a cite, or open one.
+      if (citeAtEnd && headingRunningOn) citeMayRunOn = citeAtEnd.test(headingRunningOn.title) ? undefined : headingRunningOn;
       previous = line.words;
       continue;
     }
