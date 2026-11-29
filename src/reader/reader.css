@@ -250,7 +250,7 @@ a.xref { color: var(--accent); text-decoration-thickness: 1px; text-underline-of
 a.xref.inciso-not-found, a.xref.member-not-determined { text-decoration-style: wavy; }
 a.xref.left-behind { text-decoration-style: double; text-decoration-color: var(--attention); }
 span.xref { border-bottom: 1px dotted var(--muted); }
-span.xref.missing { border-bottom-style: dashed; border-bottom-color: #b5482f; }
+span.xref.missing, span.xref.cite-not-held { border-bottom-style: dashed; border-bottom-color: #b5482f; }
 span.xref.outside { color: var(--muted); }
 .peek-button {
   margin: 0 0.1rem 0 0.15rem;

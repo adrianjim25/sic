@@ -5,6 +5,11 @@
       "title": "Ley de Huertos Comunitarios de Villa Inventada",
       "provisionWord": "Artículo",
       "secondCiteName": "L.P.R.A.",
+      "secondCiteStyles": [
+        "{title} L.P.R.A. § {section}",
+        "{title} L.P.R.A. sec. {section}",
+        "{title} LPRA sec. {section}"
+      ],
       "baseText": {
         "language": "es",
         "compilation": "Compilación de la Ley de Huertos Comunitarios, 2025",

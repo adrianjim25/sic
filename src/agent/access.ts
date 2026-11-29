@@ -30,6 +30,7 @@ import { formatAddress, formatIdentity, provisionLink, quoteLink, type Address }
 import type { BuiltBodyOfLaw, CrossReference, LibraryBuild, NumberedText, RuleGroup, StructureUnit, Target } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
+import { citeNotHeld, findByCite } from "../library/second-cite.ts";
 import { checkQuote } from "../library/quote.ts";
 import { definitionOf, describeWhereItApplies, termsUsedIn } from "../library/defined-terms.ts";
 import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
@@ -117,8 +118,8 @@ class AgentLibrary {
       {
         title: "Fetch a provision",
         description:
-          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the definition of each defined term its words use, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. An unknown address returns nothing.",
-        inputSchema: { address: z.string().describe('The address: "rpc 52.2", "rpc 52.2(e)".') },
+          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the definition of each defined term its words use, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. A provision whose heading prints a second cite, such as an L.P.R.A. cite, may be fetched by that cite instead, in a written style its body of law declares, such as \"3 L.P.R.A. sec. 9655\": the answer is exactly the one its address gives, and names it by its address. An unknown address, or a cite no provision carries, returns nothing.",
+        inputSchema: { address: z.string().describe('The address: "rpc 52.2", "rpc 52.2(e)"; or a provision\'s second cite: "3 L.P.R.A. sec. 9655".') },
         annotations: READ_ONLY,
       },
       ({ address }) => answers.provision(address),
@@ -142,9 +143,9 @@ class AgentLibrary {
       {
         title: "Check a quotation",
         description:
-          "Check quoted words against a provision or rule group, by its address as get_provision takes it. Differences in whitespace and in the style of quotation marks are ignored; any other difference, a capital, an accent, a comma, means the words are not there. Words that are there return a quote link that opens the Reader with them highlighted. Words that are not there return a plain statement and no link.",
+          "Check quoted words against a provision or rule group, by its address or its second cite, as get_provision takes them: by second cite the answer is exactly the one its address gives. Differences in whitespace and in the style of quotation marks are ignored; any other difference, a capital, an accent, a comma, means the words are not there. Words that are there return a quote link that opens the Reader with them highlighted. Words that are not there return a plain statement and no link.",
         inputSchema: {
-          address: z.string().describe('The address: "rpc 52.2".'),
+          address: z.string().describe('The address: "rpc 52.2"; or a provision\'s second cite: "3 L.P.R.A. sec. 9655".'),
           words: z.string().describe("The quoted words, without the quotation marks around them."),
         },
         annotations: READ_ONLY,
@@ -393,7 +394,10 @@ class Answers {
     return { body: found.body, numbered: found.numbered };
   }
 
-  provision(typed: string): CallToolResult {
+  provision(asked: string): CallToolResult {
+    // A second cite is answered exactly as its provision's address is (issue #61).
+    const typed = this.addressFor(asked);
+    if (typeof typed !== "string") return this.nothing(`${typed.notHeld} Nothing is returned, and no nearest provision is offered.`);
     // Whether a provision's words are current is decided first: nothing read
     // from superseded words, not its references nor whether it marks an
     // inciso, is given.
@@ -426,6 +430,21 @@ class Answers {
       });
     }
     return this.nothing(`No provision or rule group has the address “${typed.trim()}” in the Library. Nothing is returned, and no nearest provision is offered.`);
+  }
+
+  /**
+   * The address an agent's words name: the words themselves when they are an
+   * address the Library holds, or none it holds as a second cite either; the
+   * address of the provision whose second cite they write, in a declared
+   * style (issue #61); or what to say when they write a cite in a declared
+   * style that no provision carries.
+   */
+  private addressFor(typed: string): string | { notHeld: string } {
+    if (findByAddress(this.library.held, typed)) return typed;
+    const cited = findByCite(this.library.held.bodiesOfLaw, typed);
+    if (cited === undefined) return typed;
+    if (cited.kind === "found") return formatAddress(cited.found.numbered.address);
+    return { notHeld: citeNotHeld(cited.cite, cited.name) };
   }
 
   /** A word search, in the body of law with the short name `only` when it is given (issue #58), or in every one. */
@@ -462,7 +481,9 @@ class Answers {
     });
   }
 
-  quote(typed: string, quoted: string): CallToolResult {
+  quote(asked: string, quoted: string): CallToolResult {
+    const typed = this.addressFor(asked);
+    if (typeof typed !== "string") return this.nothing(`${typed.notHeld} No words were checked.`);
     const found = findByAddress(this.library.held, typed);
     const address = typed.trim();
     if (!found) {
@@ -611,6 +632,8 @@ class Answers {
           return [{ namingWords: reference.words, statement: `A reference to ${reference.bodyOfLaw} as a whole.` }];
         case "points back":
           return [{ namingWords: reference.words, statement: "These words point back to an earlier reference." }];
+        case "cite not held":
+          return [{ namingWords: reference.words, statement: citeNotHeld(reference.cite) }];
         case "refers":
           break;
       }

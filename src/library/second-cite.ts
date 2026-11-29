@@ -1,0 +1,157 @@
+// Reaching a provision by its second cite (issue #61): the cite its heading
+// prints, such as the L.P.R.A. cite "(3 L.P.R.A. § 9655)", which the build
+// holds apart from its title (issue #59). A body of law's definition declares
+// each written style a cite is accepted in: "{title} L.P.R.A. § {section}",
+// "{title} L.P.R.A. sec. {section}", "{title} LPRA sec. {section}". A typed
+// cite reaches a provision when it is one of those styles written with that
+// provision's title and section numbers, exactly. Spacing may differ anywhere
+// but inside a number; nothing else is forgiven, and there is no nearest
+// guess.
+//
+// A cite is never an address or an identity (ADR 0003): whatever reaches a
+// provision by its cite names it by its address.
+
+import { formatAddress } from "./address.ts";
+import type { BuiltBodyOfLaw, NumberedText, SecondCite } from "./build.ts";
+import { BuildError } from "./build.ts";
+import type { Found } from "./query.ts";
+
+/** The two parts of a cite a written style names. */
+const PARTS = ["title", "section"] as const;
+type Part = (typeof PARTS)[number];
+
+/** More characters than any cite in any written style is typed with, spacing included. */
+const LONGEST_CITE = 200;
+
+/** A written style in pieces: its words, with every space taken out, and the places of its parts. */
+type Piece = { part: Part } | { words: string };
+
+/** What some typed words reach as a second cite. */
+export type CiteAnswer =
+  | { kind: "found"; found: Found }
+  /** The words are a cite in a declared style, and no provision carries it. `cite` is the words with runs of spaces made one; `name` the cite's, "L.P.R.A.". */
+  | { kind: "cite not held"; cite: string; name: string };
+
+/** What the Reader and agents are told of a cite no provision carries, with the cite's name where it is known. */
+export function citeNotHeld(cite: string, name?: string): string {
+  return `No provision in the Library carries the ${name === undefined ? "" : `${name} `}cite “${cite}”.`;
+}
+
+/**
+ * Checks a definition's written styles: at least one, each naming the title
+ * and the section once, with words between them, so a number can never run
+ * into the other. A definition is the tool's own (ADR 0004), so a wrong one
+ * stops the build.
+ */
+export function checkCiteStyles(shortName: string, styles: readonly string[]): void {
+  const fail = (problem: string): never => {
+    throw new BuildError(`The definition of ${shortName} declares a second cite ${problem}`);
+  };
+  if (styles.length === 0) fail("with no written style a cite is accepted in.");
+  for (const style of styles) {
+    for (const part of PARTS) {
+      const count = style.split(`{${part}}`).length - 1;
+      if (count === 0) fail(`whose written style "${style}" names no part "${part}".`);
+      if (count > 1) fail(`whose written style "${style}" names the part "${part}" twice.`);
+    }
+    const pieces = piecesOf(style);
+    for (let i = 1; i < pieces.length; i++) {
+      if ("part" in pieces[i] && "part" in pieces[i - 1]) fail(`whose written style "${style}" has nothing but spaces between its parts.`);
+    }
+  }
+}
+
+/**
+ * The provision or rule group that typed words reach as a second cite, in a
+ * written style one of the bodies of law declares; or that no provision
+ * carries the cite they write; or undefined when they are no cite in any
+ * declared style.
+ */
+export function findByCite(bodies: readonly BuiltBodyOfLaw[], typed: string): CiteAnswer | undefined {
+  // A cite is short. Words far longer are none, and are never run through a pattern that could take long over them.
+  if (typed.length > LONGEST_CITE) return undefined;
+  for (const body of bodies) {
+    for (const style of body.secondCiteStyles ?? []) {
+      const pieces = piecesOf(style);
+      for (const numbered of [...body.ruleGroups, ...body.provisions]) {
+        // The build sets aside two provisions that one typed cite would reach, so the first is the only one.
+        if (numbered.secondCite && matcher(pieces, numbered.secondCite).test(typed)) return { kind: "found", found: { body, numbered } };
+      }
+    }
+  }
+  for (const body of bodies) {
+    if (body.secondCiteName === undefined) continue;
+    for (const style of body.secondCiteStyles ?? []) {
+      if (matcher(piecesOf(style)).test(typed)) return { kind: "cite not held", cite: typed.trim().replace(/\s+/g, " "), name: body.secondCiteName };
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Every two provisions or rule groups, in the bodies of law given, that one
+ * typed cite would reach: the same title and section, in a written style
+ * both bodies of law declare, spacing apart. Each comes with what to say.
+ */
+export function citeClashes(bodies: readonly BuiltBodyOfLaw[]): { shortNames: string[]; problem: string }[] {
+  const carriers = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
+  const clashes = new Map<string, { shortNames: string[]; problem: string }>();
+  for (const body of bodies) {
+    for (const style of body.secondCiteStyles ?? []) {
+      for (const numbered of [...body.ruleGroups, ...body.provisions]) {
+        const cite = numbered.secondCite;
+        if (!cite) continue;
+        const key = [style.replace(/\s+/g, ""), cite.title, cite.section].join("\u0000");
+        const first = carriers.get(key);
+        if (!first) {
+          carriers.set(key, { body, numbered });
+          continue;
+        }
+        const [a, b] = [formatAddress(first.numbered.address), formatAddress(numbered.address)];
+        if (a === b || clashes.has(`${a}\u0000${b}`)) continue;
+        clashes.set(`${a}\u0000${b}`, {
+          shortNames: [...new Set([first.body.shortName, body.shortName])],
+          problem: `${a} and ${b} would carry the same ${body.secondCiteName ?? "second"} cite, ${written(style, cite)}. A second cite must reach one provision; check both headings against the PDF.`,
+        });
+      }
+    }
+  }
+  return [...clashes.values()];
+}
+
+/** A written style in pieces. Its words keep no spaces: spacing is forgiven between any two of their characters. */
+function piecesOf(style: string): Piece[] {
+  return style
+    .split(/(\{title\}|\{section\})/u)
+    .flatMap((piece): Piece[] => {
+      if (piece === "{title}") return [{ part: "title" }];
+      if (piece === "{section}") return [{ part: "section" }];
+      const words = piece.replace(/\s+/g, "");
+      return words === "" ? [] : [{ words }];
+    });
+}
+
+/**
+ * Whole typed words that write a style: with the cite's own numbers, or, with
+ * none given, with any numbers. Any spacing may stand between two characters
+ * of its words and around its parts; none may stand inside a number.
+ */
+function matcher(pieces: Piece[], cite?: SecondCite): RegExp {
+  const pattern = pieces
+    .map((piece) => {
+      if ("words" in piece) return [...piece.words].map(escapeRegExp).join("\\s*");
+      // Any number: letters and digits, perhaps with a hyphen or a period inside, never a bracket or a mark.
+      return cite ? escapeRegExp(cite[piece.part]) : "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}.-]*[\\p{L}\\p{N}])?";
+    })
+    .join("\\s*");
+  return new RegExp(`^\\s*${pattern}\\s*$`, "u");
+}
+
+/** A cite as a style writes it, with single spaces: "99 L.P.R.A. § 101". */
+function written(style: string, cite: SecondCite): string {
+  return style.replace(/\{(title|section)\}/gu, (_, part: Part) => cite[part]).replace(/\s+/g, " ").trim();
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}

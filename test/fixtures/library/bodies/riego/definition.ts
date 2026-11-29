@@ -96,6 +96,14 @@ const definition: BodyOfLawDefinition = {
         pattern: /\bdicha\s+norma\b/u,
         examples: [{ phrase: "dicha norma", names: [] }],
       },
+      // An Artículo of huertos named by the L.P.R.A. cite its heading prints (issue #61). No line of
+      // this text names one; tests add one to a copy.
+      {
+        name: "An article of the Ley de Huertos by its L.P.R.A. cite",
+        reads: "second cite",
+        pattern: /\b(?<cite>\d+\s+L\.P\.R\.A\.\s+sec\.\s+\d+[a-z]?)/u,
+        examples: [{ phrase: "99 L.P.R.A. sec. 103", names: ["99 L.P.R.A. sec. 103"] }],
+      },
       {
         name: "The Reglas de Evidencia",
         reads: "body of law",

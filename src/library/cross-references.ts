@@ -14,6 +14,7 @@ import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferencePattern, IncisoForm } from "./definition.ts";
+import { findByCite } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
 export interface Place {
@@ -57,6 +58,16 @@ export type CrossReference = {
   | {
       /** The words point back to an earlier reference, such as "the said provision". They are listed and never linked. */
       kind: "points back";
+    }
+  | {
+      /**
+       * The words name a provision by a second cite that no provision the
+       * Library holds carries, in any written style declared (issue #61).
+       * They lead nowhere, and the build reports them.
+       */
+      kind: "cite not held";
+      /** The cite, as printed. */
+      cite: string;
     }
 );
 
@@ -139,6 +150,8 @@ export interface CrossReferenceReport {
   pointsBack: { from: string; words: string }[];
   /** Each reference to a body of law the Library does not hold. */
   outside: { from: string; words: string; body: string }[];
+  /** Each second cite named that no provision the Library holds carries; listed only where a pattern reads a second cite. */
+  citesNotHeld?: { from: string; words: string }[];
 }
 
 /**
@@ -156,6 +169,9 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
     if (pattern.reads === "body of law" && pattern.examples.some((e) => e.body === undefined)) {
       fail(`the cross-reference pattern "${pattern.name}" names a body of law, so each of its examples must give the body's name.`);
     }
+    if (pattern.reads === "second cite" && pattern.examples.some((e) => e.names.length !== 1)) {
+      fail(`the cross-reference pattern "${pattern.name}" names a provision by its second cite, so each of its examples must give the one cite it names.`);
+    }
     for (const example of pattern.examples) {
       const matches = matchesOf(pattern, example.phrase);
       const whole = matches.length === 1 && matches[0].start === 0 && matches[0].end === example.phrase.length;
@@ -163,7 +179,9 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
         fail(`the cross-reference pattern "${pattern.name}" does not match the whole of its example "${example.phrase}".`);
       }
       const reading = readMatch(definition, matches[0]);
-      const names = reading.pieces.map((piece) => writePiece(piece));
+      // A pattern that reads a second cite names the cite, as written.
+      const cite = matches[0].groups.cite?.text;
+      const names = pattern.reads === "second cite" ? (cite === undefined ? [] : [cite]) : reading.pieces.map((piece) => writePiece(piece));
       if (JSON.stringify(names) !== JSON.stringify(example.names) || reading.body !== example.body) {
         const said = JSON.stringify({ names: example.names, body: example.body });
         const read = JSON.stringify({ names, body: reading.body });
@@ -206,6 +224,7 @@ export function linkCrossReferences(
     }
   }
   const libraries = new Map(bodies.map(({ body, definition }) => [body.shortName, new HeldBody(body, definition)]));
+  const heldBodies = bodies.map(({ body }) => body);
 
   const reports = new Map<string, FoundReport>();
   for (const { body, definition } of bodies) {
@@ -215,6 +234,7 @@ export function linkCrossReferences(
       membersNotDetermined: [],
       pointsBack: [],
       outside: [],
+      ...(definition.crossReferences.patterns.some((p) => p.reads === "second cite") ? { citesNotHeld: [] } : {}),
     };
     reports.set(body.shortName, report);
     const own = libraries.get(body.shortName);
@@ -230,7 +250,10 @@ export function linkCrossReferences(
           const bodyNamed = reading.body === undefined ? body.shortName : held.get(nameKey(reading.body));
 
           let reference: CrossReference | undefined;
-          if (match.pattern.reads === "points back") {
+          if (match.pattern.reads === "second cite") {
+            reference = byCite(match, base, paragraph, heldBodies);
+            if (reference.kind === "cite not held") report.citesNotHeld?.push({ from, words: match.words });
+          } else if (match.pattern.reads === "points back") {
             reference = { ...base, kind: "points back" };
             report.pointsBack.push({ from, words: match.words });
           } else if (bodyNamed === undefined) {
@@ -268,7 +291,7 @@ interface Match {
   start: number;
   end: number;
   words: string;
-  groups: Partial<Record<"numbers" | "incisos" | "body", { text: string; start: number }>>;
+  groups: Partial<Record<"numbers" | "incisos" | "body" | "cite", { text: string; start: number }>>;
 }
 
 /** A number, perhaps with labels, or labels alone, where the text names it. */
@@ -297,7 +320,7 @@ function matchesOf(pattern: CrossReferencePattern, text: string): Match[] {
     if (m[0] === "") continue;
     const start = m.index;
     const groups: Match["groups"] = {};
-    for (const name of ["numbers", "incisos", "body"] as const) {
+    for (const name of ["numbers", "incisos", "body", "cite"] as const) {
       const span = m.indices?.groups?.[name];
       if (span) groups[name] = { text: text.slice(span[0], span[1]), start: span[0] };
     }
@@ -409,6 +432,20 @@ class HeldBody {
   labelsOf(chain: string): string[] {
     return [...chain.matchAll(new RegExp(labelPattern(this.definition.incisos), "gu"))].map((m) => m[0]);
   }
+}
+
+/**
+ * What words naming a provision by its second cite refer to: the provision
+ * of any held body of law that carries the cite, in a written style its
+ * definition declares, on the cite's own words (issue #61); or that no held
+ * provision carries it.
+ */
+function byCite(match: Match, base: { words: string; at: Place; pattern: string }, paragraph: number, bodies: readonly BuiltBodyOfLaw[]): CrossReference {
+  const cite = match.groups.cite ?? { text: match.words, start: match.start };
+  const found = findByCite(bodies, cite.text);
+  if (found?.kind !== "found") return { ...base, kind: "cite not held", cite: cite.text };
+  const at = { paragraph, start: cite.start, end: cite.start + cite.text.length };
+  return { ...base, kind: "refers", targets: [{ address: found.found.numbered.address, status: "found", words: cite.text, at }] };
 }
 
 /** Resolves what a match names against the Library. Each target sits on its own piece's words, or on the whole match where it has none. */
