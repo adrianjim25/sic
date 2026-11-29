@@ -237,10 +237,16 @@ export interface MechanicalCheck {
   reading: string;
 }
 
-/** A place in a base text: a page, and a line on it, each counted from 1. */
+/**
+ * A place in a base text: a page, and a line on it, each counted from 1. The
+ * line is counted in the reading the split works on, with the layout kept,
+ * unless `inSecondReading` says it is counted in the mechanical check's second
+ * reading, which for a PDF keeps the order the content is drawn in.
+ */
 export interface PlaceInText {
   page: number;
   line: number;
+  inSecondReading?: true;
 }
 
 export interface LibraryBuild {
@@ -329,17 +335,17 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
       const problemAt = !outcome.passed && outcome.at ? { problemAt: outcome.at } : {};
       let amendments: AmendmentsReport | undefined;
       // Without a register, there is no amendment to apply: the provisions are the base text's, each with the identity it takes on entering.
-      let toServe: BuiltBodyOfLaw | undefined = outcome.passed && !register ? body : undefined;
+      let built: BuiltBodyOfLaw | undefined = outcome.passed && !register ? body : undefined;
       if (read?.kind === "read" && register) {
         // Approved amendments are applied once the base text has passed every check; a draft's wording never enters the Library (ADR 0002).
         const applied = await applyAmendments(libraryDir, key, withIdentities(body, read.identities), register, definition.ruleGroups ? definition.ruleGroups.member : undefined);
         ({ amendments, problem } = applied);
-        if (problem === undefined) toServe = applied.body;
+        if (problem === undefined) built = applied.body;
       }
-      if (toServe && problem === undefined) {
+      if (built && problem === undefined) {
         // Defined terms are found in the text as served, once approved amendments are applied.
-        const defined = findDefinedTerms(toServe, definition);
-        bodiesOfLaw.push({ ...toServe, definedTerms: defined.terms });
+        const defined = findDefinedTerms(built, definition);
+        bodiesOfLaw.push({ ...built, definedTerms: defined.terms });
         reports.push({
           ...report,
           ...howRead,

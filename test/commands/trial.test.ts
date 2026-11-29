@@ -120,9 +120,9 @@ test("a mechanical check that fails ends the trial build with a failure that giv
   const result = await runTrialCommand(["mercados", library]);
 
   assert.equal(result.code, 1, result.output);
-  assert.match(result.output, /^Page 1, line 5: The mechanical check failed\. .*"[^"]*deVilla[^"]*"/m);
+  assert.match(result.output, /^Page 1, line 5 of the second reading: The mechanical check failed\. .*"[^"]*deVilla[^"]*"/m);
   const report = await readFile(REPORT(library, "mercados"), "utf8");
-  assert.match(report, /^- Page 1, line 5: The mechanical check failed\./m);
+  assert.match(report, /^- Page 1, line 5 of the second reading: The mechanical check failed\./m);
 });
 
 test("a PDF in which no page has words is refused, and the trial build says it may be a scan", async () => {
@@ -147,6 +147,16 @@ test("a PDF with one page without words passes the trial build, whose report lis
   // References are found against the body of law itself and the bodies of law the Library serves.
   assert.match(report, /^- plazas 2: "Artículo 3" names plazas 3$/m);
   assert.match(report, /^- plazas 3: "Ley de Huertos Comunitarios" names the body of law huertos$/m);
+});
+
+test("a body of law that has a register is read without it: a register that does not verify does not fail the trial", async () => {
+  const library = await copyWithUnregisteredMercados();
+  await writeFile(join(library, "registers", "huertos.json"), "{ not a register");
+
+  const result = await runTrialCommand(["huertos", library]);
+
+  assert.equal(result.code, 0, result.output);
+  assert.match(await readFile(REPORT(library, "huertos"), "utf8"), /^Result: passed\.$/m);
 });
 
 test("a body of law the library does not hold, or a missing short name, is refused", async () => {

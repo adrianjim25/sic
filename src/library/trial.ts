@@ -8,7 +8,10 @@
 // checked word for word against a second reading, its cross-reference
 // examples and defined terms checked, and its cross-references found against
 // the bodies of law the Library serves and itself. It passes when the build
-// would serve it under a register that names its base text.
+// would serve it under a register that names its base text. A body of law
+// that already has a register is read without it too: the register is not
+// checked, and no amendment is applied, so the trial shows the base text and
+// the definition alone.
 //
 // It vouches for nothing and serves nothing. It writes none of the build's
 // records, only its own report for the agent, in the library folder's trial/
@@ -65,9 +68,10 @@ export async function trialBuild(libraryDir: string, shortName: string, { now = 
   return { shortName, passed: true, failures: [], report, body };
 }
 
-/** A failure as one line: its page and line first, when it has them. */
+/** A failure as one line: its page and line first, when it has them, saying when the line is counted in the second reading. */
 export function describeFailure({ problem, at }: TrialFailure): string {
-  return at ? `Page ${at.page}, line ${at.line}: ${problem}` : problem;
+  if (!at) return problem;
+  return `Page ${at.page}, line ${at.line}${at.inSecondReading ? " of the second reading" : ""}: ${problem}`;
 }
 
 /** The trial build's report, as Markdown for the agent. */
@@ -81,7 +85,7 @@ export function formatTrialReport(trial: TrialBuild): string {
     `Result: ${trial.passed ? "passed" : "failed"}.`,
   ];
   if (trial.failures.length > 0) {
-    out.push("", "## Failures", "", "Each check that failed, with its page and line in the base text where it is at one place:", "");
+    out.push("", "## Failures", "", "Each check that failed, with its page and line in the base text where it is at one place. A mechanical check's line is counted in its second reading (see \"Mechanical check\" below for how it was read):", "");
     out.push(...trial.failures.map((failure) => `- ${describeFailure(failure)}`));
   }
   if (body) {

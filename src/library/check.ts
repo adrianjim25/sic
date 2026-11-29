@@ -18,7 +18,7 @@ import type { BuiltBodyOfLaw, NumberedText, PlaceInText, StructureUnit } from ".
 import { unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
-import type { SetAsideKind } from "./lines.ts";
+import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, setAsideRules, takes } from "./lines.ts";
 
 /** The check's verdict; a failure says where the two first part, and, when the second reading has words there, their page and line in it. */
@@ -61,12 +61,12 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
   const rules = setAsideRules(definition);
   const takingFrom = new Map<SetAsideRule, number>();
   // The lines no rule takes, which hold the provisions and the notes marked inside them.
-  const provisionLines: { page: number; lineOnPage: number; words: string }[] = [];
+  const provisionLines: Pick<Line, "page" | "lineOnPage" | "words">[] = [];
   for (const line of linesOf(text)) {
     const taker = rules.find(({ rule }) => takes(rule, line, takingFrom));
     const part = taker ? into[taker.kind] : "provisions";
     if (part === "provisions") provisionLines.push(line);
-    else if (part !== undefined) for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}`, at: { page: line.page, line: line.lineOnPage } });
+    else if (part !== undefined) for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}`, at: { page: line.page, line: line.lineOnPage, inSecondReading: true } });
   }
   const read = readAroundNotes(provisionLines, definition.markedCompilersNotes ?? []);
   words.provisions = read.outside;
@@ -124,7 +124,7 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
  * where none was printed. A note ends at the first closing words after it
  * opens; one that never closes runs to the end.
  */
-function readAroundNotes(lines: { page: number; lineOnPage: number; words: string }[], marks: readonly CompilersNoteMarks[]): { outside: Word[]; notes: Word[] } {
+function readAroundNotes(lines: Pick<Line, "page" | "lineOnPage" | "words">[], marks: readonly CompilersNoteMarks[]): { outside: Word[]; notes: Word[] } {
   // The run of text, and the offset in it at which each line starts.
   const starts: number[] = [];
   let run = "";
@@ -134,7 +134,7 @@ function readAroundNotes(lines: { page: number; lineOnPage: number; words: strin
   }
   const placeAt = (offset: number): PlaceInText => {
     const line = lines[lastAtOrBefore(starts, offset)];
-    return { page: line?.page ?? 0, line: line?.lineOnPage ?? 0 };
+    return { page: line?.page ?? 0, line: line?.lineOnPage ?? 0, inSecondReading: true };
   };
   const wordAt = (word: string, offset: number): Word => {
     const at = placeAt(offset);

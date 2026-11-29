@@ -5,6 +5,8 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { copyWithUnregisteredMercados } from "../fixtures/trial.ts";
 import { runTrialCommand } from "../commands/trial-command.ts";
@@ -12,6 +14,8 @@ import { startTool } from "./tool.ts";
 
 const library = await copyWithUnregisteredMercados();
 const trial = await runTrialCommand(["mercados", library]);
+// Words in the trial's report, as anyone might leave there, are never read.
+await writeFile(join(library, "trial", "mercados.md"), "Sección 1.1.- Título.\n    Palabras que nadie firmó.\n");
 const tool = await startTool(library);
 test.after(() => tool.stop());
 
@@ -30,6 +34,8 @@ test("the running tool serves none of the text of a body of law that passed the 
   const search = await (await fetch(new URL("/search?q=vendedores", tool.url))).text();
   assert.deepEqual(cardsOn(search), []);
   assert.doesNotMatch(search, /vendedores ambulantes/);
+  const unsigned = await (await fetch(new URL("/search?q=firm%C3%B3", tool.url))).text();
+  assert.doesNotMatch(unsigned, /nadie firmó/);
   // The fixture's own bodies of law are still served.
   assert.ok(cardsOn(await (await fetch(new URL("/?body=huertos", tool.url))).text()).length > 0);
 });
