@@ -561,9 +561,11 @@ function splitBodyOfLaw(
   // leaves current, so a note on a heading's line goes with that heading's
   // provision.
   let opened: MarkedCompilersNote[] = [];
-  // The page of the line just read, when a note took some of its words. The
-  // provision the note is kept with came from that page too, though none of
-  // the words left may show it.
+  // The last page of the line just read, when it was put together around a
+  // note. The provision it goes with came from that page too, though none of
+  // the words left may show it. A line still being put together, while a note
+  // runs on, gives no page until it is read, since until then the provision
+  // it goes with is not known.
   let notePage: number | undefined;
   const keepOpenedNotes = () => {
     for (const note of opened) {
@@ -590,7 +592,7 @@ function splitBodyOfLaw(
     // Its page is still one the provision came from, since the note is kept with the provision.
     const cut = cutter.cut(read);
     opened = cut.opened;
-    if (cut.line !== read && read.words !== "") notePage = read.page;
+    notePage = cut.lastPage;
     if (!cut.line) continue;
     const line = cut.line;
 

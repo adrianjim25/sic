@@ -96,15 +96,18 @@ export class CompilersNoteCutter {
    * What the split reads for this line: the line with every note cut out, the
    * words after a note that ran on from an earlier line joined to that line;
    * or no line, while a note runs on or when no words are left outside notes.
-   * With it come the notes in what it gives. A line untouched by any note is
-   * given back as it is. A blank line inside a note is the note's.
+   * With it come the notes in what it gives, and the last page of the lines
+   * it was put together from, which the provision it goes with came from too.
+   * A line untouched by any note is given back as it is, with no page. A
+   * blank line inside a note is the note's.
    */
-  cut(line: Line): { line: Line | undefined; opened: MarkedCompilersNote[] } {
+  cut(line: Line): { line: Line | undefined; opened: MarkedCompilersNote[]; lastPage?: number } {
     if (this.marks.length === 0) return { line, opened: [] };
     if (line.words === "") return { line: this.open ? undefined : line, opened: [] };
     const words = line.words;
     let at = 0;
-    const held: Held = this.held ?? { words: "", opened: [] };
+    const held: Held = this.held ?? { words: "", opened: [], lastPage: line.page };
+    held.lastPage = line.page;
     this.held = held;
     if (this.open) {
       const close = words.indexOf(this.open.closes);
@@ -134,8 +137,8 @@ export class CompilersNoteCutter {
     }
     this.held = undefined;
     const kept = held.words.trimEnd();
-    if (held.from === undefined || kept === "") return { line: undefined, opened: held.opened };
-    return { line: { ...held.from, words: kept }, opened: held.opened };
+    if (held.from === undefined || kept === "") return { line: undefined, opened: held.opened, lastPage: held.lastPage };
+    return { line: { ...held.from, words: kept }, opened: held.opened, lastPage: held.lastPage };
   }
 
   /** The note still open at the end of the text, if one never closed. */
@@ -161,6 +164,8 @@ interface Held {
   /** Its words outside notes so far. */
   words: string;
   opened: MarkedCompilersNote[];
+  /** The page of the last line it takes words from. */
+  lastPage: number;
 }
 
 /**

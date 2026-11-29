@@ -115,3 +115,18 @@ test("cutting a note out puts no space where there was none, and keeps one where
   ]);
   assert.deepEqual(creacion?.compilersNotes, ["[Nota: cuatro cinco]", "[Nota: uno]", "[Nota: dos]", "[Nota: tres]"]);
 });
+
+test("a new heading's note that runs on to the next page adds that page to the new provision, never the one before", async () => {
+  const library = await copyOfFixtureWithNotes((text) =>
+    text.replace("\nArtículo 2.- Propósito.\n", "\n\fArtículo 2.- Propósito [Nota: empieza\n\ftermina] entero.\n"),
+  );
+  const { library: rebuilt, checkReport } = await buildLibrary(library);
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem, undefined);
+  const provisions = rebuilt.bodiesOfLaw.find((body) => body.shortName === "huertos")?.provisions;
+  const titulo = provisions?.find((p) => p.address.number === "1");
+  const proposito = provisions?.find((p) => p.address.number === "2");
+  assert.deepEqual(titulo?.pages, [2]);
+  assert.equal(proposito?.title, "Propósito entero.");
+  assert.deepEqual(proposito?.pages, [3, 4]);
+  assert.deepEqual(proposito?.compilersNotes, ["[Nota: empieza termina]", NOTE_ON_ITS_OWN]);
+});
