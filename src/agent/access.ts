@@ -62,6 +62,9 @@ export function agentAccess(
 ): (request: IncomingMessage, response: ServerResponse, origin: string) => Promise<void> {
   const library = new AgentLibrary(build, watch, additions, suggestions);
   return async (request, response, origin) => {
+    // The lawyer's additions as the files hold them now: another copy of the tool may have changed one since (#77).
+    // An unchanged file is not parsed again; a damaged one gives nothing, and every other answer is served.
+    await additions.refresh();
     // Whether each kept opinion still matches its fingerprint, as of this request.
     await additions.keptCopies.check(additions.keptFingerprints());
     const server = library.serverFor(origin);

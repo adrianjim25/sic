@@ -331,10 +331,13 @@ test("after another copy of the tool changes a note, a refused change lets the l
   const [first, second] = await Promise.all([startTool(library), startTool(library)]);
   t.after(() => Promise.all([first.stop(), second.stop()]).then(() => undefined));
 
+  // The second copy's page is open in a tab from before the first copy's edit. A page loaded after it would
+  // already show the newer note, since each copy reads the additions again before every page (#77).
+  const shownBefore = formOn(cardOf(await readerPage(second), "huertos 6"), "edit-note");
   const edited = await submit(first, formOn(cardOf(await readerPage(first), "huertos 6"), "edit-note"), { text: "La nota corregida en la primera copia." });
   assert.equal(edited.status, 303);
 
-  const stale = await submit(second, formOn(cardOf(await readerPage(second), "huertos 6"), "edit-note"), { text: "Un borrador en la segunda copia." });
+  const stale = await submit(second, shownBefore, { text: "Un borrador en la segunda copia." });
   assert.equal(stale.status, 409, "the second copy's page showed the original note");
 
   // Reading the page again, as the refusal says, shows the newer note, and an edit from it is made.
