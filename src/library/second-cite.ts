@@ -10,6 +10,10 @@
 //
 // A cite is never an address or an identity (ADR 0003): whatever reaches a
 // provision by its cite names it by its address.
+//
+// The build tests a definition's cross-reference patterns that read a second
+// cite against the written styles that definition declares (issue #116), with
+// the cites written here: each style, each spacing the cite matcher forgives.
 
 import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText, SecondCite } from "./build.ts";
@@ -25,6 +29,24 @@ const LONGEST_CITE = 200;
 
 /** A written style in pieces: its words, with every space taken out, and the places of its parts. */
 type Piece = { part: Part } | { words: string };
+
+/** A cite's two numbers. */
+export type CiteNumbers = Pick<SecondCite, Part>;
+
+/** Any number: letters and digits, perhaps with a hyphen or a period inside, never a bracket or a mark. */
+const ANY_NUMBER = "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}.-]*[\\p{L}\\p{N}])?";
+
+/** A run of spaces of other kinds, a line break among them, which the cite matcher forgives as it forgives one space. */
+const WIDEST_SPACING = " \t\u00a0\n";
+/** The spaces of other kinds in the widest run, each tried alone where the run would make a cite too long to read. */
+const OTHER_SPACES = ["\t", "\u00a0", "\n"];
+
+/**
+ * Spacing the cite matcher forgives, each put between every two characters of
+ * a style's words and around its parts, to write a cite with: none, one space,
+ * and the widest run.
+ */
+const SPACINGS = ["", " ", WIDEST_SPACING];
 
 /** What some typed words reach as a second cite. */
 export type CiteAnswer =
@@ -150,6 +172,57 @@ export function numberRunsInto(before: string): string | undefined {
   return /[\p{L}\p{N}](?:[\p{L}\p{N}]|[.\-](?=[\p{L}\p{N}]))*[.\-]?$/u.exec(before)?.[0];
 }
 
+/** The numbers of a cite written in one of the styles, with any spacing the cite matcher forgives; undefined when it is written in none. */
+export function citeNumbersIn(styles: readonly string[], typed: string): CiteNumbers | undefined {
+  if (typed.length > LONGEST_CITE) return undefined;
+  for (const style of styles) {
+    const groups = numbersMatcher(piecesOf(style)).exec(typed)?.groups;
+    if (groups?.title !== undefined && groups.section !== undefined) return { title: groups.title, section: groups.section };
+  }
+  return undefined;
+}
+
+/** Whether words are the cite with these numbers in one of the styles, as the cite matcher reads them when it finds a provision by its cite. */
+export function isCiteIn(styles: readonly string[], typed: string, numbers: CiteNumbers): boolean {
+  return typed.length <= LONGEST_CITE && styles.some((style) => matcher(piecesOf(style), numbers).test(typed));
+}
+
+/**
+ * A cite written in a style: first as the style writes it; then with each
+ * other spacing the cite matcher forgives the same between every two
+ * characters of its words and around its parts; then as the style writes it
+ * with the spacing changed at one place only, each place in turn: a space
+ * taken out where the style has one, or put in where it has none, and the
+ * widest run put there, then each space of another kind alone. None longer
+ * than the cite matcher reads is given, but the first.
+ */
+export function spacedCites(style: string, numbers: CiteNumbers): string[] {
+  // Each character of the style's words, and each number, with whether the style puts a space before it.
+  const units: { text: string; spaced: boolean }[] = [];
+  let spaced = false;
+  for (const piece of style.split(/(\{title\}|\{section\})/u)) {
+    if (piece === "{title}" || piece === "{section}") {
+      units.push({ text: numbers[piece === "{title}" ? "title" : "section"], spaced });
+      spaced = false;
+      continue;
+    }
+    for (const c of piece) {
+      if (/\s/u.test(c)) spaced = true;
+      else {
+        units.push({ text: c, spaced });
+        spaced = false;
+      }
+    }
+  }
+  const joined = (gap: (unit: { spaced: boolean }, i: number) => string) => units.map((unit, i) => (i === 0 ? "" : gap(unit, i)) + unit.text).join("");
+  const asWritten = (unit: { spaced: boolean }) => (unit.spaced ? " " : "");
+  const evenly = SPACINGS.map((space) => joined(() => space));
+  const atOnePlace = (place: number, space: string) => joined((unit, i) => (i === place ? space : asWritten(unit)));
+  const changedAtOnePlace = units.slice(1).flatMap((unit, i) => [unit.spaced ? "" : " ", WIDEST_SPACING, ...OTHER_SPACES].map((space) => atOnePlace(i + 1, space)));
+  // The cite matcher reads no cite longer than LONGEST_CITE, so none is tried; spacing changed at one place still is.
+  return [...new Set([joined(asWritten), ...evenly, ...changedAtOnePlace])].filter((cite, i) => i === 0 || cite.length <= LONGEST_CITE);
+}
+
 /** A written style in pieces. Its words keep no spaces: spacing is forgiven between any two of their characters. */
 function piecesOf(style: string): Piece[] {
   return style
@@ -167,19 +240,23 @@ function piecesOf(style: string): Piece[] {
  * none given, with any numbers. Any spacing may stand between two characters
  * of its words and around its parts; none may stand inside a number.
  */
-function matcher(pieces: Piece[], cite?: SecondCite): RegExp {
-  const pattern = pieces
-    .map((piece) => {
-      if ("words" in piece) return [...piece.words].map(escapeRegExp).join("\\s*");
-      // Any number: letters and digits, perhaps with a hyphen or a period inside, never a bracket or a mark.
-      return cite ? escapeRegExp(cite[piece.part]) : "[\\p{L}\\p{N}](?:[\\p{L}\\p{N}.-]*[\\p{L}\\p{N}])?";
-    })
-    .join("\\s*");
+function matcher(pieces: Piece[], cite?: CiteNumbers): RegExp {
+  return wholeWords(pieces, (part) => (cite ? escapeRegExp(cite[part]) : ANY_NUMBER));
+}
+
+/** Whole typed words that write a style with any numbers, each taken by the name of its part. */
+function numbersMatcher(pieces: Piece[]): RegExp {
+  return wholeWords(pieces, (part) => `(?<${part}>${ANY_NUMBER})`);
+}
+
+/** Whole typed words that write a style, each part as `number` gives its pattern. */
+function wholeWords(pieces: Piece[], number: (part: Part) => string): RegExp {
+  const pattern = pieces.map((piece) => ("words" in piece ? [...piece.words].map(escapeRegExp).join("\\s*") : number(piece.part))).join("\\s*");
   return new RegExp(`^\\s*${pattern}\\s*$`, "u");
 }
 
 /** A cite as a style writes it, with single spaces: "99 L.P.R.A. § 101". */
-function written(style: string, cite: SecondCite): string {
+function written(style: string, cite: CiteNumbers): string {
   return style.replace(/\{(title|section)\}/gu, (_, part: Part) => cite[part]).replace(/\s+/g, " ").trim();
 }
 

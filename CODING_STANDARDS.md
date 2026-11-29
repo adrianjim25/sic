@@ -29,6 +29,12 @@ A page from an outside site (the legislature's, OGP's, CourtListener's) is read 
 
 Every Codex finding on #27 broke this rule: a result took the next result's title, an event with an unreadable date was dropped and a law missed, a repeated search page passed as the end of the list, and a new notice took its stage from another bill's page.
 
+## A pattern that reads a number checks both of its ends
+
+A pattern that takes a number out of text, in the tool's code or in a definition, makes sure the number neither starts nor stops inside a longer one: no letter or digit touches either end, and no "." or "-" joined to one. "1.99 L.P.R.A. sec. 103" names title 1.99, not 99, and "103A", "103.1" and "103-1" are not section 103. A sentence's punctuation after the number ("sec. 103.") is not part of it.
+
+Three Codex rounds on #61 found a second-cite pattern that broke this rule after `/code-review` had passed it. The build now tests a definition's second-cite patterns against its own written styles (#116), but a pattern that reads any other number is checked only in review.
+
 ## Tests sit at the two agreed places
 
 Test through the Library build (`test/build/`) or through the running tool over HTTP (`test/http/`), as #1's Testing Decisions agree. A test reaches inside a module only when the PR says why neither place can observe the behaviour. Expected values come from the fixture's text or the spec, written by hand; they are never computed by the code under test.

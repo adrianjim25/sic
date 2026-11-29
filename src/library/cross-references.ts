@@ -20,7 +20,7 @@ import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferenceExample, CrossReferencePattern, IncisoForm } from "./definition.ts";
-import { findByCite, numberRunsInto, numberRunsOn } from "./second-cite.ts";
+import { citeNumbersIn, findByCite, isCiteIn, numberRunsInto, numberRunsOn, spacedCites } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
 export interface Place {
@@ -214,6 +214,9 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
       if (!readsAsSaid(reading, example)) fail(misread(pattern, example, reading));
     }
   }
+  for (const pattern of rules.patterns) {
+    if (pattern.reads === "second cite") checkCitePattern(definition, pattern, fail);
+  }
   for (const phrase of rules.notCrossReferences) {
     for (const pattern of rules.patterns) {
       const found = matchesOf(pattern, phrase)[0];
@@ -224,6 +227,100 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
     patterns: rules.patterns.map((p) => ({ name: p.name, reads: p.reads, examples: p.examples.map((e) => e.phrase) })),
     notCrossReferences: [...rules.notCrossReferences],
   };
+}
+
+/** Sentence punctuation that may follow a cite, and is no part of it. */
+const AFTER_A_CITE = [".", ",", ";", ")"];
+/** What runs into a cite's title, making it the end of another number: a digit, a letter, or "." or "-" joined to one. */
+const RUNS_INTO_A_TITLE = ["1", "A", "a", "1.", "1-", "A.", "A-", "a.", "a-"];
+/** What runs on from a cite's section, making it the start of another number: a letter, a digit, or "." or "-" joined to one. */
+const RUNS_ON_FROM_A_SECTION = ["A", "a", "1", ".1", "-1", ".A", "-A", ".a", "-a"];
+
+/**
+ * Tests a pattern that reads a second cite against the written styles its
+ * definition declares (issue #116), with the numbers of each example's cite,
+ * in the example's own words. The pattern must read, as a whole cite, the
+ * cite in each style, with each spacing the cite matcher forgives, and before
+ * a sentence's punctuation; what it takes must be what the cite matcher reads
+ * as that cite; and it must take no cite out of a number that runs on at
+ * either end. A definition that declares no second cite declares no style to
+ * test against: its patterns name other bodies' cites, which their own
+ * definitions' styles read.
+ */
+function checkCitePattern(definition: BodyOfLawDefinition, pattern: CrossReferencePattern, fail: (problem: string) => never): void {
+  const styles = definition.secondCite?.styles;
+  if (styles === undefined) return;
+  const named = `the cross-reference pattern "${pattern.name}"`;
+  for (const example of pattern.examples) {
+    // checkPatterns has found the one cite each example names, where it names it.
+    const match = matchesOf(pattern, example.phrase)[0];
+    if (match === undefined) continue;
+    const cite = citeOf(match);
+    const numbers = citeNumbersIn(styles, cite.text);
+    if (numbers === undefined) fail(`${named} names a provision by its second cite, but its example's cite, ${shown(cite.text)}, is written in no style the definition declares.`);
+    const before = example.phrase.slice(0, cite.start);
+    const after = example.phrase.slice(cite.start + cite.text.length);
+
+    /**
+     * The pattern reads the cite written between the example's words before it and `following` as a whole cite, with
+     * its numbers; or, with nothing `said`, takes nothing else there if it takes anything.
+     */
+    const readsWhole = (written: string, following: string, said?: string): void => {
+      const phrase = `${before}${written}${following}`;
+      const taken = citesTaken(pattern, phrase, before.length, before.length + written.length);
+      if (taken.length === 0 && said !== undefined) fail(`${named} does not read ${shown(written)} as a whole cite: ${said}`);
+      for (const text of taken) {
+        if (!isCiteIn(styles, text, numbers)) {
+          fail(`${named} takes ${shown(text)} as a cite from ${shown(phrase)}, which the cite matcher does not read as title ${numbers.title}, section ${numbers.section}, the cite written there.`);
+        }
+      }
+    };
+    /** The pattern takes no cite that stops short of either end of a number, from words whose number runs on. */
+    const takesNoCut = (runningOn: string): void => {
+      const phrase = `${before}${runningOn}${after}`;
+      for (const found of matchesOf(pattern, phrase)) {
+        const taken = citeOf(found);
+        const end = taken.start + taken.text.length;
+        if (end <= before.length || taken.start >= before.length + runningOn.length) continue;
+        if (numberRunsInto(phrase.slice(0, taken.start)) !== undefined || numberRunsOn(phrase.slice(end)) !== undefined) {
+          fail(`${named} takes ${shown(taken.text)} as a cite from ${shown(phrase)}, where it stops short of a number: a pattern that reads a number checks both of its ends.`);
+        }
+      }
+    };
+
+    for (const style of styles) {
+      const [asWritten, ...respaced] = spacedCites(style, numbers);
+      const said = `it is its example's cite, ${shown(cite.text)}, in the written style "${style}"`;
+      readsWhole(asWritten, after, `${said}.`);
+      for (const written of respaced) readsWhole(written, after, `${said} with other spacing, which the cite matcher forgives.`);
+      // A sentence's punctuation after a cite is no part of it. A cite that ends its example is read before each mark;
+      // one the example has words after need not be, where the pattern needs those words, but nothing else is taken.
+      for (const mark of AFTER_A_CITE) {
+        if (after === "") readsWhole(asWritten, mark, `${said}, before a sentence's "${mark}".`);
+        else for (const following of [`${mark}${after}`, mark]) readsWhole(asWritten, following);
+      }
+      for (const runsInto of RUNS_INTO_A_TITLE) takesNoCut(`${runsInto}${asWritten}`);
+      for (const runsOn of RUNS_ON_FROM_A_SECTION) takesNoCut(`${asWritten}${runsOn}`);
+    }
+  }
+}
+
+/** The cites a pattern takes from words that overlap the place from `start` to `end`. */
+function citesTaken(pattern: CrossReferencePattern, phrase: string, start: number, end: number): string[] {
+  return matchesOf(pattern, phrase).flatMap((match) => {
+    const cite = citeOf(match);
+    return cite.start < end && cite.start + cite.text.length > start ? [cite.text] : [];
+  });
+}
+
+/** The words of a match that name a cite: its "cite" group, or the whole match where the pattern has none. */
+function citeOf(match: Match): { text: string; start: number } {
+  return match.groups.cite ?? { text: match.words, start: match.start };
+}
+
+/** Words in quotation marks, with any space other than a plain one written so that it shows. */
+function shown(words: string): string {
+  return JSON.stringify(words).replace(/[\u00a0\u2000-\u200b\u202f\u205f\u3000\ufeff]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 /** Whether an example's words name a body of law other than the one whose definition gives it, by number: those are read with the other body's numbering. */
@@ -545,7 +642,7 @@ class HeldBody {
  * provision carries it.
  */
 function byCite(match: Match, base: { words: string; at: Place; pattern: string }, paragraph: number, text: string, bodies: readonly BuiltBodyOfLaw[]): CrossReference {
-  const cite = match.groups.cite ?? { text: match.words, start: match.start };
+  const cite = citeOf(match);
   // A pattern that starts after the start of a number, as at "99" of "1.99", or stops short of its end, as at "103" of
   // "103A", names no provision that carries 99 or 103: the words write other numbers.
   const runsInto = numberRunsInto(text.slice(0, cite.start));
