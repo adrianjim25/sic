@@ -164,7 +164,7 @@ export class Additions {
    * stopped between pinning the case and marking the suggestion leaves it so.
    */
   holdsCaseFrom(identity: string, agent: string, leftAt: string, sha256: string): boolean {
-    return this.pinnedTo(identity).some((pinned) => pinned.suggestedBy?.agent === agent && pinned.suggestedBy.leftAt === leftAt && pinned.keptCopy?.sha256 === sha256);
+    return this.pinnedTo(identity).some(pinnedFrom(identity, { agent, leftAt }, sha256));
   }
 
   /** The fingerprint of every kept copy a pinned case shown names. */
@@ -274,24 +274,23 @@ export class Additions {
   }
 
   /**
-   * Removes a pinned case just made from a suggested case, when the
-   * suggestion could not then be marked as accepted (issue #72), so accepting
-   * that is refused leaves no pinned case. Only that case is removed: the same
-   * provision and citation, pinned on the same day, from the same suggestion
-   * and with the same kept copy. Any other case is left as it is.
+   * Pins a case the lawyer accepts from an agent's suggested case (issue
+   * #72). It is called while the suggestions file's lock is held, so the
+   * suggestion cannot be decided meanwhile. A case already pinned from the
+   * same suggestion, by an acceptance a stopped run did not finish, is left
+   * as it is and counts as pinned, with nothing written: accepting again
+   * completes the decision. Another case with the same citation, however it
+   * is written, is refused.
    */
-  removeAcceptedCase(shortName: string, pinned: PinnedCase): Promise<Change> {
-    const ours = (other: PinnedCase) =>
-      samePinnedCase(pinned.identity, pinned.citation)(other) &&
-      other.pinnedOn === pinned.pinnedOn &&
-      other.keptCopy?.sha256 === pinned.keptCopy?.sha256 &&
-      other.suggestedBy !== undefined &&
-      other.suggestedBy.agent === pinned.suggestedBy?.agent &&
-      other.suggestedBy.leftAt === pinned.suggestedBy.leftAt;
+  pinAcceptedCase(shortName: string, pinned: PinnedCase & { suggestedBy: SuggestedBy }): Promise<Change> {
+    const problem = pinnedCaseOf(pinned);
+    if (typeof problem === "string") return Promise.resolve(refused(500, `The pinned case could not be kept: it ${problem} Nothing was accepted.`));
     return this.files.change(shortName, (file) => {
-      const at = file.pinnedCases.findIndex(ours);
-      if (at < 0) return refused(409, `${pinned.citation} is no longer pinned to ${pinned.addressAtTheTime} as it was just pinned, so it was not removed.`);
-      file.pinnedCases.splice(at, 1);
+      if (file.pinnedCases.some(pinnedFrom(pinned.identity, pinned.suggestedBy, pinned.keptCopy?.sha256))) return { kind: "made" };
+      if (file.pinnedCases.some(samePinnedCase(pinned.identity, pinned.citation))) {
+        return refused(409, `${pinned.citation} is already pinned to ${pinned.addressAtTheTime}. Nothing was accepted.`);
+      }
+      file.pinnedCases.push(pinned);
       return undefined;
     });
   }
@@ -341,6 +340,11 @@ function sameLink(from: string, to: string): (link: AlsoReadLink) => boolean {
 export function samePinnedCase(identity: string, citation: string): (pinned: PinnedCase) => boolean {
   const key = citationKey(citation);
   return (pinned) => pinned.identity === identity && citationKey(pinned.citation) === key;
+}
+
+/** Whether a pinned case is the one pinned to this provision from the suggestion left by this agent at this moment, with this kept copy. */
+function pinnedFrom(identity: string, { agent, leftAt }: SuggestedBy, sha256: string | undefined): (pinned: PinnedCase) => boolean {
+  return (pinned) => pinned.identity === identity && pinned.suggestedBy?.agent === agent && pinned.suggestedBy.leftAt === leftAt && pinned.keptCopy?.sha256 === sha256;
 }
 
 /** A fingerprint of a note's text, which a form that edits or removes the note carries. */

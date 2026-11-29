@@ -164,7 +164,8 @@ export class Suggestions {
    * case is not pinned from them. Only its own body of law's file is read for
    * them, so a file vouches for its own body of law only, and one that cannot
    * be read shows nothing. Every path that asks what waits comes here: the
-   * tray, the counts, the kept copies served, opening and accepting.
+   * tray, the counts, the kept copies served, and opening. Accepting asks
+   * undecidedCase instead, so accepting again completes a stopped run's.
    */
   pendingCasesFor(identity: string): SuggestedCase[] {
     const shortName = this.held.get(identity);
@@ -261,23 +262,43 @@ export class Suggestions {
   }
 
   /**
-   * Marks the case suggested with this citation for this provision as
-   * accepted on `on`, at the lawyer's click in the Reader (issue #72), so it
-   * leaves the tray and is not shown again. Refused when it is no longer in
-   * its body of law's file, when the lawyer has already decided on it, or when
-   * its kept copy is no longer the one named `sha256`, the copy shown on the
-   * page the lawyer accepted it from: the pinned case keeps that copy. The
-   * caller pins the case first, and removes it again if this is refused.
+   * Accepts the case suggested with this citation for this provision on
+   * `on`, at the lawyer's click in the Reader (issue #72): `pin` pins its case
+   * in the lawyer's additions, and then the suggestion is marked as accepted,
+   * so it leaves the tray and is not shown again. The suggestions file's lock
+   * is held across both, so the suggestion cannot be dismissed or accepted
+   * elsewhere meanwhile, and whether it still waits is checked inside it,
+   * before anything is written. Refused, with nothing written, when it is no
+   * longer in its body of law's file, when the lawyer has already decided on
+   * it, when its kept copy is no longer the one named `sha256`, the copy shown
+   * on the page the lawyer accepted it from, or when `pin` refuses. A run
+   * stopped after the pin and before the mark leaves a suggestion whose case
+   * is pinned from it, which counts as accepted (pendingCasesFor), and which
+   * accepting again marks.
    */
-  acceptCase(shortName: string, identity: string, citation: string, sha256: string, on: string): Promise<Change> {
-    return this.files.change(shortName, (file) => {
+  acceptCase(shortName: string, identity: string, citation: string, sha256: string, on: string, pin: (suggested: SuggestedCase) => Promise<Change>): Promise<Change> {
+    return this.files.change(shortName, async (file) => {
       const suggested = file.cases.find(sameCase(identity, citation));
       if (!suggested || this.held.get(identity) !== shortName) return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was accepted.`);
       if (suggested.decision) return refused(409, `The suggestion of ${citation} was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was accepted.`);
       if (suggested.keptCopy?.sha256 !== sha256) return refused(409, `The kept copy of ${citation} has changed since this page showed it. Read it again before you accept the suggestion. Nothing was accepted.`);
+      const pinned = await pin(suggested);
+      if (pinned.kind === "refused") return pinned;
       suggested.decision = { made: "accepted", on };
       return undefined;
     });
+  }
+
+  /**
+   * The suggested case with this citation on a provision or rule group that
+   * the file holds undecided, whether or not its case is pinned from it: the
+   * one accepting is asked for, so accepting again completes what a stopped
+   * run left unmarked. Undefined when there is none, or the lawyer has decided.
+   */
+  undecidedCase(identity: string, citation: string): SuggestedCase | undefined {
+    const shortName = this.held.get(identity);
+    const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
+    return file?.cases.find((suggested) => sameCase(identity, citation)(suggested) && suggested.decision === undefined);
   }
 
   /**

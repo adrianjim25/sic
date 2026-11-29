@@ -17,7 +17,8 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -185,6 +186,7 @@ function acceptByHand(tool: RunningTool, headers?: Record<string, string>): Prom
   const fields = new URLSearchParams({
     identity: IDENTITY,
     suggestedCitation: A_CASE.citation,
+    keptCopy: OPINION_SHA256,
     name: A_CASE.case_name,
     citation: A_CASE.citation,
     court: A_CASE.court,
@@ -548,12 +550,7 @@ test("a run stopped after the case was pinned and before the suggestion was mark
   assert.ok(trayOf(cardOf(page, "riego 3")), "a case pinned on another provision settles nothing here");
   assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 200, "the copy is served for the pinned case");
 
-  // Nothing offers to accept it again, and a request from a page shown before the run stopped pins nothing twice.
-  const again = await acceptByHand(tool);
-  assert.equal(again.status, 404);
-  assert.match(visibleText(await again.text()), /No suggestion of 2026 TSPR 41 waits on huertos 6\. Nothing was accepted\./);
-
-  // Nor is it dismissed from such a page: it was accepted.
+  // It is not dismissed from a page shown before the run stopped: it was accepted.
   const dismissed = await post(tool, "/suggestions/dismiss", new URLSearchParams({ identity: IDENTITY, citation: A_CASE.citation }));
   assert.equal(dismissed.status, 409);
   assert.match(visibleText(await dismissed.text()), /That suggestion was already accepted: its case is pinned from it\. Nothing was changed\./);
@@ -566,6 +563,45 @@ test("a run stopped after the case was pinned and before the suggestion was mark
   assert.equal(after.additions, before.additions, "the additions file is unchanged");
   assert.deepEqual(after.opinions, before.opinions);
   assert.deepEqual(await storedSuggestions(library), [suggestion], "the suggestion is as it was, and not marked");
+
+  // Accepting it again, from a page shown before the run stopped, completes the decision: the suggestion is marked,
+  // and the case pinned from it stays as it was, with the lawyer's first note, and is not pinned twice.
+  const retried = await acceptByHand(tool);
+  assert.equal(retried.status, 303);
+  assert.deepEqual(await storedSuggestions(library), [{ ...suggestion, decision: { made: "accepted", on: todayHere() } }]);
+  assert.deepEqual(await storedPinnedCases(library), [pinned]);
+});
+
+test("a dismissal sent while an acceptance waits for the additions file's lock is refused, so no pinned case has a dismissed suggestion", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(await connect(tool, t));
+  await open(tool);
+  const form = await acceptForm(tool);
+  form.fields.set("holds", HOLDS);
+
+  // Another copy of the tool, still running, holds the additions file's lock: this process's own id names a live one.
+  await mkdir(join(library, "additions"), { recursive: true });
+  const additionsLock = join(library, "additions", "huertos.json.lock");
+  await writeFile(additionsLock, String(process.pid));
+  const accepting = post(tool, form.action, form.fields);
+  // The acceptance takes the suggestions file's lock first, and holds it while it waits for the additions file's.
+  const suggestionsLock = join(library, "suggestions", "huertos.json.lock");
+  for (let tries = 0; await access(suggestionsLock).then(() => false, () => true); tries++) {
+    assert.ok(tries < 200, "the acceptance holds the suggestions file's lock");
+    await wait(10);
+  }
+  const dismissing = post(tool, "/suggestions/dismiss", new URLSearchParams({ identity: IDENTITY, citation: A_CASE.citation }));
+  await wait(200);
+  await rm(additionsLock);
+
+  const [accepted, dismissed] = await Promise.all([accepting, dismissing]);
+  assert.equal(accepted.status, 303);
+  assert.equal(dismissed.status, 409);
+  assert.match(visibleText(await dismissed.text()), new RegExp(`That suggestion was already accepted on ${todayHere()}\\. Nothing was changed\\.`));
+  const [kept] = await storedSuggestions(library);
+  assert.deepEqual(kept.decision, { made: "accepted", on: todayHere() });
+  assert.equal((await storedPinnedCases(library)).length, 1);
 });
 
 test("a case pinned by hand does not settle a suggestion of the same case: it still waits, for the lawyer to dismiss", async (t) => {

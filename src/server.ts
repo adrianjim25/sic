@@ -526,12 +526,13 @@ export async function serve(
    * lawyer to write. Nothing is fetched: the pinned case keeps the copy fetched
    * when the suggestion was opened, the one the page showed, checked here
    * again against its fingerprint, and records which agent left the
-   * suggestion and when. The case is pinned first and the suggestion marked
-   * as accepted after, so a run stopped between the two leaves both in sight:
-   * the pinned case, and the suggestion still waiting, to dismiss. If the
-   * mark is refused, because the suggestion was decided meanwhile in another
-   * tab or another copy of the tool, the case just pinned is removed again,
-   * so a refusal leaves nothing written.
+   * suggestion and when. The suggestions file's lock is taken first and held
+   * while the case is pinned under the additions file's lock and the
+   * suggestion is marked, so a dismissal cannot slip between them, and
+   * whether the suggestion still waits is checked inside it. A run stopped
+   * after the pin leaves a suggestion whose case is pinned from it: it counts
+   * as accepted, and accepting it again from a page shown before marks it,
+   * pinning nothing twice.
    */
   const acceptSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
     const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, back?.numbered.address, registers));
@@ -554,7 +555,7 @@ export async function serve(
       // Another copy of the tool, or a hand edit, may have changed the suggestion since the page was shown.
       await suggestions.refresh();
       const named = (form.get("suggestedCitation") ?? "").trim();
-      const suggested = suggestions.pendingCase(identity, named);
+      const suggested = suggestions.undecidedCase(identity, named);
       if (!suggested) return refuse(404, `No suggestion of ${named} waits on ${address}. Nothing was accepted.`, on);
       const keptCopy = suggested.keptCopy;
       if (!keptCopy) return refuse(409, `${CANNOT_BE_ACCEPTED_UNSEEN} Open it from its card first. Nothing was accepted.`, on);
@@ -566,7 +567,11 @@ export async function serve(
       const details = caseDetailsOf((name) => form.get(name));
       if (typeof details === "string") return refuse(400, `${details} Nothing was accepted.`, on);
       // Checked again when the case is written; checked here so the lawyer is told in the same words as for a case pinned by hand.
-      if (additions.pinnedTo(identity).some(samePinnedCase(identity, details.citation))) return refuse(409, `${details.citation} is already pinned to ${address}. Nothing was accepted.`, on);
+      // A case already pinned from this very suggestion is the one accepting again completes, and is not a second one.
+      const pinnedFromIt = additions.holdsCaseFrom(identity, suggested.agent, suggested.leftAt, keptCopy.sha256);
+      if (!pinnedFromIt && additions.pinnedTo(identity).some(samePinnedCase(identity, details.citation))) {
+        return refuse(409, `${details.citation} is already pinned to ${address}. Nothing was accepted.`, on);
+      }
       // The copy must still be the one the lawyer saw, byte for byte.
       const kept = await additions.keptCopies.read(keptCopy.sha256);
       await additions.keptCopies.check([keptCopy.sha256]);
@@ -575,25 +580,19 @@ export async function serve(
         return refuse(409, `The kept copy of the opinion ${what}, so it may not be the copy you saw. Restore it from git before you accept the suggestion. Nothing was accepted.`, on);
       }
       const acceptedOn = today();
-      // Only the agent's name and the moment are carried over: never the agent's line on why the case matters.
-      const pinned: PinnedCase = { identity, addressAtTheTime: address, ...details, pinnedOn: acceptedOn, keptCopy, suggestedBy: { agent: suggested.agent, leftAt: suggested.leftAt } };
-      const change = await additions.addPinnedCase(shortName, pinned);
+      const change = await suggestions.acceptCase(shortName, identity, suggested.citation, keptCopy.sha256, acceptedOn, (inFile) =>
+        // Built from the suggestion as its file holds it under the lock. Only the agent's name and the moment are
+        // carried over: never the agent's line on why the case matters.
+        additions.pinAcceptedCase(shortName, {
+          identity,
+          addressAtTheTime: address,
+          ...details,
+          pinnedOn: acceptedOn,
+          keptCopy,
+          suggestedBy: { agent: inFile.agent, leftAt: inFile.leftAt },
+        }),
+      );
       if (change.kind === "refused") return refuse(change.status, change.reason, on);
-      const unpinned = async () => {
-        const removed = await additions.removeAcceptedCase(shortName, pinned);
-        if (removed.kind === "made") return "The case was not pinned, and the suggestion still waits.";
-        console.error(`A suggested case was pinned, but the suggestion could not be marked as accepted and the pinned case could not be removed: ${removed.reason}`);
-        return `The case stays pinned, and could not be removed: ${removed.reason} Remove it from the additions file by hand, or dismiss the suggestion.`;
-      };
-      let accepted: Change;
-      try {
-        accepted = await suggestions.acceptCase(shortName, identity, suggested.citation, keptCopy.sha256, acceptedOn);
-      } catch (error) {
-        // The case is removed again if it can be; the failure to mark the suggestion is what is reported.
-        await unpinned().catch((failure: unknown) => console.error(`Removing a pinned case whose suggestion could not be marked as accepted failed: ${failure instanceof Error ? failure.message : failure}`));
-        throw error;
-      }
-      if (accepted.kind === "refused") return refuse(accepted.status, `${accepted.reason} ${await unpinned()}`, on);
       response.writeHead(303, { location: `/?shown=${keptCopy.sha256}#${encodeURIComponent(anchorOf(on.numbered.address))}`, "cache-control": "no-store" }).end();
     } catch (error) {
       // The message names what failed, never what was sent.

@@ -16,6 +16,12 @@
 // kind whose files another copy may write while this one shows them, such as
 // the suggestions agents leave through either copy, is read again with
 // refresh() before it is shown.
+//
+// A change to one kind's file may make a change to another kind's while it
+// holds its own lock (a suggestion accepted as an addition, #72 and #73). The
+// suggestions file's lock is then always taken before the additions file's,
+// and an additions change never takes the suggestions file's lock, so two
+// such changes never wait on each other.
 
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
@@ -121,9 +127,12 @@ export class PlainFiles<T> {
    * Makes one change to a body of law's file. The file is read again first,
    * so a change made to it by hand since is kept, and one that cannot be read
    * is refused rather than overwritten. `apply` either changes the file it is
-   * given and returns nothing, or refuses before it alters anything.
+   * given and returns nothing, refuses before it alters anything, or returns
+   * that the change is made with nothing to write, and the file is left as it
+   * is. It may wait on a change to another kind's file, with this file's lock
+   * held throughout.
    */
-  change(shortName: string, apply: (file: T) => Change | undefined): Promise<Change> {
+  change(shortName: string, apply: (file: T) => Change | undefined | Promise<Change | undefined>): Promise<Change> {
     return this.oneAtATime(async (): Promise<Change> => {
       await mkdir(this.dir, { recursive: true });
       const release = await lock(this.pathOf(shortName));
@@ -146,7 +155,7 @@ export class PlainFiles<T> {
   }
 
   /** The change itself, made while this copy holds the file's lock. */
-  private async changeLocked(shortName: string, apply: (file: T) => Change | undefined): Promise<Change> {
+  private async changeLocked(shortName: string, apply: (file: T) => Change | undefined | Promise<Change | undefined>): Promise<Change> {
     const read = await this.readFile(shortName);
     const file = read.file;
     if (typeof file === "string") {
@@ -155,14 +164,14 @@ export class PlainFiles<T> {
       this.version++;
       return refused(409, `The ${this.kind.calledInMessages} for ${shortName} could not be read: ${file} It is left as it is, and nothing was changed. Correct it, or restore it from git.`);
     }
-    const refusal = apply(file);
-    if (refusal) {
-      // A change refuses before it alters anything, so `file` is still the file as it is. This copy
-      // shows it from now on: a change another copy made since appears once the lawyer reads the
-      // page again, and the same refusal is not repeated against an old view.
+    const outcome = await apply(file);
+    if (outcome) {
+      // A change refuses, or finds nothing to write, before it alters anything, so `file` is still the
+      // file as it is. This copy shows it from now on: a change another copy made since appears once
+      // the lawyer reads the page again, and the same refusal is not repeated against an old view.
       this.take(shortName, read);
       this.version++;
-      return refusal;
+      return outcome;
     }
     const path = this.pathOf(shortName);
     // Written whole and then moved into place, so the file is never left half written.
