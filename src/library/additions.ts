@@ -151,8 +151,10 @@ export class Additions {
 
   /**
    * Reads every file again, as another copy of the tool on the same Library
-   * may have changed one since: before the Reader shows them, and before a
-   * suggestion is decided on while its file's lock is held (issue #72).
+   * may have changed one since, or it may have been damaged or put right by
+   * hand: before the Reader's page is served and before agent access answers
+   * (issue #77), and before a suggestion is decided on while its file's lock
+   * is held (issue #72). A file whose text is unchanged is not parsed again.
    */
   refresh(): Promise<void> {
     return this.files.refresh(this.shortNames);
