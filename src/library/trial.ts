@@ -17,7 +17,7 @@
 // records, only its own report for the agent, in the library folder's trial/
 // folder, which keeps itself out of git. Nothing in the tool reads it back.
 
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { BaseTextReport, BuiltBodyOfLaw, LibraryBuild, NumberedText, PlaceInText } from "./build.ts";
@@ -122,10 +122,27 @@ export async function writeTrialReport(libraryDir: string, trial: TrialBuild): P
   if (!isShortName(trial.shortName)) throw new Error(notAShortName(trial.shortName));
   const folder = join(libraryDir, TRIAL_FOLDER);
   await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, ".gitignore"), "*\n");
+  // Files on this computer are not the tool's own (ADR 0004): a trial/ that is a link could carry the report anywhere.
+  if (!(await lstat(folder)).isDirectory()) {
+    throw new Error(`${TRIAL_FOLDER} is not a folder of its own in ${libraryDir}: it is a link or a file, and no trial report is written through it.`);
+  }
+  await writeInPlace(join(folder, ".gitignore"), "*\n");
   const path = join(folder, `${trial.shortName}.md`);
-  await writeFile(path, formatTrialReport(trial));
+  await writeInPlace(path, formatTrialReport(trial));
   return path;
+}
+
+/**
+ * Writes a file whole beside its place, then moves it into place. A link left
+ * at that place is replaced, never followed, so whatever it points to is left
+ * as it was.
+ */
+async function writeInPlace(path: string, contents: string): Promise<void> {
+  const temporary = `${path}.${process.pid}.writing`;
+  await rm(temporary, { force: true });
+  // "wx" makes a new file, and fails rather than follow a link someone put at that name since.
+  await writeFile(temporary, contents, { flag: "wx" });
+  await rename(temporary, path);
 }
 
 /** Orders a body of law's rule groups and provisions as its text does, each rule group just before its first member. */
