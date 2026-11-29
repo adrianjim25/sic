@@ -20,7 +20,7 @@ import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferenceExample, CrossReferencePattern, IncisoForm } from "./definition.ts";
-import { DEFAULT_TIME_LIMIT_MS, withinTimeLimit } from "./time-limit.ts";
+import { tooSlowProblem, withinTimeLimit } from "./time-limit.ts";
 import { citeNumbersIn, findByCite, isCiteIn, numberRunsInto, numberRunsOn, spacedCites } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
@@ -370,7 +370,7 @@ export interface DefinitionFault {
  * Setting a body aside can only take a name away from what examples are read
  * against, never give one, so one pass finds every fault.
  */
-export function definitionFaults(served: BodyOfLawDefinition[], setAside: BodyOfLawDefinition[] = []): DefinitionFault[] {
+export function definitionFaults(served: BodyOfLawDefinition[], setAside: BodyOfLawDefinition[], timeLimitMs: number): DefinitionFault[] {
   const faults: DefinitionFault[] = [];
   const firstCitedAs = new Map<string, string>();
   const clashing = new Set<string>();
@@ -401,7 +401,16 @@ export function definitionFaults(served: BodyOfLawDefinition[], setAside: BodyOf
         if (!match) continue;
         const numbering = names.definitionNamed(example.body ?? "");
         if (!numbering) continue;
-        const reading = readMatch(numbering, match, definition.crossReferences.range);
+        // The other body's patterns have never run on this phrase: a slow one sets aside both bodies, under a time limit.
+        const read = withinTimeLimit(timeLimitMs, () => readMatch(numbering, match, definition.crossReferences.range));
+        if (read.kind === "too slow") {
+          faults.push({
+            shortNames: [...new Set([definition.shortName, numbering.shortName])],
+            problem: tooSlowProblem(timeLimitMs, `reading the example "${example.phrase}" of ${definition.shortName} with the numbering of ${numbering.shortName}`),
+          });
+          continue;
+        }
+        const reading = read.value;
         if (readsAsSaid(reading, example)) continue;
         faults.push({
           shortNames: [...new Set([definition.shortName, numbering.shortName])],
@@ -470,8 +479,8 @@ export type FoundReport = Omit<CrossReferenceReport, "patterns" | "notCrossRefer
  */
 export function linkCrossReferences(
   bodies: { body: BuiltBodyOfLaw; definition: BodyOfLawDefinition }[],
-  setAside: BodyOfLawDefinition[] = [],
-  timeLimitMs: number = DEFAULT_TIME_LIMIT_MS,
+  setAside: BodyOfLawDefinition[],
+  timeLimitMs: number,
 ): { reports: Map<string, FoundReport>; tooSlow: string[] } {
   const names = namesHeld(
     bodies.map((b) => b.definition),

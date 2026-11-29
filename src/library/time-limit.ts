@@ -41,3 +41,9 @@ export function withinTimeLimit<T>(ms: number, work: () => T): { kind: "done"; v
 function isTimeout(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ERR_SCRIPT_EXECUTION_TIMEOUT";
 }
+
+/** Why a body of law is set aside when a step for it ran longer than the time limit: `step` names the step, as "splitting its base text". */
+export function tooSlowProblem(ms: number, step: string): string {
+  const limit = ms === 1000 ? "1 second" : `${ms / 1000} seconds`;
+  return `${step.charAt(0).toUpperCase()}${step.slice(1)} ran longer than ${limit}, and was stopped: a definition's pattern runs too slowly on some text, as a pattern that repeats a group with a repeat inside it can. Rewrite that pattern so each piece of text can match it only one way.`;
+}

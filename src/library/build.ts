@@ -53,7 +53,7 @@ import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
 import { checkPatterns, definitionFaults, itemPattern, linkCrossReferences } from "./cross-references.ts";
-import { DEFAULT_TIME_LIMIT_MS, withinTimeLimit } from "./time-limit.ts";
+import { DEFAULT_TIME_LIMIT_MS, tooSlowProblem, withinTimeLimit } from "./time-limit.ts";
 import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
 import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
@@ -355,6 +355,7 @@ export async function buildLibrary(
       }
       if (built && problem === undefined) {
         // Defined terms are found in the text as served, once approved amendments are applied.
+        // The step reads the body under a const, which the closure can see as set.
         const builtBody = built;
         const defined = inTime(timeLimitMs, "finding its defined terms", () => findDefinedTerms(builtBody, definition));
         bodiesOfLaw.push({ ...built, definedTerms: defined.terms });
@@ -382,19 +383,16 @@ export async function buildLibrary(
   // another's cite is set aside, as a base text that cannot be split is (issue #61).
   for (const { shortNames, problem } of citeClashes(bodiesOfLaw)) {
     for (const shortName of shortNames) {
-      const report = reports.find((r) => r.shortName === shortName);
-      if (report) report.problem = report.problem === undefined ? problem : `${report.problem} ${problem}`;
+      addProblem(reports, shortName, problem);
     }
   }
   // A fault between two definitions, as two bodies of law cited by the same name, sets aside the bodies it
   // involves, never the whole build (issue #119).
   const servable = bodiesOfLaw.filter((body) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined);
   const isServable = (definition: BodyOfLawDefinition) => servable.some((body) => body.shortName === definition.shortName);
-  for (const { shortNames, problem } of definitionFaults([...definitions.values()].filter(isServable), [...definitions.values()].filter((d) => !isServable(d)))) {
-    for (const shortName of shortNames) {
-      const report = reports.find((r) => r.shortName === shortName);
-      if (report) report.problem = report.problem === undefined ? problem : `${report.problem} ${problem}`;
-    }
+  const faults = definitionFaults([...definitions.values()].filter(isServable), [...definitions.values()].filter((d) => !isServable(d)), timeLimitMs);
+  for (const { shortNames, problem } of faults) {
+    for (const shortName of shortNames) addProblem(reports, shortName, problem);
   }
   const isServed = (body: BuiltBodyOfLaw) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined;
   // A body of law whose references take too long to find is set aside, and the rest are linked again without it.
@@ -411,10 +409,7 @@ export async function buildLibrary(
     );
     found = linked.reports;
     if (linked.tooSlow.length === 0) break;
-    for (const shortName of linked.tooSlow) {
-      const report = reports.find((r) => r.shortName === shortName);
-      if (report) report.problem = tooSlow(timeLimitMs, "finding its cross-references");
-    }
+    for (const shortName of linked.tooSlow) addProblem(reports, shortName, tooSlowProblem(timeLimitMs, "finding its cross-references"));
   }
   // A reference a renumbering left behind is flagged, with both candidate provisions (issue #15).
   flagReferencesLeftBehind(
@@ -434,17 +429,17 @@ export async function buildLibrary(
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }
 
+/** Adds a problem to a body of law's report, after any it already has: a body with a problem is set aside. */
+function addProblem(reports: BaseTextReport[], shortName: string, problem: string): void {
+  const report = reports.find((r) => r.shortName === shortName);
+  if (report) report.problem = report.problem === undefined ? problem : `${report.problem} ${problem}`;
+}
+
 /** The work's result, or a BuildError that sets its body of law aside if it runs longer than the time limit (issue #119). */
 function inTime<T>(ms: number, step: string, work: () => T): T {
   const done = withinTimeLimit(ms, work);
-  if (done.kind === "too slow") throw new BuildError(tooSlow(ms, step));
+  if (done.kind === "too slow") throw new BuildError(tooSlowProblem(ms, step));
   return done.value;
-}
-
-/** Why a body of law is set aside when a step for it ran longer than the time limit. */
-function tooSlow(ms: number, step: string): string {
-  const limit = ms === 1000 ? "1 second" : `${ms / 1000} seconds`;
-  return `${step[0].toUpperCase()}${step.slice(1)} ran longer than ${limit}, and was stopped: one of its definition's patterns runs too slowly on some text, as a pattern that repeats a group with a repeat inside it can. Rewrite that pattern so each piece of text can match it only one way.`;
 }
 
 /** The addresses of a body of law's rule groups and provisions, in the order of the text, each rule group just before its first member. */

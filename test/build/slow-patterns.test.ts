@@ -48,3 +48,19 @@ test("a cross-reference pattern that runs very slowly sets aside its body of law
 
   assertSetAsideAsTooSlow(build, /^Finding its cross-references ran longer/u);
 });
+
+test("a pattern that runs very slowly on its own example refuses its definition alone, and the build completes", async () => {
+  const library = await copyOfFixture();
+  await changeDefinition(library, "huertos", (definition) => {
+    listIn(objectIn(definition.crossReferences, "crossReferences").patterns, "patterns").push({
+      name: "Words before an exclamation",
+      reads: "points back",
+      pattern: SLOW,
+      examples: [{ phrase: "dichos artículos anteriores de esta misma ley", names: [] }],
+    });
+  });
+
+  const build = await buildLibrary(library, { timeLimitMs: TIME_LIMIT_MS });
+
+  assertSetAsideAsTooSlow(build, /^definition\.json is refused: Checking its definition's examples ran longer/u);
+});

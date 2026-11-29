@@ -62,8 +62,8 @@ export async function trialBuild(libraryDir: string, shortName: string, { now = 
   try {
     build = await buildLibrary(libraryDir, { now, trial: shortName });
   } catch (error) {
-    // A problem that stops the whole build stops the trial too. Two definitions cited by the same name no longer
-    // do: each is set aside with a problem of its own (issue #119).
+    // A problem that stops the whole build stops the trial too. A fault between two definitions does not: each body is
+    // set aside with a problem of its own (issue #119).
     if (!(error instanceof BuildError)) throw error;
     return { shortName, passed: false, failures: [{ problem: error.message, ...(error.at ? { at: error.at } : {}) }] };
   }
