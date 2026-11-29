@@ -13,6 +13,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { HUERTOS_CITES, copyOfFixtureWithCites } from "../fixtures/huertos-cites.ts";
 import { cardOf, visibleText } from "./cards.ts";
+import { searchResults } from "./search-results.ts";
 import { startTool } from "./tool.ts";
 
 const library = await copyOfFixtureWithCites();
@@ -56,4 +57,26 @@ test("agent fetch returns the second cite with the provision, named, as printed 
 test("the check report lists every heading that prints no second cite", async () => {
   const report = await readFile(join(library, "check-report.md"), "utf8");
   assert.ok(report.includes("Headings that print no second cite, though the definition declares one. Check each against the PDF:\n\n- huertos 5\n"), report);
+});
+
+/** The text of a tool's one answer. */
+async function call(name: string, args: Record<string, string>): Promise<string> {
+  const result = await agent.callTool({ name, arguments: args });
+  const content = Array.isArray(result.content) ? result.content : [];
+  assert.equal(content.length, 1, "one text answer");
+  return String(content[0]?.text);
+}
+
+test("word search, in the Reader or by an agent, never finds a cite's words", async () => {
+  for (const words of ["L.P.R.A.", "L.P.R.A. § 102", "102)"]) {
+    const results = searchResults(await (await fetch(new URL(`/search?q=${encodeURIComponent(words)}`, tool.url))).text());
+    assert.deepEqual(results, [], `searching the Reader for "${words}"`);
+    assert.match(await call("search", { words }), /^Nothing was found for/, `an agent searching for "${words}"`);
+  }
+});
+
+test("a quote check never matches a cite's words, whole or in part", async () => {
+  for (const words of ["(99 L.P.R.A. § 102)", "L.P.R.A. § 102", "102)"]) {
+    assert.match(await call("check_quote", { address: "huertos 2", words }), /are not in huertos 2\. No quote link is given\./, `checking "${words}"`);
+  }
 });

@@ -5,9 +5,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { cp, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { buildLibrary } from "../../src/library/build.ts";
-import { FIXTURE_LIBRARY } from "../fixtures/copy.ts";
+import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { signChangedBaseText } from "../fixtures/passphrase.ts";
 import { HUERTOS_PROVISIONS } from "../fixtures/huertos-expected.ts";
 import { HUERTOS_CITES, NOTE_AFTER_A_CITE, copyOfFixtureWithCites } from "../fixtures/huertos-cites.ts";
 import { NOTE_ON_A_HEADING } from "../fixtures/huertos-notes.ts";
@@ -85,4 +89,41 @@ test("a cite wrapped whole on to the line after its heading is held, and the pro
   assert.equal(revocacion?.title, "Revocación.");
   assert.deepEqual(revocacion?.secondCite, HUERTOS_CITES["6"]);
   assert.deepEqual(revocacion?.text.map((p) => p.words), HUERTOS_PROVISIONS.find((p) => p.number === "6")?.text);
+});
+
+test("a cite broken across a page break, in a text that splits paragraphs on blank lines, is held whole", async () => {
+  const { library } = await buildLibrary(
+    await copyOfFixtureWithCites((text) => text.replace("Artículo 2.- Propósito. (99 L.P.R.A. §\n102)\n", "Artículo 2.- Propósito. (99 L.P.R.A. §\n\f102)\n")),
+  );
+  const proposito = library.bodiesOfLaw.find((body) => body.shortName === "huertos")?.provisions.find((p) => p.address.number === "2");
+  assert.equal(proposito?.title, "Propósito.");
+  assert.deepEqual(proposito?.secondCite, HUERTOS_CITES["2"]);
+  assert.deepEqual(proposito?.text.map((p) => p.words), HUERTOS_PROVISIONS.find((p) => p.number === "2")?.text);
+  assert.deepEqual(proposito?.pages, [2, 3]);
+});
+
+test("in a layout-kept text, a cite that a running-on title introduces is held whole, though its last line stands at a paragraph's indent", async () => {
+  const library = await copyOfFixture();
+  const mercados = join(library, "bodies", "mercados");
+  await cp(fileURLToPath(new URL("../fixtures/layout-library/bodies/mercados", import.meta.url)), mercados, { recursive: true });
+  const baseText = join(mercados, "texto.txt");
+  const last = " (b) El Alcalde podrá extender el horario en días de fiesta.\n";
+  const text = await readFile(baseText, "utf8");
+  assert.equal(text.split(last).length, 2);
+  // On the second page, whose lines stand a column further right.
+  const added = [
+    " Sección 1.4.- Un título que sigue",
+    "                          en la otra línea (99 L.P.R.A. §",
+    "     104)",
+    "     Texto de la sección.",
+  ].join("\n");
+  await writeFile(baseText, text.replace(last, () => `${last}\n${added}\n`));
+  await signChangedBaseText(library, "mercados", baseText);
+
+  const { library: built, checkReport } = await buildLibrary(library);
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.problem, undefined);
+  const seccion = built.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4");
+  assert.equal(seccion?.title, "Un título que sigue en la otra línea");
+  assert.deepEqual(seccion?.secondCite, { printed: "(99 L.P.R.A. § 104)", title: "99", section: "104" });
+  assert.deepEqual(seccion?.text, [{ depth: 0, words: "Texto de la sección." }]);
 });

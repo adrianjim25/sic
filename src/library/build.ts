@@ -571,7 +571,8 @@ function splitBodyOfLaw(
   let current: Entry | undefined;
   // Adds a line to the name of the heading just read, while that name may still run on.
   let runOn: ((words: string) => void) | undefined;
-  // The provision just headed, while its second cite may still be on the next line.
+  // The provision just headed, while its second cite may still be on the next line: until
+  // the provision's text begins, or another heading. A title that runs on renews the wait.
   const citeAtEnd = definition.secondCite ? secondCitePattern(definition.shortName, definition.secondCite.pattern) : undefined;
   let citeMayRunOn: Entry | undefined;
   // The last line of words kept, and whether it belonged to a heading.
@@ -620,7 +621,7 @@ function splitBodyOfLaw(
 
     if (line.words === "") {
       runOn = undefined;
-      citeMayRunOn = undefined;
+      // A blank line does not end the wait for a heading's cite: a page break leaves blank lines.
       // In a PDF's layout, blank lines also come from page breaks, which do
       // not end a paragraph or a sentence.
       if (!layout) {
@@ -694,6 +695,7 @@ function splitBodyOfLaw(
     const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
     if (runOn && layout && !beginsParagraph && !opensInciso) {
       runOn(line.words);
+      if (headed && citeAtEnd && !citeAtEnd.test(headed.title)) citeMayRunOn = headed;
       previous = line.words;
       continue;
     }
