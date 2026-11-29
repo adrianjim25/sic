@@ -221,3 +221,23 @@ test("Norma 1 names Artículo 3 by its cite in each written style huertos declar
     );
   }
 });
+
+test("a written style declared twice, or once more with other spacing, keeps the body of law served; two provisions with one cite still clash, named once", async () => {
+  const redundant = async (change: (text: string) => string = (text) => text) => {
+    const library = await copyOfFixtureWithCites(change);
+    const path = join(library, "bodies", "huertos", "definition.ts");
+    const definition = await readFile(path, "utf8");
+    const changed = definition.replace('styles: ["{title} L.P.R.A. § {section}",', 'styles: ["{title} L.P.R.A. § {section}", " {title} L.P.R.A. § {section} ", "{title}L.P.R.A.§{section}", "{title} L.P.R.A. § {section}",');
+    assert.notEqual(changed, definition);
+    await writeFile(path, changed);
+    return buildLibrary(library);
+  };
+  const served = await redundant();
+  assert.equal(served.checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem, undefined);
+  assert.ok(served.library.bodiesOfLaw.some((b) => b.shortName === "huertos"));
+
+  const clashing = await redundant((text) => text.replace("Artículo 2.- Propósito. (99 L.P.R.A. §\n102)\n", "Artículo 2.- Propósito. (99 L.P.R.A. §\n101)\n"));
+  const problem = clashing.checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem ?? "";
+  assert.equal(problem, "huertos 1 and huertos 2 would carry the same L.P.R.A. cite, 99 L.P.R.A. § 101. A second cite must reach one provision; check both headings against the PDF.");
+  assert.equal(clashing.library.bodiesOfLaw.some((b) => b.shortName === "huertos"), false);
+});

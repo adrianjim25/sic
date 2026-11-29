@@ -113,6 +113,8 @@ export function citeClashes(bodies: readonly BuiltBodyOfLaw[]): { shortNames: st
           carriers.set(key, { body, numbered });
           continue;
         }
+        // A written style declared twice, or with other spacing, finds the same provision again: no clash.
+        if (first.numbered === numbered) continue;
         const pair = `${formatAddress(first.numbered.address)} and ${formatAddress(numbered.address)}`;
         if (clashes.has(pair)) continue;
         // Named in the first carrier's first written style.

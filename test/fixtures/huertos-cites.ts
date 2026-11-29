@@ -120,7 +120,17 @@ export const NUMBERS_RUNNING_ON = ["99 L.P.R.A. sec. 103A", "99 L.P.R.A. sec. 10
 export const TITLES_RUNNING_ON = ["1.99 L.P.R.A. sec. 103", "1-99 L.P.R.A. sec. 103", "A-99 L.P.R.A. sec. 103"];
 
 /** Artículo 3's cite as Norma 1 may name it in each written style declared, with spacing as the definition permits. */
-export const NAMED_IN_EACH_STYLE = ["99 L.P.R.A. § 103", "99 L.P.R.A. sec. 103", "99 LPRA sec. 103", "99 L. P. R. A. §103", "99 LPRA sec.103"];
+export const NAMED_IN_EACH_STYLE = [
+  "99 L.P.R.A. § 103",
+  "99 L.P.R.A. sec. 103",
+  "99 LPRA sec. 103",
+  "99 L. P. R. A. §103",
+  "99 LPRA sec.103",
+  // Spaces before a period, and inside LPRA and sec., which the cite matcher forgives too.
+  "99 L . P.R.A. sec. 103",
+  "99 L.P.R.A. s e c . 103",
+  "99 L P R A sec. 103",
+];
 
 /** Norma 1's words, naming `cite` and ending with `after`. */
 export function norma1Naming(cite: string, after = "."): string {

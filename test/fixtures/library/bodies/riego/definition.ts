@@ -98,12 +98,12 @@ const definition: BodyOfLawDefinition = {
       },
       // An Artículo of huertos named by the L.P.R.A. cite its heading prints (issue #61). No line of
       // this text names one; tests add one to a copy. It reads each written style huertos declares,
-      // with the spacing huertos permits. A number that runs on, as 103A, 103.1 or 103-1, is another
+      // with the spacing huertos permits: any, between any two characters of the words, none inside a number. A number that runs on, as 103A, 103.1 or 103-1, is another
       // number: the cite ends where its number does, before a sentence's punctuation.
       {
         name: "An article of the Ley de Huertos by its L.P.R.A. cite",
         reads: "second cite",
-        pattern: /\b(?<cite>\d+\s*(?:L\.\s*P\.\s*R\.\s*A\.\s*(?:§|sec\.)|LPRA\s*sec\.)\s*\d+[a-z]?)(?![\p{L}\p{N}]|[.-][\p{L}\p{N}])/u,
+        pattern: /\b(?<cite>\d+\s*(?:L\s*\.\s*P\s*\.\s*R\s*\.\s*A\s*\.\s*(?:§|s\s*e\s*c\s*\.)|L\s*P\s*R\s*A\s*s\s*e\s*c\s*\.)\s*\d+[a-z]?)(?![\p{L}\p{N}]|[.-][\p{L}\p{N}])/u,
         examples: [
           { phrase: "99 L.P.R.A. § 103", names: ["99 L.P.R.A. § 103"] },
           { phrase: "99 L.P.R.A. sec. 103", names: ["99 L.P.R.A. sec. 103"] },
