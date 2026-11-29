@@ -3,12 +3,12 @@
 // copy a test sets up keys in. It is a test value and unlocks nothing else.
 
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runPassphraseCommand } from "../commands/passphrase-command.ts";
+import { temporaryFolder } from "./temporary-folder.ts";
 
 export const TEST_PASSPHRASE = "huertos comunitarios de prueba";
 
@@ -50,7 +50,7 @@ export async function setUpTestKeys(libraryDir: string): Promise<void> {
  * which only the lawyer can make (test/http/rules-signed.test.ts checks that).
  */
 export async function signedCopyOfRepositoryLibrary(): Promise<string> {
-  const library = join(await mkdtemp(join(tmpdir(), "lex-workbench-")), "library");
+  const library = join(await temporaryFolder(), "library");
   await cp(REPOSITORY_LIBRARY, library, { recursive: true });
   await setUpTestKeys(library);
   const sources = join(library, "sources");

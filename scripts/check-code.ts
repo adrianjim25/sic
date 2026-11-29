@@ -2,6 +2,11 @@
 // the point the code is least sure: `any`, and the `!` that asserts a value is
 // there. Narrow the value with a check instead.
 //
+// Also fails if a test reaches the system's temporary directory itself, with
+// mkdtemp or tmpdir, instead of through test/fixtures/temporary-folder.ts,
+// which removes every folder it makes. Folders made the other way were left
+// behind and once filled the temporary directory (#51).
+//
 //   node scripts/check-code.ts
 
 import { readdir, readFile } from "node:fs/promises";
@@ -11,18 +16,23 @@ import ts from "typescript";
 
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const FOLDERS = ["src", "test", "library", "scripts"];
+const TEMPORARY_FOLDER_HELPER = join(ROOT, "test", "fixtures", "temporary-folder.ts");
+const TEMPORARY_DIRECTORY_CALLS = new Set(["mkdtemp", "mkdtempSync", "mkdtempDisposable", "mkdtempDisposableSync", "tmpdir"]);
 
 const findings: string[] = [];
 for (const folder of FOLDERS) {
   for (const file of await typeScriptFilesUnder(join(ROOT, folder))) {
     const source = ts.createSourceFile(file, await readFile(file, "utf8"), ts.ScriptTarget.Latest, true);
+    const mustUseTemporaryFolder = folder === "test" && file !== TEMPORARY_FOLDER_HELPER;
     const visit = (node: ts.Node): void => {
       const problem =
         node.kind === ts.SyntaxKind.NonNullExpression
           ? "`!` asserts a value is there; check for it instead"
           : node.kind === ts.SyntaxKind.AnyKeyword
             ? "`any` turns the type checker off; name the type"
-            : undefined;
+            : mustUseTemporaryFolder && ts.isIdentifier(node) && TEMPORARY_DIRECTORY_CALLS.has(node.text)
+              ? "code under test/ makes a temporary folder nothing removes; use temporaryFolder() from test/fixtures/temporary-folder.ts"
+              : undefined;
       if (problem) {
         const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
         findings.push(`${relative(ROOT, file)}:${line + 1}:${character + 1} ${problem}: ${node.getText(source)}`);

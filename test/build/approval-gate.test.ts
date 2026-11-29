@@ -8,13 +8,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 import { runPassphraseCommand } from "../commands/passphrase-command.ts";
 import {
   COMPILATION_WORDING,
@@ -205,7 +205,7 @@ test("an approval signed with another key is not applied, and is reported", asyn
   // Someone sets up keys of their own in a copy, and approves the record there.
   const library = await copyOfFixture();
   const record = await approveLaw3(library);
-  const elsewhere = join(await mkdtemp(join(tmpdir(), "lex-workbench-other-key-")), "library");
+  const elsewhere = join(await temporaryFolder(), "library");
   await cp(library, elsewhere, { recursive: true });
   const other = "una frase que no es del abogado";
   assert.equal((await runPassphraseCommand(["setup", elsewhere, "--replace"], [other, other])).code, 0);

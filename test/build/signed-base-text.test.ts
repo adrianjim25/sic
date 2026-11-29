@@ -5,13 +5,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
 import { runPassphraseCommand } from "../commands/passphrase-command.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 /** The fixture library with a second body of law, "otro": the same base text, and the same signed record beside it. */
@@ -47,7 +47,7 @@ test("a signed record made with another key does not verify, and that base text 
   // Someone sets up keys of their own in another folder, signs the same base
   // text there, and puts that record beside the fixture's base text.
   const library = await copyOfFixture();
-  const elsewhere = await mkdtemp(join(tmpdir(), "lex-workbench-other-key-"));
+  const elsewhere = await temporaryFolder();
   await cp(HUERTOS_TEXT(library), join(elsewhere, "texto.txt"));
   const otherPassphrase = "una frase que no es del abogado";
   assert.equal((await runPassphraseCommand(["setup", elsewhere], [otherPassphrase, otherPassphrase])).code, 0);

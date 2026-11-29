@@ -8,17 +8,17 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { runPassphraseCommand } from "./passphrase-command.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 
 const PASSPHRASE = "la frase que solo yo sé";
 
 /** An empty library folder, and empty temporary and home folders for the command to use. */
 async function emptyPlaces() {
-  const root = await mkdtemp(join(tmpdir(), "lex-workbench-"));
+  const root = await temporaryFolder();
   const library = join(root, "library");
   const temporary = join(root, "tmp");
   const home = join(root, "home");

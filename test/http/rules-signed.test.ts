@@ -7,11 +7,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, cp, mkdtemp, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { access, cp, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { REPOSITORY_LIBRARY } from "../fixtures/passphrase.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 import { startTool } from "./tool.ts";
 
 const keySetUp = await access(join(REPOSITORY_LIBRARY, "verification-key.json")).then(
@@ -33,7 +33,7 @@ test(
   "the Rules' PDF, signed by the lawyer, is served",
   { skip },
   async (t) => {
-    const library = join(await mkdtemp(join(tmpdir(), "lex-workbench-")), "library");
+    const library = join(await temporaryFolder(), "library");
     await cp(REPOSITORY_LIBRARY, library, { recursive: true });
     const tool = await startTool(library);
     t.after(() => tool.stop());
