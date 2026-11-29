@@ -48,6 +48,8 @@ export const AGENT_PATH = "/mcp";
 
 const STYLESHEET = new URL("./reader/reader.css", import.meta.url);
 const SCRIPT = new URL("./reader/reader.js", import.meta.url);
+/** The module the Reader's script loads to decide which card the side panel shows (issue #26). */
+const SIDE_PANEL_SCRIPT = new URL("./reader/side-panel.js", import.meta.url);
 
 export interface ServingTool {
   server: Server;
@@ -73,6 +75,7 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
   const notices = supersededNoticesOf(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
+  const sidePanelScript = await readFile(SIDE_PANEL_SCRIPT, "utf8");
   const answerAgentRequest = agentAccess(build, watch, additions);
   const numbering = numberingFingerprintOf(build);
 
@@ -147,6 +150,8 @@ export async function serve(libraryDir: string, build: LibraryBuild, watch: Watc
       send(response, 200, "text/css; charset=utf-8", stylesheet);
     } else if (path === "/reader.js") {
       send(response, 200, "text/javascript; charset=utf-8", script);
+    } else if (path === "/side-panel.js") {
+      send(response, 200, "text/javascript; charset=utf-8", sidePanelScript);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
     }

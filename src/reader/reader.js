@@ -1,10 +1,14 @@
-// The Reader's one browser script. The page can be read without it. It does
-// five things: copies a card's link or text; loads a provision's official page
+// The Reader's browser script, with side-panel.js, which it loads. The page
+// can be read without them. It does five things: copies a card's link or text; loads a provision's official page
 // only when the lawyer opens it, so the tool renders each page from the
 // verified PDF at that moment and never ahead of time; moves through the page
 // by key; warns when a page is built from an older amendment register than one
 // this browser has shown before; and shows the side panel of the provision in
 // focus beside the page.
+
+// Which card the side panel shows (issue #26, side-panel.js). Until that module
+// has loaded, or if it cannot load, the panel follows the reading line alone.
+let follower = { choose() {}, navigated() {}, cardToShow: (inFocus) => inFocus };
 
 document.addEventListener("click", async (event) => {
   const target = event.target instanceof Element ? event.target : null;
@@ -117,6 +121,7 @@ function move(step) {
       ? all.find((card) => card.getBoundingClientRect().top > line + 2)
       : all.findLast((card) => card.getBoundingClientRect().top < line - 2);
   if (!target) return;
+  wentTo();
   target.scrollIntoView({ block: "start" });
   history.replaceState(null, "", `#${target.id}`);
 }
@@ -197,8 +202,6 @@ const sidePanel = document.querySelector("#side-panel");
 const roomForPanel = matchMedia("(min-width: 78rem)");
 const panelCards = () => [...document.querySelectorAll("article.provision, div.rule-group")].filter((card) => card.querySelector(":scope > aside.side-panel"));
 let following = null;
-// A card whose term the lawyer clicked: the panel stays on it while any of it is on screen.
-let chosen = null;
 
 /** The card being read: the one that spans the reading line, or else the first below it. */
 function cardInFocus() {
@@ -222,12 +225,17 @@ function placePanel() {
   document.body.classList.toggle("panel-follows", beside);
   sidePanel.hidden = !beside;
   if (!beside) return;
-  if (chosen) {
-    const { top, bottom } = chosen.getBoundingClientRect();
-    if (bottom > readingLine(chosen) && top < innerHeight) return follow(chosen);
-    chosen = null;
-  }
-  follow(cardInFocus());
+  const onScreen = (card) => {
+    const { top, bottom } = card.getBoundingClientRect();
+    return bottom > readingLine(card) && top < innerHeight;
+  };
+  follow(follower.cardToShow(cardInFocus(), onScreen));
+}
+
+/** The lawyer went to a provision (a link, the chapter rail, j or k): the card at the reading line is shown again. */
+function wentTo() {
+  follower.navigated();
+  placeSoon();
 }
 
 let placing = false;
@@ -241,7 +249,14 @@ function placeSoon() {
 }
 addEventListener("scroll", placeSoon, { passive: true });
 addEventListener("resize", placeSoon);
-addEventListener("hashchange", placeSoon);
+addEventListener("hashchange", wentTo);
+// A link in the page, such as the chapter rail or a cross-reference, is a choice of where to read. One to
+// the place the page is already at changes no #, so the panel is placed again here. A click that opens the
+// link elsewhere, with a key held or another button, leaves this page where it is.
+document.addEventListener("click", (event) => {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  if (event.target instanceof Element && event.target.closest("a[href^='#']")) wentTo();
+});
 roomForPanel.addEventListener("change", placeSoon);
 placePanel();
 
@@ -251,7 +266,7 @@ document.addEventListener("click", (event) => {
   if (!term || !card) return;
   // The panel shows the clicked card, even if the reading line is on another.
   if (sidePanel && !sidePanel.hidden) {
-    chosen = card;
+    follower.choose(card);
     follow(card);
   }
   const panel = sidePanel && !sidePanel.hidden ? sidePanel : card.querySelector(":scope > aside.side-panel");
@@ -260,3 +275,12 @@ document.addEventListener("click", (event) => {
   definition.open = true;
   definition.scrollIntoView({ block: "nearest" });
 });
+
+// The module is loaded apart and last, so that if it cannot load nothing above stops with it, such as the
+// rollback warning (ADR 0004).
+import("/side-panel.js").then(
+  ({ panelFollower }) => {
+    follower = panelFollower();
+  },
+  () => console.warn("The side panel's module did not load; the panel follows the reading line only."),
+);
