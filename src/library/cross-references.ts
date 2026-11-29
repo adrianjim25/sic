@@ -20,6 +20,7 @@ import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferenceExample, CrossReferencePattern, IncisoForm } from "./definition.ts";
+import { findByCite, numberRunsInto, numberRunsOn } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
 export interface Place {
@@ -73,6 +74,16 @@ export type CrossReference = {
   | {
       /** The words point back to an earlier reference, such as "the said provision". They are listed and never linked. */
       kind: "points back";
+    }
+  | {
+      /**
+       * The words name a provision by a second cite that no provision the
+       * Library holds carries, in any written style declared (issue #61).
+       * They lead nowhere, and the build reports them.
+       */
+      kind: "cite not held";
+      /** The cite, as printed. */
+      cite: string;
     }
 );
 
@@ -155,6 +166,8 @@ export interface CrossReferenceReport {
   pointsBack: { from: string; words: string }[];
   /** Each reference to a body of law the Library does not hold. */
   outside: { from: string; words: string; body: string }[];
+  /** Each second cite named that no provision the Library holds carries; listed only where a pattern reads a second cite. */
+  citesNotHeld?: { from: string; words: string }[];
 }
 
 /**
@@ -172,11 +185,25 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
     if (pattern.reads === "body of law" && pattern.examples.some((e) => e.body === undefined)) {
       fail(`the cross-reference pattern "${pattern.name}" names a body of law, so each of its examples must give the body's name.`);
     }
+    if (pattern.reads === "second cite" && pattern.examples.some((e) => e.names.length !== 1)) {
+      fail(`the cross-reference pattern "${pattern.name}" names a provision by its second cite, so each of its examples must give the one cite it names.`);
+    }
     for (const example of pattern.examples) {
       const matches = matchesOf(pattern, example.phrase);
       const whole = matches.length === 1 && matches[0].start === 0 && matches[0].end === example.phrase.length;
       if (!whole) {
         fail(`the cross-reference pattern "${pattern.name}" does not match the whole of its example "${example.phrase}".`);
+      }
+      // A pattern that reads a second cite names the cite, as written (issue #61).
+      if (pattern.reads === "second cite") {
+        const cite = matches[0].groups.cite?.text;
+        const body = readMatch(definition, matches[0]).body;
+        if (cite !== example.names[0] || body !== example.body) {
+          const said = JSON.stringify({ names: example.names, body: example.body });
+          const read = JSON.stringify({ names: cite === undefined ? [] : [cite], body });
+          fail(`the cross-reference pattern "${pattern.name}" reads its example "${example.phrase}" as ${read}, not as it says, ${said}.`);
+        }
+        continue;
       }
       // An example naming another body of law is read as that body numbers it, once every definition is known, if the Library holds it (checkExamplesOfOtherBodies).
       if (namesAnotherBody(definition, pattern, example.body)) {
@@ -201,7 +228,7 @@ export function checkPatterns(definition: BodyOfLawDefinition): Pick<CrossRefere
 
 /** Whether an example's words name a body of law other than the one whose definition gives it, by number: those are read with the other body's numbering. */
 function namesAnotherBody(definition: BodyOfLawDefinition, pattern: CrossReferencePattern, body: string | undefined): boolean {
-  if (body === undefined || pattern.reads === "body of law") return false;
+  if (body === undefined || pattern.reads === "body of law" || pattern.reads === "second cite") return false;
   return ![definition.title, ...definition.citedAs].some((name) => nameKey(name) === nameKey(body));
 }
 
@@ -285,6 +312,7 @@ export function linkCrossReferences(
     return shortName === undefined ? undefined : definitionOf.get(shortName);
   });
   const libraries = new Map(bodies.map(({ body, definition }) => [body.shortName, new HeldBody(body, definition)]));
+  const heldBodies = bodies.map(({ body }) => body);
 
   const reports = new Map<string, FoundReport>();
   for (const { body, definition } of bodies) {
@@ -294,6 +322,7 @@ export function linkCrossReferences(
       membersNotDetermined: [],
       pointsBack: [],
       outside: [],
+      ...(definition.crossReferences.patterns.some((p) => p.reads === "second cite") ? { citesNotHeld: [] } : {}),
     };
     reports.set(body.shortName, report);
     const own = libraries.get(body.shortName);
@@ -313,7 +342,10 @@ export function linkCrossReferences(
           const setAsideNamed = named === undefined ? undefined : setAsideNames.get(nameKey(named));
 
           let reference: CrossReference | undefined;
-          if (match.pattern.reads === "points back") {
+          if (match.pattern.reads === "second cite") {
+            reference = byCite(match, base, paragraph, text, heldBodies);
+            if (reference.kind === "cite not held") report.citesNotHeld?.push({ from, words: match.words });
+          } else if (match.pattern.reads === "points back") {
             reference = { ...base, kind: "points back" };
             report.pointsBack.push({ from, words: match.words });
           } else if (bodyNamed === undefined && setAsideNamed !== undefined) {
@@ -353,7 +385,7 @@ interface Match {
   start: number;
   end: number;
   words: string;
-  groups: Partial<Record<"numbers" | "incisos" | "body", { text: string; start: number }>>;
+  groups: Partial<Record<"numbers" | "incisos" | "body" | "cite", { text: string; start: number }>>;
 }
 
 /** A number, perhaps with labels, or labels alone, where the text names it. */
@@ -382,7 +414,7 @@ function matchesOf(pattern: CrossReferencePattern, text: string): Match[] {
     if (m[0] === "") continue;
     const start = m.index;
     const groups: Match["groups"] = {};
-    for (const name of ["numbers", "incisos", "body"] as const) {
+    for (const name of ["numbers", "incisos", "body", "cite"] as const) {
       const span = m.indices?.groups?.[name];
       if (span) groups[name] = { text: text.slice(span[0], span[1]), start: span[0] };
     }
@@ -498,6 +530,25 @@ class HeldBody {
   labelsOf(chain: string): string[] {
     return [...chain.matchAll(new RegExp(labelPattern(this.definition.incisos), "gu"))].map((m) => m[0]);
   }
+}
+
+/**
+ * What words naming a provision by its second cite refer to: the provision
+ * of any held body of law that carries the cite, in a written style its
+ * definition declares, on the cite's own words (issue #61); or that no held
+ * provision carries it.
+ */
+function byCite(match: Match, base: { words: string; at: Place; pattern: string }, paragraph: number, text: string, bodies: readonly BuiltBodyOfLaw[]): CrossReference {
+  const cite = match.groups.cite ?? { text: match.words, start: match.start };
+  // A pattern that starts after the start of a number, as at "99" of "1.99", or stops short of its end, as at "103" of
+  // "103A", names no provision that carries 99 or 103: the words write other numbers.
+  const runsInto = numberRunsInto(text.slice(0, cite.start));
+  const runsOn = numberRunsOn(text.slice(cite.start + cite.text.length));
+  if (runsInto !== undefined || runsOn !== undefined) return { ...base, kind: "cite not held", cite: `${runsInto ?? ""}${cite.text}${runsOn ?? ""}` };
+  const found = findByCite(bodies, cite.text);
+  if (found?.kind !== "found") return { ...base, kind: "cite not held", cite: cite.text };
+  const at = { paragraph, start: cite.start, end: cite.start + cite.text.length };
+  return { ...base, kind: "refers", targets: [{ address: found.found.numbered.address, status: "found", words: cite.text, at }] };
 }
 
 /** Resolves what a match names against the Library. Each target sits on its own piece's words, or on the whole match where it has none. */

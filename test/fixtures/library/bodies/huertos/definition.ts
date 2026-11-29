@@ -31,8 +31,13 @@ const definition: BodyOfLawDefinition = {
   ruleGroups: false,
   paragraphs: { startsAt: "blank line" },
   sentenceEnd: /[.:;]$/,
-  // The cite each heading prints after its title, as "(99 L.P.R.A. § 105)".
-  secondCite: { name: "L.P.R.A.", pattern: String.raw`\((?<title>\d+)\s+L\.P\.R\.A\.\s+§\s+(?<section>\d+[a-z]?)\)` },
+  // The cite each heading prints after its title, as "(99 L.P.R.A. § 105)", and the written styles a
+  // cite is accepted in, as the LPAU's: the compilation's, the Rules' and the Judiciary's rules of citation.
+  secondCite: {
+    name: "L.P.R.A.",
+    pattern: String.raw`\((?<title>\d+)\s+L\.P\.R\.A\.\s+§\s+(?<section>\d+[a-z]?)\)`,
+    styles: ["{title} L.P.R.A. § {section}", "{title} L.P.R.A. sec. {section}", "{title} LPRA sec. {section}"],
+  },
   incisos: false,
   exclusions: [],
   compilersNotes: [],

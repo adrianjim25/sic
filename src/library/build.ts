@@ -64,6 +64,7 @@ import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
 import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./register.ts";
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
+import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
 import { CompilersNoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
 
@@ -78,6 +79,8 @@ export interface BuiltBodyOfLaw {
   provisionWord: string;
   /** The name of the second cite the definition declares, as the Reader shows it: "L.P.R.A.". Absent when it declares none. */
   secondCiteName?: string;
+  /** Each written style the definition declares a second cite is accepted in, as "{title} L.P.R.A. § {section}" (issue #61). Absent when it declares none. */
+  secondCiteStyles?: string[];
   /** What the base text's publisher says about it, which every provision's text status shows. */
   baseText: { language: "es" } & BaseTextSource;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
@@ -274,7 +277,10 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
         throw new BuildError(`The definition of ${definition.shortName} declares compiler's notes "${marks.name}" with no words to open or close them.`);
       }
     }
-    if (definition.secondCite) secondCitePattern(definition.shortName, definition.secondCite.pattern);
+    if (definition.secondCite) {
+      secondCitePattern(definition.shortName, definition.secondCite.pattern);
+      checkCiteStyles(definition.shortName, definition.secondCite.styles);
+    }
     for (const fix of definition.spacingFixes) {
       if (!closesGapsOnly(fix)) {
         throw new BuildError(
@@ -335,14 +341,25 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     }
   }
 
+  // A second cite reaches one provision: a body of law with a provision that would carry
+  // another's cite is set aside, as a base text that cannot be split is (issue #61).
+  for (const { shortNames, problem } of citeClashes(bodiesOfLaw)) {
+    for (const shortName of shortNames) {
+      const report = reports.find((r) => r.shortName === shortName);
+      if (report) report.problem = report.problem === undefined ? problem : `${report.problem} ${problem}`;
+    }
+  }
+  const served = bodiesOfLaw.filter((body) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined);
+
   const found = linkCrossReferences(
-    bodiesOfLaw.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
-    // A body of law whose text is set aside is still held: a reference that names it says so (issue #60).
-    [...definitions.values()].filter((definition) => !bodiesOfLaw.some((body) => body.shortName === definition.shortName)),
+    served.map((body) => ({ body, definition: definitions.get(body.shortName) ?? missingDefinition(body.shortName) })),
+    // A body of law whose text is set aside is still held: a reference that names it says so (issue #60). One set
+    // aside because two provisions would carry the same second cite is one of them (issue #61).
+    [...definitions.values()].filter((definition) => !served.some((body) => body.shortName === definition.shortName)),
   );
   // A reference a renumbering left behind is flagged, with both candidate provisions (issue #15).
   flagReferencesLeftBehind(
-    bodiesOfLaw.flatMap((body) => {
+    served.flatMap((body) => {
       const report = reports.find((r) => r.shortName === body.shortName);
       const definition = definitions.get(body.shortName);
       return report?.register && definition ? [{ body, definition, register: report.register, applied: report.amendments?.applied ?? [] }] : [];
@@ -352,7 +369,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     const listed = found.get(report.shortName);
     if (listed && report.crossReferences) report.crossReferences = { ...report.crossReferences, ...listed };
   }
-  return { library: { bodiesOfLaw }, checkReport: { bodiesOfLaw: reports } };
+  return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }
 
 /** The addresses of a body of law's rule groups and provisions, in the order of the text, each rule group just before its first member. */
@@ -788,7 +805,7 @@ function splitBodyOfLaw(
       shortName: definition.shortName,
       title: definition.title,
       provisionWord: definition.provision.word,
-      ...(definition.secondCite ? { secondCiteName: definition.secondCite.name } : {}),
+      ...(definition.secondCite ? { secondCiteName: definition.secondCite.name, secondCiteStyles: [...definition.secondCite.styles] } : {}),
       baseText: { language: definition.baseText.language, ...sourceOf(definition.baseText) },
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,

@@ -42,6 +42,7 @@ import type {
 } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
 import { inTextOrder, type Hit, type Jump, type SearchAnswer } from "../library/query.ts";
+import { citeNotHeld } from "../library/second-cite.ts";
 import type { AppliedOperation } from "../library/amendments.ts";
 import type { RegisterContents } from "../library/register.ts";
 import { addedNotApprovedOf, flagOf, numberingFingerprintOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
@@ -325,9 +326,11 @@ export function withNotice(page: string, notice: string): string {
 
 /**
  * The answer to a typed jump that lands on no card (issue #58): nothing was
- * typed, the Library holds no body of law with the short name typed, or the
- * body named or being read has no provision with that number. Never a near
- * guess. The page's boxes stay on the body that was being read.
+ * typed, the Library holds no body of law with the short name typed, the
+ * body named or being read has no provision with that number, no provision
+ * carries the second cite typed, or the words are none of these (issue #61).
+ * Never a near guess.
+ * The page's boxes stay on the body that was being read.
  */
 export function renderJumpAnswer(build: LibraryBuild, jumped: Exclude<Jump, { kind: "found" }>, reading: string | undefined): string {
   const what =
@@ -335,7 +338,11 @@ export function renderJumpAnswer(build: LibraryBuild, jumped: Exclude<Jump, { ki
       ? "No number was typed."
       : jumped.kind === "no such body"
         ? noSuchBody(build, jumped.shortName)
-        : `No provision is numbered “${escapeHtml(jumped.number)}” in ${escapeHtml(jumped.body.title)}.`;
+        : jumped.kind === "cite not held"
+          ? escapeHtml(citeNotHeld(jumped.cite, jumped.name))
+          : jumped.kind === "not reached"
+            ? `“${escapeHtml(jumped.typed)}” is not a provision number in ${escapeHtml(jumped.body.title)}, an address, or a second cite in a written style the Library accepts.`
+            : `No provision is numbered “${escapeHtml(jumped.number)}” in ${escapeHtml(jumped.body.title)}.`;
   const back = reading === undefined ? backToReader : `<p><a href="${escapeHtml(readerHref(reading, firstBodyOf(build)))}">Back to the Reader</a></p>`;
   return renderPage("Jump", `<p class="nothing-found">${what} The Reader has not moved.</p>\n${back}`, registersOf(build), "", "", mastheadOf(build, reading));
 }
@@ -1619,6 +1626,8 @@ ${renderParagraphs(numbered)}
           reference.words,
           `The Library holds ${this.titleOf(reference.bodyOfLaw)}, but its text is not served, so what these words name cannot be looked up.`,
         );
+      case "cite not held":
+        return marked("cite-not-held", citeNotHeld(reference.cite));
       case "refers":
         break;
     }
