@@ -18,12 +18,15 @@ import { join } from "node:path";
 import { buildLibrary } from "../../src/library/build.ts";
 import type { BuiltBodyOfLaw, Paragraph } from "../../src/library/build.ts";
 import { checkWords } from "../../src/library/check.ts";
-import definition from "../fixtures/library/bodies/huertos/definition.ts";
+import { readDefinition } from "../../src/library/definition-file.ts";
 import { FIXTURE_LIBRARY } from "../fixtures/copy.ts";
 import { copyOfFixtureWithNotes } from "../fixtures/huertos-notes.ts";
 import { copyOfFixtureWithCites } from "../fixtures/huertos-cites.ts";
 
 const text = await readFile(join(FIXTURE_LIBRARY, "bodies", "huertos", "texto.txt"), "utf8");
+const read = await readDefinition(join(FIXTURE_LIBRARY, "bodies", "huertos"));
+assert.ok(read.kind === "read", "the fixture's definition is read");
+const { definition } = read;
 
 /** The fixture's body of law as the build makes it, a fresh copy for each test to change. */
 async function huertos(): Promise<BuiltBodyOfLaw> {

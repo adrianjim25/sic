@@ -1,0 +1,187 @@
+// Test place one: a body of law's definition is data, read through one reader
+// and checked against a fixed schema (issue #85, ADR 0007).
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { access, mkdir, readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import { buildLibrary, serializeLibrary } from "../../src/library/build.ts";
+import type { LibraryBuild } from "../../src/library/build.ts";
+import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "../../src/library/outputs.ts";
+import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
+import { changeDefinition, listIn, objectIn, rewriteDefinition } from "../fixtures/definition-file.ts";
+import type { Json, JsonObject } from "../fixtures/definition-file.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
+
+// The day the fixture's committed check report was written, which dates its mechanical checks.
+const REPORT_DAY = new Date(2026, 10, 28, 12);
+
+/** The files a build writes, as the tool writes them at start: library.json, the check report and each list of provisions. */
+async function filesWritten(build: LibraryBuild): Promise<Map<string, string>> {
+  const out = await temporaryFolder();
+  await writeBuildFiles(out, build);
+  const files = new Map([["library.json", serializeLibrary(build.library)], [CHECK_REPORT_FILE, await readFile(join(out, CHECK_REPORT_FILE), "utf8")]]);
+  for (const list of (await readdir(join(out, PROVISION_LISTS_FOLDER))).sort()) {
+    files.set(join(PROVISION_LISTS_FOLDER, list), await readFile(join(out, PROVISION_LISTS_FOLDER, list), "utf8"));
+  }
+  return files;
+}
+
+test("the fixture Library built from its JSON definitions gives the same library.json, check report and list of provisions as before, byte for byte", async () => {
+  for (const shortName of ["huertos", "riego"]) {
+    await access(join(FIXTURE_LIBRARY, "bodies", shortName, "definition.json"));
+    await assert.rejects(access(join(FIXTURE_LIBRARY, "bodies", shortName, "definition.ts")), `${shortName} has no definition.ts`);
+  }
+  // The committed files are what the build wrote from the definitions as they were before, as TypeScript.
+  const written = await filesWritten(await buildLibrary(await copyOfFixture(), { now: REPORT_DAY }));
+  assert.deepEqual([...written.keys()], ["library.json", CHECK_REPORT_FILE, join(PROVISION_LISTS_FOLDER, "huertos.txt"), join(PROVISION_LISTS_FOLDER, "riego.txt")]);
+  for (const [file, contents] of written) {
+    const before = await readFile(join(FIXTURE_LIBRARY, file));
+    assert.equal(Buffer.compare(Buffer.from(contents), before), 0, `${file} is the same, byte for byte`);
+  }
+});
+
+/** Builds a copy of the fixture library with huertos' definition changed, and checks that only riego is served. */
+async function withHuertosRefused(change: (definition: JsonObject) => void): Promise<string> {
+  const library = await copyOfFixture();
+  await changeDefinition(library, "huertos", change);
+  return problemOfRefused(library);
+}
+
+async function problemOfRefused(library: string): Promise<string> {
+  const { library: built, checkReport } = await buildLibrary(library);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["riego"], "riego is still served, and no text of huertos is");
+  const riego = checkReport.bodiesOfLaw.find((r) => r.shortName === "riego");
+  assert.equal(riego?.problem, undefined);
+  const problem = checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem ?? "";
+  assert.match(problem, /^definition\.json is refused: /u);
+  return problem;
+}
+
+const provisionOf = (d: JsonObject) => objectIn(d.provision, "provision");
+const patternsOf = (d: JsonObject) => listIn(objectIn(d.crossReferences, "crossReferences").patterns, "patterns").map((p, i) => objectIn(p, `pattern ${i}`));
+
+test("a definition with a field the schema does not know is refused, with the field named; the other body of law is still served", async () => {
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).colour = "verde")), /"provision\.colour" is a field the schema does not know\./u);
+  assert.match(
+    await withHuertosRefused((d) => (patternsOf(d)[0].groups = ["numbers"])),
+    /"crossReferences\.patterns\[0\]\.groups" is a field the schema does not know\./u,
+  );
+  // A field that belongs to one kind of pattern is unknown on another.
+  assert.match(await withHuertosRefused((d) => (patternsOf(d)[0].level = 1)), /"crossReferences\.patterns\[0\]\.level" is a field the schema does not know\./u);
+});
+
+test("a definition with a value of the wrong kind is refused, with the field named", async () => {
+  assert.match(
+    await withHuertosRefused((d) => (objectIn(listIn(d.structure, "structure")[1], "a level").number = 7)),
+    /"structure\[1\]\.number" must be text, but it is the number 7\./u,
+  );
+  assert.match(await withHuertosRefused((d) => (d.citedAs = "Ley de Huertos Comunitarios")), /"citedAs" must be a list/u);
+  assert.match(await withHuertosRefused((d) => (d.paragraphs = { startsAt: "sangría" })), /"paragraphs\.startsAt" must be one of "blank line", "indent"/u);
+  assert.match(await withHuertosRefused((d) => delete d.sentenceEnd), /"sentenceEnd" is missing\./u);
+});
+
+test("a definition with a pattern that does not compile is refused, with the field named", async () => {
+  assert.match(
+    await withHuertosRefused((d) => (patternsOf(d)[0].pattern = "\\bArtículos?\\s+(?<numbers>\\d+")),
+    /"crossReferences\.patterns\[0\]\.pattern" is a pattern that does not compile: /u,
+  );
+  // Compiled with the build's flags, an escape that is no escape does not compile.
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).number = "\\d+\\-[A-Z]")), /"provision\.number" is a pattern that does not compile: /u);
+});
+
+test("a definition that uses a pattern piece it does not name is refused, with the field named", async () => {
+  assert.match(
+    await withHuertosRefused((d) => (provisionOf(d).number = "{{NUMERO}}")),
+    /"provision\.number" uses the pattern piece "\{\{NUMERO\}\}", which patternPieces does not name\./u,
+  );
+  assert.match(
+    await withHuertosRefused((d) => {
+      d.patternPieces = { A: "{{B}}", B: "{{A}}" };
+      provisionOf(d).number = "{{A}}";
+    }),
+    /"provision\.number" uses the pattern piece "\{\{A\}\}", which uses itself/u,
+  );
+});
+
+test("a definition that gives a field twice is refused, with the field named: a reader of the file would see one value and the build use another", async () => {
+  const library = await copyOfFixture();
+  await rewriteDefinition(library, "huertos", (text) => text.replace('"citedAs":', '"title": "Otra ley",\n  "citedAs":'));
+  assert.match(await problemOfRefused(library), /"title" is given twice\./u);
+});
+
+test("a definition that is not JSON is refused", async () => {
+  const library = await copyOfFixture();
+  await rewriteDefinition(library, "huertos", (text) => text.replace(/\}\s*$/u, ""));
+  assert.match(await problemOfRefused(library), /it is not JSON/u);
+});
+
+test("a definition cannot set a pattern's flags: not after slashes, not inside the pattern, not in a field of its own", async () => {
+  assert.match(
+    await withHuertosRefused((d) => (objectIn(listIn(d.frontMatter, "frontMatter")[0], "the rule").from = "/^EXPOSICIÓN DE MOTIVOS$/iu")),
+    /"frontMatter\[0\]\.from" is written between slashes[^]*The build sets the flags\./u,
+  );
+  assert.match(
+    await withHuertosRefused((d) => (patternsOf(d)[0].pattern = "\\b(?i:artículos?)\\s+(?<numbers>\\d+(?:-[A-Z])?)")),
+    /"crossReferences\.patterns\[0\]\.pattern" sets flags inside the pattern, with "\(\?i:"/u,
+  );
+  assert.match(await withHuertosRefused((d) => (objectIn(d.secondCite, "secondCite").flags = "i")), /"secondCite\.flags" is a field the schema does not know\./u);
+});
+
+test("a piece named once and used in two patterns is put into both, and may use another piece: the Library is the same as with the pattern written out", async () => {
+  const library = await copyOfFixture();
+  await changeDefinition(library, "huertos", (d) => {
+    d.patternPieces = { DIGITS: "\\d+", NUMBER: { pattern: "{{DIGITS}}(?:-[A-Z])?", note: "An article's number: 4, 4-A." } };
+    assert.equal(provisionOf(d).number, "\\d+(?:-[A-Z])?");
+    provisionOf(d).number = "{{NUMBER}}";
+    const pattern = patternsOf(d)[0];
+    const written = String(pattern.pattern);
+    pattern.pattern = written.replaceAll("\\d+(?:-[A-Z])?", "{{NUMBER}}");
+    assert.equal(written.split("\\d+(?:-[A-Z])?").length, 3, "the pattern writes the number twice");
+  });
+  assert.deepEqual(await filesWritten(await buildLibrary(library, { now: REPORT_DAY })), await filesWritten(await buildLibrary(FIXTURE_LIBRARY, { now: REPORT_DAY })));
+});
+
+test("a note field changes nothing the build does", async () => {
+  const library = await copyOfFixture();
+  // A note on every object of both definitions, one of them a list of lines, and some that look like patterns or pieces.
+  const noted = (value: Json, depth: number): void => {
+    if (Array.isArray(value)) value.forEach((v) => noted(v, depth + 1));
+    else if (typeof value === "object" && value !== null) {
+      for (const v of Object.values(value)) noted(v, depth + 1);
+      value.note = depth % 2 === 0 ? "Una nota: {{ITEM}} (?i:x) /^\\d+$/u" : ["Una nota", "de dos líneas."];
+    }
+  };
+  for (const shortName of ["huertos", "riego"]) await changeDefinition(library, shortName, (d) => noted(d, 0));
+  assert.deepEqual(await filesWritten(await buildLibrary(library, { now: REPORT_DAY })), await filesWritten(await buildLibrary(FIXTURE_LIBRARY, { now: REPORT_DAY })));
+});
+
+test("a body of law's folder with no definition serves nothing and says so; every other body of law is still built", async () => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "bodies", "vacio"));
+  const { library: built, checkReport } = await buildLibrary(library);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["huertos", "riego"]);
+  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "vacio")?.problem, "There is no definition.json in its folder.");
+});
+
+test("a definition the schema takes but the build's own checks do not is refused as one the schema refuses: no text of it, and the other body of law still served", async () => {
+  // Codex review of #85, round 1: a second cite's pattern with neither of its parts, and a list of written styles left
+  // empty, passed the schema and then stopped the whole build, the other body of law and the Rules with it.
+  assert.match(await withHuertosRefused((d) => (objectIn(d.secondCite, "secondCite").pattern = "[0-9]+")), /declares a second cite whose pattern names no part "title"/u);
+  assert.match(await withHuertosRefused((d) => (objectIn(d.secondCite, "secondCite").styles = [])), /declares a second cite with no written style/u);
+  assert.match(await withHuertosRefused((d) => (d.shortName = "otra")), /names the body of law "otra"; its folder must have the same name/u);
+});
+
+test("a pattern that compiles alone but not where the build puts it is refused, with the field named; the other body of law is still served", async () => {
+  // Codex review of #85, round 2: a number pattern naming its own "number" group compiled alone, then stopped the
+  // whole build where the build wraps it in a group of that name.
+  assert.match(
+    await withHuertosRefused((d) => (provisionOf(d).number = "(?<number>\\d+(?:-[A-Z])?)")),
+    /"provision\.number" is a pattern that does not compile where the build puts it: /u,
+  );
+  assert.match(
+    await withHuertosRefused((d) => (objectIn(listIn(d.structure, "structure")[0], "a level").number = "(?<name>[IVXLC]+)")),
+    /"structure\[0\]\.number" is a pattern that does not compile where the build puts it: /u,
+  );
+});

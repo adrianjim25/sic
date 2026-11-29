@@ -25,11 +25,10 @@
 
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { BODIES_FOLDER, type Library } from "./build.ts";
 import { calendarDate } from "./calendar.ts";
-import type { BodyOfLawDefinition } from "./definition.ts";
+import { readDefinition } from "./definition-file.ts";
 import { billOfCode, codeOfBill, folded, sameMeasure, type FoundMeasure, type Legislature, type MeasureStage, type Read } from "./legislature.ts";
 import { isObject } from "./record.ts";
 import { LONGEST_FAILURE, LONGEST_MEASURE_TITLE, readWatch, readWatchFile, watchFilePath, type LastCheck, type Stage, type Watch } from "./watch.ts";
@@ -138,9 +137,20 @@ export class AmendmentWatch {
   }
 
   private async check(started: Date): Promise<void> {
-    const bodies = await Promise.all(
-      this.library.bodiesOfLaw.map(async (body) => ({ shortName: body.shortName, names: await measureTitlesOf(this.libraryDir, body.shortName), file: await readWatchFile(this.libraryDir, body.shortName) })),
+    const read = await Promise.all(
+      this.library.bodiesOfLaw.map(async (body) => ({ shortName: body.shortName, titles: await measureTitlesOf(this.libraryDir, body.shortName), file: await readWatchFile(this.libraryDir, body.shortName) })),
     );
+    // A definition refused since the build fails the check of its body of law alone.
+    const bodies: { shortName: string; names: string[]; file: (typeof read)[number]["file"] }[] = [];
+    for (const { shortName, titles, file } of read) {
+      if (titles.kind === "read") {
+        bodies.push({ shortName, names: titles.names, file });
+        continue;
+      }
+      const failed = cut(`its definition is refused: ${titles.problem}`, LONGEST_FAILURE);
+      this.unrecorded.set(shortName, { at: started.toISOString(), failed });
+      console.error(`The amendment watch's check of ${shortName} failed: ${failed}`);
+    }
 
     // First every read, for every body of law; then each file is read again and changed at once, so an edit
     // made by hand during the reads is kept.
@@ -243,12 +253,13 @@ export class AmendmentWatch {
 /**
  * The words a measure's title names a body of law by on the legislature's
  * site: its definition's `measureTitles`, or else its title and the names it
- * is cited by. A definition is the tool's own code (ADR 0004).
+ * is cited by. The definition is read through the one reader (definition-file.ts).
  */
-async function measureTitlesOf(libraryDir: string, shortName: string): Promise<string[]> {
-  const module = await import(pathToFileURL(join(libraryDir, BODIES_FOLDER, shortName, "definition.ts")).href);
-  const definition: BodyOfLawDefinition = module.default;
-  return [...new Set(definition.measureTitles ?? [definition.title, ...definition.citedAs])];
+async function measureTitlesOf(libraryDir: string, shortName: string): Promise<{ kind: "read"; names: string[] } | { kind: "refused"; problem: string }> {
+  const read = await readDefinition(join(libraryDir, BODIES_FOLDER, shortName));
+  if (read.kind === "refused") return read;
+  const { definition } = read;
+  return { kind: "read", names: [...new Set(definition.measureTitles ?? [definition.title, ...definition.citedAs])] };
 }
 
 /**

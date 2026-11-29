@@ -33,7 +33,6 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import type { Address, ProvisionIdentity } from "./address.ts";
@@ -48,11 +47,12 @@ import type {
   SetAsideRule,
   SpacingFix,
 } from "./definition.ts";
+import { readDefinition } from "./definition-file.ts";
 import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
-import { checkPatterns, linkCrossReferences } from "./cross-references.ts";
+import { checkPatterns, itemPattern, linkCrossReferences } from "./cross-references.ts";
 import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
 import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
@@ -240,8 +240,8 @@ export interface LibraryBuild {
 export const BODIES_FOLDER = "bodies";
 
 /**
- * Builds the Library from <libraryDir>/bodies/<shortName>/definition.ts and the
- * base text each definition names. A missing bodies folder is an empty Library.
+ * Builds the Library from the definition in each <libraryDir>/bodies/<shortName>
+ * folder, read through definition-file.ts, and the base text each names. A missing bodies folder is an empty Library.
  * `now` dates the mechanical check; it is the moment the build runs.
  */
 export async function buildLibrary(libraryDir: string, { now = new Date() }: { now?: Date } = {}): Promise<LibraryBuild> {
@@ -265,32 +265,22 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   const definitions = new Map<string, BodyOfLawDefinition>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
-    // A definition is the tool's own code (ADR 0004), so a wrong one stops the build.
-    const definition = await loadDefinition(dir);
-    if (definition.shortName !== folder) {
-      throw new BuildError(
-        `The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`,
-      );
+    // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
+    // says why; every other body of law is still built (ADR 0007).
+    const read = await readDefinition(dir);
+    if (read.kind === "refused") {
+      reports.push(notBuilt({ shortName: folder, title: folder, file: read.file }, read.problem));
+      continue;
     }
-    for (const marks of definition.markedCompilersNotes ?? []) {
-      if (marks.opens.trim() === "" || marks.closes.trim() === "") {
-        throw new BuildError(`The definition of ${definition.shortName} declares compiler's notes "${marks.name}" with no words to open or close them.`);
-      }
+    const definition = read.definition;
+    let patterns: ReturnType<typeof checkPatterns>;
+    try {
+      patterns = checkDefinition(folder, definition);
+    } catch (error) {
+      if (!(error instanceof BuildError)) throw error;
+      reports.push(notBuilt({ shortName: folder, title: definition.title, file: read.file }, `${read.file} is refused: ${error.message}`));
+      continue;
     }
-    if (definition.secondCite) {
-      secondCitePattern(definition.shortName, definition.secondCite.pattern);
-      checkCiteStyles(definition.shortName, definition.secondCite.styles);
-    }
-    for (const fix of definition.spacingFixes) {
-      if (!closesGapsOnly(fix)) {
-        throw new BuildError(
-          `The definition of ${definition.shortName} declares a spacing fix on page ${fix.page}, but "${fix.reads}" is not "${fix.printed}" with gaps closed.`,
-        );
-      }
-    }
-    // Every example phrase of every cross-reference pattern is checked, whether or not the base text can be read.
-    const patterns = checkPatterns(definition);
-    checkDefinedTermRules(definition);
     definitions.set(definition.shortName, definition);
     const file = basename(definition.baseText.file);
     try {
@@ -327,17 +317,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
       if (!(error instanceof BuildError)) throw error;
-      reports.push({
-        shortName: definition.shortName,
-        title: definition.title,
-        file,
-        problem: error.message,
-        setAside: [],
-        readAsText: [],
-        skippedLabels: [],
-        spacingFixes: [],
-        crossReferences: patterns,
-      });
+      reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), crossReferences: patterns });
     }
   }
 
@@ -400,12 +380,9 @@ export async function readBodyOfLawForRegister(
   shortName: string,
 ): Promise<{ kind: "read"; title: string; language: "es"; file: string; sha256: string; source: string; addresses: string[] } | { kind: "problem"; problem: string }> {
   const dir = join(libraryDir, BODIES_FOLDER, shortName);
-  let definition: BodyOfLawDefinition;
-  try {
-    definition = await loadDefinition(dir);
-  } catch (error) {
-    return { kind: "problem", problem: `No body of law ${shortName} could be loaded from ${BODIES_FOLDER}/${shortName}: ${error instanceof Error ? error.message : error}` };
-  }
+  const read = await readDefinition(dir);
+  if (read.kind === "refused") return { kind: "problem", problem: `No body of law ${shortName} could be loaded from ${BODIES_FOLDER}/${shortName}: ${read.problem}` };
+  const definition = read.definition;
   const file = basename(definition.baseText.file);
   try {
     const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
@@ -423,6 +400,55 @@ export function serializeLibrary(library: Library): string {
   return JSON.stringify(library, null, 2) + "\n";
 }
 
+/**
+ * Checks what the schema cannot about one definition, and gives its
+ * cross-reference patterns with every example phrase checked, whether or not
+ * the base text can be read.
+ */
+function checkDefinition(folder: string, definition: BodyOfLawDefinition): ReturnType<typeof checkPatterns> {
+  // A pattern that compiles alone may not where the build puts it, as one that names a group the build's own pattern also names.
+  const compiles = (field: string, compose: () => void) => {
+    try {
+      compose();
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      throw new BuildError(`"${field}" is a pattern that does not compile where the build puts it: ${error.message}`);
+    }
+  };
+  compiles("provision.number", () => {
+    headingPattern(definition.provision);
+    itemPattern(definition);
+  });
+  definition.structure.forEach((level, i) => compiles(`structure[${i}].number`, () => headingPattern(level)));
+  const { ruleGroups } = definition;
+  if (ruleGroups) compiles("ruleGroups.member", () => memberPattern(ruleGroups.member));
+  if (definition.shortName !== folder) {
+    throw new BuildError(`The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`);
+  }
+  for (const marks of definition.markedCompilersNotes ?? []) {
+    if (marks.opens.trim() === "" || marks.closes.trim() === "") {
+      throw new BuildError(`The definition of ${definition.shortName} declares compiler's notes "${marks.name}" with no words to open or close them.`);
+    }
+  }
+  if (definition.secondCite) {
+    secondCitePattern(definition.shortName, definition.secondCite.pattern);
+    checkCiteStyles(definition.shortName, definition.secondCite.styles);
+  }
+  for (const fix of definition.spacingFixes) {
+    if (!closesGapsOnly(fix)) {
+      throw new BuildError(`The definition of ${definition.shortName} declares a spacing fix on page ${fix.page}, but "${fix.reads}" is not "${fix.printed}" with gaps closed.`);
+    }
+  }
+  const patterns = checkPatterns(definition);
+  checkDefinedTermRules(definition);
+  return patterns;
+}
+
+/** The report on a body of law of which nothing could be read or split, saying why. */
+function notBuilt(named: Pick<BaseTextReport, "shortName" | "title" | "file">, problem: string): BaseTextReport {
+  return { ...named, problem, setAside: [], readAsText: [], skippedLabels: [], spacingFixes: [] };
+}
+
 function missingDefinition(shortName: string): never {
   throw new Error(`No definition was kept for ${shortName}.`);
 }
@@ -438,11 +464,6 @@ export function unitsEntered(previous: StructureUnit[], structure: StructureUnit
   const firstChange = structure.findIndex((unit, i) => !same(unit, previous[i]));
   if (firstChange === -1) return [];
   return structure.slice(firstChange).map((unit, i) => ({ unit, depth: firstChange + i }));
-}
-
-async function loadDefinition(dir: string): Promise<BodyOfLawDefinition> {
-  const module = await import(pathToFileURL(join(dir, "definition.ts")).href);
-  return module.default as BodyOfLawDefinition;
 }
 
 const run = promisify(execFile);
@@ -858,7 +879,7 @@ function tellRuleGroupsApart(
   entries: Entry[],
 ): { ruleGroups: Entry[]; provisions: Entry[] } {
   if (!definition.ruleGroups) return { ruleGroups: [], provisions: entries };
-  const member = new RegExp(`^(?:${definition.ruleGroups.member.source})$`, "u");
+  const member = memberPattern(definition.ruleGroups.member);
 
   let head: Entry | undefined;
   for (const entry of entries) {
@@ -1068,6 +1089,11 @@ function readHeading(pattern: RegExp, line: string): { number: string; name: str
 }
 
 /** A whole heading line: word, number, separator, then an optional name. */
+/** A rule group member's whole number, in the form the definition gives. */
+function memberPattern(member: RegExp): RegExp {
+  return new RegExp(`^(?:${member.source})$`, "u");
+}
+
 function headingPattern(form: HeadingForm): RegExp {
   return new RegExp(
     `^${escapeRegExp(form.word)}\\s+(?<number>${form.number.source})${escapeRegExp(form.separator)}(?:\\s+(?<name>.*\\S))?\\s*$`,

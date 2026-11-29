@@ -10,6 +10,7 @@ import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { changeDefinition, objectIn } from "../fixtures/definition-file.ts";
 import { legislatureStandIn, type LegislatureStandIn, type StandInMeasure } from "../fixtures/legislature.ts";
 import { cardOf, statusOf, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
@@ -651,4 +652,19 @@ test("a law the lawyer has signed into the amendment register no longer carries 
   const { tool } = await toolWith(t, site, enacted);
   const status = statusOf(cardOf(await readerPage(tool), "huertos 5"));
   assert.ok(!status?.detail.includes("P. de la C. 300"), status?.detail);
+});
+
+test("a definition refused after the tool started fails the check of its body of law alone; every other body of law is still checked", async (t) => {
+  // Standards review of #85: the watch read every definition at once, so one refused definition stopped the check of all.
+  const site = await legislatureStandIn(t, [bill300()]);
+  const { tool, library } = await toolWith(t, site, watchFileFollowing300(HOUR), riegoCheckedAnHourAgo());
+  await changeDefinition(library, "huertos", (d) => (objectIn(d.provision, "provision").colour = "verde"));
+
+  await checkNow(tool);
+  const lines = watchLinesOf(await readerPage(tool));
+  assert.match(lines, /failed: its definition is refused: definition\.json is refused: "provision\.colour" is a field the schema does not know\./u);
+  assert.match(lines, /Amendments checked through 2026-11-20 ?\./);
+  const riego = JSON.parse(await readFile(join(library, "watch", "riego.json"), "utf8"));
+  assert.equal(riego.lastCheck.failed, undefined, "riego was checked");
+  assert.equal(riego.amendmentsCheckedThrough, todayHere());
 });
