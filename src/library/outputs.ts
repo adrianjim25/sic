@@ -127,6 +127,7 @@ function formatCheckReport(report: CheckReport): string {
 
 function formatBaseTextReport(report: BaseTextReport): string[] {
   const out = [`## ${report.shortName}: ${report.file}`, ""];
+  if (report.definitionSetAside !== undefined) out.push(report.definitionSetAside, "");
   if (report.signed !== undefined) {
     out.push(`Signed fingerprint: SHA-256 ${report.signed.sha256}, signed on ${report.signed.signedOn}; the file matches it.`, "");
   }
@@ -308,7 +309,12 @@ function formatCrossReferences(report: NonNullable<BaseTextReport["crossReferenc
 }
 
 function linesTaken(rule: SetAsideRule): string {
-  if (rule.line) return `\`${rule.line}\``;
-  if (rule.from) return `from \`${rule.from}\` to the end of the page`;
+  if (rule.line) return `\`${shown(rule.line)}\``;
+  if (rule.from) return `from \`${shown(rule.from)}\` to the end of the page`;
   return "every line";
+}
+
+/** A definition's pattern between slashes, without the flags: the build sets those, the same for every pattern (ADR 0007). */
+function shown(pattern: RegExp): string {
+  return `/${pattern.source}/`;
 }

@@ -3,14 +3,14 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, mkdir, readdir, readFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
-import { buildLibrary, serializeLibrary } from "../../src/library/build.ts";
+import { buildLibrary, readBodyOfLawForRegister, serializeLibrary } from "../../src/library/build.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "../../src/library/outputs.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
-import { changeDefinition, listIn, objectIn, rewriteDefinition } from "../fixtures/definition-file.ts";
+import { DEFINITION_TS_SET_ASIDE, ONLY_DEFINITION_TS, RAN_MARKER, changeDefinition, definitionPath, leaveDefinitionTs, listIn, objectIn, rewriteDefinition } from "../fixtures/definition-file.ts";
 import type { Json, JsonObject } from "../fixtures/definition-file.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 
@@ -184,4 +184,57 @@ test("a pattern that compiles alone but not where the build puts it is refused, 
     await withHuertosRefused((d) => (objectIn(listIn(d.structure, "structure")[0], "a level").number = "(?<name>[IVXLC]+)")),
     /"structure\[0\]\.number" is a pattern that does not compile where the build puts it: /u,
   );
+});
+
+// Issue #86: no definition is ever run (ADR 0007).
+const SET_ASIDE = DEFINITION_TS_SET_ASIDE;
+
+/** The fixture's definition of a body of law, parsed. */
+async function fixtureDefinition(shortName: string): Promise<JsonObject> {
+  return objectIn(JSON.parse(await readFile(definitionPath(FIXTURE_LIBRARY, shortName), "utf8")), "the definition");
+}
+
+test("a definition.ts beside a definition.json is never loaded: the body of law is built from its definition.json, and the check report says the definition.ts was set aside", async () => {
+  const library = await copyOfFixture();
+  await leaveDefinitionTs(library, "huertos", await fixtureDefinition("huertos"));
+  const build = await buildLibrary(library, { now: REPORT_DAY });
+  await assert.rejects(access(join(library, "bodies", "huertos", RAN_MARKER)), "nothing ran the definition.ts");
+
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos");
+  assert.equal(report?.problem, undefined, "huertos is built");
+  assert.equal(report?.definitionSetAside, SET_ASIDE);
+  assert.equal(build.checkReport.bodiesOfLaw.find((r) => r.shortName === "riego")?.definitionSetAside, undefined, "riego has no definition.ts");
+
+  // The Library is the one its definition.json gives; the check report says, under huertos, what was set aside.
+  const written = await filesWritten(build);
+  const without = await filesWritten(await buildLibrary(FIXTURE_LIBRARY, { now: REPORT_DAY }));
+  assert.deepEqual([...written.keys()], [...without.keys()]);
+  for (const [file, contents] of without) {
+    if (file === CHECK_REPORT_FILE) {
+      const heading = "## huertos: texto.txt\n\n";
+      assert.ok(contents.includes(heading));
+      assert.equal(written.get(file), contents.replace(heading, `${heading}${SET_ASIDE}\n\n`));
+    } else {
+      assert.equal(written.get(file), contents, `${file} is the one huertos' definition.json gives`);
+    }
+  }
+});
+
+test("a body of law with only a definition.ts serves no text, says why and that the definition.ts was set aside, and never loads it; every other body of law is still served", async () => {
+  const library = await copyOfFixture();
+  const definition = await fixtureDefinition("huertos");
+  await rm(definitionPath(library, "huertos"));
+  await leaveDefinitionTs(library, "huertos", definition);
+
+  const { library: built, checkReport } = await buildLibrary(library);
+  assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["riego"], "no text of huertos is served, and riego still is");
+  const report = checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos");
+  assert.equal(report?.problem, ONLY_DEFINITION_TS);
+  assert.equal(report?.definitionSetAside, SET_ASIDE);
+
+  // Nor does the register command load it.
+  const forRegister = await readBodyOfLawForRegister(library, "huertos");
+  assert.equal(forRegister.kind, "problem");
+  assert.ok((forRegister.kind === "problem" ? forRegister.problem : "").endsWith(ONLY_DEFINITION_TS), forRegister.kind === "problem" ? forRegister.problem : "");
+  await assert.rejects(access(join(library, "bodies", "huertos", RAN_MARKER)), "nothing ran the definition.ts");
 });

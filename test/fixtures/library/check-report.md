@@ -22,7 +22,7 @@ Lines set aside by the definition's declared rules, never part of a provision:
 
 | Rule | Kind | Pages | Lines it takes | Lines with words taken |
 |---|---|---|---|---|
-| Exposición de Motivos | front matter | 1 | from `/^EXPOSICIÓN DE MOTIVOS$/u` to the end of the page | 0 |
+| Exposición de Motivos | front matter | 1 | from `/^EXPOSICIÓN DE MOTIVOS$/` to the end of the page | 0 |
 
 Headings that print no second cite, though the definition declares one. Check each against the PDF:
 
