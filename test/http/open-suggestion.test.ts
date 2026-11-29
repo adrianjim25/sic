@@ -12,6 +12,7 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
+import { createServer as createSocketServer } from "node:net";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -54,19 +55,23 @@ const NO_LONGER_MATCHES = "The kept copy no longer matches the fingerprint recor
 interface StandIn {
   origin: string;
   /** What the stand-in answers for each path; a test may change it between requests. */
-  answers: Record<string, Buffer | string>;
+  answers: Record<string, Answer>;
   requests: { path: string; headers: IncomingHttpHeaders }[];
 }
 
-/** A stand-in for the Judiciary's site and CourtListener, on this machine: a PDF or a web page for each path it is given, and 404 to the rest. */
-async function standIn(t: TestContext, answers: Record<string, Buffer | string>): Promise<StandIn> {
+/** What the stand-in answers for a path: a PDF, a web page, or a PDF sent only once `after` settles. */
+type Answer = Buffer | string | { after: Promise<void>; pdf: Buffer };
+
+/** A stand-in for the Judiciary's site and CourtListener, on this machine: what it is given for each path, and 404 to the rest. */
+async function standIn(t: TestContext, answers: Record<string, Answer>): Promise<StandIn> {
   const requests: StandIn["requests"] = [];
   const server = createServer((request, response) => {
     requests.push({ path: request.url ?? "", headers: request.headers });
     const answer = answers[request.url ?? ""];
     if (answer === undefined) response.writeHead(404, { "content-type": "text/plain" }).end("No encontrado\n");
     else if (typeof answer === "string") response.writeHead(200, { "content-type": "text/html" }).end(answer);
-    else response.writeHead(200, { "content-type": "application/pdf" }).end(answer);
+    else if (Buffer.isBuffer(answer)) response.writeHead(200, { "content-type": "application/pdf" }).end(answer);
+    else void answer.after.then(() => response.writeHead(200, { "content-type": "application/pdf" }).end(answer.pdf));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
@@ -217,7 +222,7 @@ test("opening a suggested case again shows the kept copy without fetching it a s
 
 test("when the site cannot supply the PDF, the tray says so with the reason and that the suggestion cannot be accepted unseen, and the lawyer can try again", async (t) => {
   // The stand-in answers 404 to every path, as the Judiciary's site does for an opinion it has moved.
-  const answers: Record<string, Buffer | string> = {};
+  const answers: Record<string, Answer> = {};
   const site = await standIn(t, answers);
   const { tool, library } = await toolWith(t, site);
   await suggest(tool, t);
@@ -410,4 +415,87 @@ test("an open request that does not come from the Reader's pages, or comes from 
   assert.equal(site.requests.length, 0, "nothing was fetched");
   assert.equal(await readFile(join(library, "suggestions", "huertos.json"), "utf8"), before, "the suggestions file is unchanged");
   await assert.rejects(readdir(join(library, "additions", "opinions")), "nothing is kept");
+});
+
+
+test("a PDF that arrives without its end, though the answer is complete, is not kept: the tray says why, and the lawyer can try again", async (t) => {
+  // The site answers with a complete HTTP response whose file stops partway: it starts as a PDF and has no end-of-file mark.
+  const answers: Record<string, Answer> = { [OPINION_PATH]: Buffer.from("%PDF-1.7\ntruncated", "latin1") };
+  const site = await standIn(t, answers);
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+
+  assert.equal((await open(tool)).status, 502);
+  const tray = trayOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.ok(
+    tray.detail.includes(`The opinion's PDF could not be fetched: the file the site sent is not a whole PDF: it does not end with a PDF's end-of-file mark. ${CANNOT_BE_ACCEPTED}`),
+    tray.detail,
+  );
+  assert.match(tray.html, /<button\b[^>]*>Try again<\/button>/);
+  await assert.rejects(readdir(join(library, "additions", "opinions")), "nothing is kept");
+  assert.equal((await storedCases(library))[0].keptCopy, undefined);
+
+  // A whole PDF may have a little after its end-of-file mark, such as a line break: it is kept.
+  answers[OPINION_PATH] = Buffer.concat([OPINION, Buffer.from("\r\n\n", "latin1")]);
+  assert.match((await open(tool)).headers.get("location") ?? "", /^\/\?shown=[0-9a-f]{64}#huertos-6$/);
+});
+
+test("an answer that ends before the length it announced is not kept, and the tray says it was cut short", async (t) => {
+  // A raw stand-in announces 1000 bytes, sends fewer, and closes the connection.
+  const requests: string[] = [];
+  const server = createSocketServer((socket) => {
+    socket.once("data", (data) => {
+      requests.push(String(data).split(" ")[1] ?? "");
+      socket.end("HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nContent-Length: 1000\r\nConnection: close\r\n\r\n%PDF-1.7\n% cortado\n%%EOF\n");
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(typeof address === "object" && address);
+  const site: StandIn = { origin: `http://127.0.0.1:${address.port}`, answers: {}, requests: [] };
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+
+  assert.equal((await open(tool)).status, 502);
+  assert.deepEqual(requests, [OPINION_PATH]);
+  const tray = trayOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.ok(
+    tray.detail.includes(`The opinion's PDF could not be fetched: the site's answer was cut short: fewer bytes arrived than it said it would send. ${CANNOT_BE_ACCEPTED}`),
+    tray.detail,
+  );
+  await assert.rejects(readdir(join(library, "additions", "opinions")), "nothing is kept");
+});
+
+test("a fetch that ends after the suggestion's link was corrected by hand is not attached to it, and the next open fetches the corrected link", async (t) => {
+  let release = () => {};
+  const after = new Promise<void>((resolve) => (release = resolve));
+  const CORRECTED_PATH = "/ts/2026/2026tspr41-corregida.pdf";
+  const CORRECTED = Buffer.from("%PDF-1.4\n% la opinión corregida\n%%EOF\n", "latin1");
+  const CORRECTED_SHA256 = createHash("sha256").update(CORRECTED).digest("hex");
+  const site = await standIn(t, { [OPINION_PATH]: { after, pdf: OPINION }, [CORRECTED_PATH]: CORRECTED });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(tool, t);
+
+  // The lawyer opens it; while the site is slow to answer, the link is corrected by hand in the suggestions file.
+  const opening = open(tool);
+  while (site.requests.length === 0) await new Promise((resolve) => setTimeout(resolve, 10));
+  const file = join(library, "suggestions", "huertos.json");
+  await writeFile(file, (await readFile(file, "utf8")).replace(JUDICIARY_LINK, `https://dts.poderjudicial.pr${CORRECTED_PATH}`));
+  release();
+
+  const response = await opening;
+  assert.equal(response.status, 409);
+  assert.match(visibleText(await response.text()), /The suggestion of 2026 TSPR 41 was changed while its opinion was being fetched, so what was fetched is not recorded on it\. Open it again\./);
+  const [stale] = await storedCases(library);
+  assert.equal(stale.keptCopy, undefined, "the old document is not attached to the corrected suggestion");
+  assert.equal(stale.noCopyBecause, undefined);
+  assert.equal((await fetch(new URL(`/opinion/${OPINION_SHA256}.pdf`, tool.url))).status, 404, "the stale copy is not served");
+
+  // Opened again, it fetches the corrected link.
+  const again = await open(tool);
+  assert.equal(again.headers.get("location"), `/?shown=${CORRECTED_SHA256}#huertos-6`);
+  assert.deepEqual(site.requests.map((r) => r.path), [OPINION_PATH, CORRECTED_PATH]);
+  const [kept] = await storedCases(library);
+  assert.deepEqual(kept.keptCopy, { from: `https://dts.poderjudicial.pr${CORRECTED_PATH}`, fetchedOn: todayHere(), sha256: CORRECTED_SHA256 });
 });

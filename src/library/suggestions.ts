@@ -161,9 +161,11 @@ export class Suggestions {
    * recorded is never replaced, not even by a later failure or another copy
    * of the tool's fetch: it is the copy the lawyer saw. A copy kept clears the
    * reason a fetch failed before. Refused when the suggestion no longer waits
-   * in its body of law's file.
+   * in its body of law's file, or when its link is no longer `fetched`, the
+   * one the fetch started from: the file may have been corrected while the
+   * site was answering, and an old fetch must not pass for the new link's.
    */
-  recordOpened(shortName: string, identity: string, citation: string, opened: Opened): Promise<Change> {
+  recordOpened(shortName: string, identity: string, citation: string, fetched: string, opened: Opened): Promise<Change> {
     return this.files.change(shortName, (file) => {
       const at = file.cases.findIndex(sameCase(identity, citation));
       const found = file.cases[at];
@@ -171,6 +173,9 @@ export class Suggestions {
         return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was recorded.`);
       }
       if (found.keptCopy) return undefined;
+      if (found.link !== fetched) {
+        return refused(409, `The suggestion of ${citation} was changed while its opinion was being fetched, so what was fetched is not recorded on it. Open it again.`);
+      }
       const { noCopyBecause: _, ...rest } = found;
       const updated = "keptCopy" in opened ? { ...rest, keptCopy: opened.keptCopy } : { ...rest, noCopyBecause: opened.noCopyBecause };
       const checked = suggestedCaseOf(updated);

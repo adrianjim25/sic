@@ -466,7 +466,8 @@ export async function serve(
       if (fetched.kind !== "fetched") opened = { noCopyBecause: fetched.reason };
       else if (!isLine(fetched.from, CASE_LIMITS.link)) opened = { noCopyBecause: `the site sent the tool on to an address longer than ${CASE_LIMITS.link} characters, which it does not keep.` };
       else opened = { keptCopy: { from: fetched.from, fetchedOn: today(), sha256: await additions.keptCopies.keep(fetched.bytes) } };
-      const change = await suggestions.recordOpened(on.body.shortName, identity, suggested.citation, opened);
+      // Recorded only if the suggestion still has the link this fetch started from.
+      const change = await suggestions.recordOpened(on.body.shortName, identity, suggested.citation, suggested.link, opened);
       // A copy kept for a suggestion that is then gone stays where it is, served only while something names it.
       if (change.kind === "refused") return refuse(change.status, change.reason, on);
       // Another copy of the tool may have recorded its own copy first; that one stands, and is the one shown.

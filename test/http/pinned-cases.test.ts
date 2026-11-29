@@ -190,6 +190,20 @@ test("when the site cannot supply the PDF, the case is kept with its links only 
   await assert.rejects(readFile(join(library, "additions", "opinions")), "no copy is kept");
 });
 
+test("a PDF that arrives without its end is not kept: the case is kept with its links only, and says why", async (t) => {
+  const site = await standIn(t, { "/ts/2026/2026tspr41.pdf": Buffer.from("%PDF-1.7\ntruncated", "latin1") });
+  const { tool, library } = await toolWith(t, site);
+
+  const response = await pin(tool, "huertos 6", THE_CASE);
+  assert.equal(response.headers.get("location"), "/#huertos-6");
+  const pinned = pinnedOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.ok(
+    pinned.includes("No copy of the opinion is kept; this case has its links only. The opinion's PDF could not be fetched: the file the site sent is not a whole PDF: it does not end with a PDF's end-of-file mark."),
+    pinned,
+  );
+  await assert.rejects(readFile(join(library, "additions", "opinions")), "no copy is kept");
+});
+
 test("a link to any other host is not fetched: the pin is refused, and a site that sends the tool elsewhere is not followed", async (t) => {
   const site = await standIn(t, {
     "/ts/2026/2026tspr41.pdf": { redirect: "https://evil.example/2026tspr41.pdf" },
