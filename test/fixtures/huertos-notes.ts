@@ -60,14 +60,18 @@ export async function copyOfFixtureWithNotes(
   const baseText = join(folder, "texto.txt");
   await writeFile(baseText, change(withNotes(await readFile(baseText, "utf8"))));
   const definition = await readFile(join(folder, "definition.ts"), "utf8");
-  if (!marksWhenSigned) await writeFile(join(folder, "definition.ts"), replaceOnce(definition, MARKS, ""));
+  if (!marksWhenSigned) await writeFile(join(folder, "definition.ts"), withoutMarks(definition));
   await signChangedBaseText(library, "huertos", baseText);
   await writeFile(join(folder, "definition.ts"), definition);
   return library;
 }
 
-/** The line of the fixture's definition that declares its marked notes. */
-const MARKS = `  markedCompilersNotes: [{ name: "The Junta's bracketed notes", opens: "[Nota:", closes: "]" }],\n`;
+/** The fixture's definition with its declaration of marked compiler's notes taken out. */
+function withoutMarks(definition: string): string {
+  const without = definition.replace(/^\s*markedCompilersNotes:.*\n/mu, "");
+  assert.notEqual(without, definition, "the fixture's definition declares marked compiler's notes");
+  return without;
+}
 
 function replaceOnce(text: string, from: string, to: string): string {
   assert.equal(text.split(from).length, 2, `the fixture's text holds "${from.trim()}" once`);

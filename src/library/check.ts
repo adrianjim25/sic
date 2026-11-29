@@ -18,8 +18,8 @@ import type { BuiltBodyOfLaw, NumberedText, StructureUnit } from "./build.ts";
 import { unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, HeadingForm, SetAsideRule } from "./definition.ts";
-import type { MarkedNote, SetAsideKind } from "./lines.ts";
-import { NoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
+import type { MarkedCompilersNote, SetAsideKind } from "./lines.ts";
+import { CompilersNoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
 
 export type CheckOutcome = { passed: true } | { passed: false; difference: string };
 
@@ -29,8 +29,8 @@ interface Word {
   where: string;
 }
 
-type Part = "provisions" | "front matter" | "compiler's notes" | "compiler's notes inside provisions";
-const PARTS: readonly Part[] = ["provisions", "front matter", "compiler's notes", "compiler's notes inside provisions"];
+const PARTS = ["provisions", "front matter", "compiler's notes", "compiler's notes inside provisions"] as const;
+type Part = (typeof PARTS)[number];
 
 /** Compares one body of law's Library words with the second reading of its base text. */
 export function checkWords(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw, secondReading: string): CheckOutcome {
@@ -55,19 +55,19 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
   const rules = setAsideRules(definition);
   const takingFrom = new Map<SetAsideRule, number>();
   // A note found by its marks is cut out of the lines no rule takes, as the split cuts it.
-  const cutter = new NoteCutter(definition.markedCompilersNotes ?? []);
-  const notes: MarkedNote[] = [];
+  const cutter = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
+  const compilersNotes: MarkedCompilersNote[] = [];
   for (const read of linesOf(text)) {
     const taker = rules.find(({ rule }) => takes(rule, read, takingFrom));
     const part = taker ? into[taker.kind] : "provisions";
     if (part === undefined) continue;
     const { line, opened } = part === "provisions" ? cutter.cut(read) : { line: read, opened: [] };
-    notes.push(...opened);
+    compilersNotes.push(...opened);
     if (line === undefined) continue;
     for (const word of wordsIn(line.words)) words[part].push({ word, where: `page ${line.page}` });
   }
   // Notes never overlap, so their words in the order they open are their words in the order of the text.
-  for (const note of notes) {
+  for (const note of compilersNotes) {
     for (const word of wordsIn(note.words)) words["compiler's notes inside provisions"].push({ word, where: `page ${note.page}` });
   }
   return words;
@@ -76,7 +76,7 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
 /** The Library's words for one body of law, in the order of the text. */
 function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): Record<Part, Word[]> {
   const provisions: Word[] = [];
-  const notesInside: Word[] = [];
+  const compilersNotesInside: Word[] = [];
   const add = (text: string, where: string, into = provisions) => {
     for (const word of wordsIn(text)) into.push({ word, where });
   };
@@ -84,7 +84,7 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
     const where = formatAddress(numbered.address);
     add(printedHeading(definition.provision, numbered.address.number, numbered.title), `the heading of ${where}`);
     for (const paragraph of numbered.text) add(paragraph.words, where);
-    for (const note of numbered.compilersNotes ?? []) add(note, `the compiler's notes kept with ${where}`, notesInside);
+    for (const note of numbered.compilersNotes ?? []) add(note, `the compiler's notes kept with ${where}`, compilersNotesInside);
   };
 
   // A rule group's heading and words come just before its first member.
@@ -109,7 +109,7 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
     provisions,
     "front matter": aside(body.frontMatter, "front matter"),
     "compiler's notes": aside(body.compilersNotes, "compiler's notes"),
-    "compiler's notes inside provisions": notesInside,
+    "compiler's notes inside provisions": compilersNotesInside,
   };
 }
 

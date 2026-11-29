@@ -64,8 +64,8 @@ import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
 import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./register.ts";
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
-import type { Line, MarkedNote, SetAsideKind } from "./lines.ts";
-import { NoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
+import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
+import { CompilersNoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -176,7 +176,7 @@ export interface BaseTextReport {
   /** Each place the definition declares a word printed with a gap inside, read whole. */
   spacingFixes: SpacingFix[];
   /** Each compiler's note found by its marks, with the provision it is kept with and the page it opens on. Absent when there are none. */
-  compilersNotesInText?: { by: string; address: string; page: number; words: string }[];
+  compilersNotesInText?: { markName: string; address: string; page: number; words: string }[];
   /** The mechanical check, when the base text could be read and split. */
   check?: MechanicalCheck;
   /** The cross-reference patterns and their examples, checked; and, for a body of law in the Library, what the references found need checked. */
@@ -493,7 +493,7 @@ interface Entry {
   lastPage: number;
   paragraphs: { indent: number; lines: string[] }[];
   /** The compiler's notes found by their marks inside it, in order. */
-  notes: MarkedNote[];
+  compilersNotes: MarkedCompilersNote[];
   where: string;
   members: Entry[];
 }
@@ -556,21 +556,21 @@ function splitBodyOfLaw(
   let previous: string | undefined;
   let previousWasHeading = false;
 
-  const cutter = new NoteCutter(definition.markedCompilersNotes ?? []);
+  const cutter = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
   // The notes that opened on the line just read. Each goes with the provision
   // that line leaves current, so a note on a heading's line goes with that
   // heading's provision.
-  let opened: MarkedNote[] = [];
-  const keepOpened = () => {
+  let opened: MarkedCompilersNote[] = [];
+  const keepOpenedNotes = () => {
     for (const note of opened) {
       if (!current) throw new BuildError(`${where(note)}: a compiler's note outside any provision: "${note.words}"`);
-      current.notes.push(note);
+      current.compilersNotes.push(note);
     }
     opened = [];
   };
 
   for (const read of withSpacingFixed(linesOf(rawText), definition)) {
-    keepOpened();
+    keepOpenedNotes();
     const taker = setAside.find((r) => takes(r.rule, read, takingFrom));
     if (taker) {
       if (read.words !== "") taker.lines++;
@@ -581,9 +581,13 @@ function splitBodyOfLaw(
     compilersNotes.close();
 
     // A line whose words are all a note's is left out, as if it were not there: it is no blank line.
+    // Its page is still one the provision came from, since the note is kept with the provision.
     const cut = cutter.cut(read);
     opened = cut.opened;
-    if (!cut.line) continue;
+    if (!cut.line) {
+      if (current && read.words !== "") current.lastPage = read.page;
+      continue;
+    }
     const line = cut.line;
 
     if (line.words === "") {
@@ -629,7 +633,7 @@ function splitBodyOfLaw(
         firstPage: line.page,
         lastPage: line.page,
         paragraphs: [],
-        notes: [],
+        compilersNotes: [],
         where: where(line),
         members: [],
       };
@@ -664,7 +668,7 @@ function splitBodyOfLaw(
     if (starts || !last) current.paragraphs.push({ indent: line.indent, lines: [line.words] });
     else last.lines.push(line.words);
   }
-  keepOpened();
+  keepOpenedNotes();
   frontMatter.close();
   compilersNotes.close();
   const unclosed = cutter.unclosed;
@@ -687,7 +691,7 @@ function splitBodyOfLaw(
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
       text: paragraphsOf(entry, definition, skippedLabels),
-      ...(entry.notes.length > 0 ? { compilersNotes: entry.notes.map((note) => note.words) } : {}),
+      ...(entry.compilersNotes.length > 0 ? { compilersNotes: entry.compilersNotes.map((note) => note.words) } : {}),
       // Found once every body of law is built, so that a reference to another can be resolved.
       crossReferences: [],
     };
@@ -697,10 +701,10 @@ function splitBodyOfLaw(
 
   // In the order of the text: a rule group's notes come before its first member's.
   const groupStartingAt = new Map(ruleGroups.map((group) => [group.members[0], group]));
-  const notesInText = provisions.flatMap((provision) => {
+  const compilersNotesInText = provisions.flatMap((provision) => {
     const group = groupStartingAt.get(provision);
     return (group ? [group, provision] : [provision]).flatMap((entry) =>
-      entry.notes.map(({ by, page, words }) => ({ by, address: formatAddress({ bodyOfLaw: definition.shortName, number: entry.number }), page, words })),
+      entry.compilersNotes.map(({ markName, page, words }) => ({ markName, address: formatAddress({ bodyOfLaw: definition.shortName, number: entry.number }), page, words })),
     );
   });
 
@@ -728,7 +732,7 @@ function splitBodyOfLaw(
       readAsText,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
-      ...(notesInText.length > 0 ? { compilersNotesInText: notesInText } : {}),
+      ...(compilersNotesInText.length > 0 ? { compilersNotesInText } : {}),
     },
   };
 }

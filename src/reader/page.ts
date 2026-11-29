@@ -412,14 +412,11 @@ function renderAside(className: string, paragraphs: string[], label?: string): s
 /**
  * The compiler's notes kept with a provision or rule group, each apart from
  * its text and marked as the words of the publisher the definition names,
- * never the law's (issue #57). Empty when it has none; otherwise it ends with
- * a line break.
+ * never the law's (issue #57). Empty when it has none.
  */
 function renderCompilersNotes(body: BuiltBodyOfLaw, numbered: NumberedText): string {
   const label = `Compiler's note, by ${body.baseText.publisher}. It is not part of the provision's text.`;
-  return (numbered.compilersNotes ?? [])
-    .map((note) => `<aside class="compilers-note">\n<p class="label">${escapeHtml(label)}</p>\n<p>${escapeHtml(note)}</p>\n</aside>\n`)
-    .join("");
+  return (numbered.compilersNotes ?? []).map((note) => renderAside("compilers-note", [note], label)).join("\n");
 }
 
 /** A rule group's heading card: what refers to it, its own words, and its members, each a link to its card (issue #19). */
@@ -441,7 +438,7 @@ ${links.renderReferredToBy(group)}
 ${links.renderAlsoRead(group)}
 ${links.renderNote(group)}
 ${links.renderPinnedCases(group)}
-${links.renderSuggestions(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}${notes === "" ? "" : `\n${notes.trimEnd()}`}
+${links.renderSuggestions(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}${notes === "" ? "" : `\n${notes}`}
 <p class="label">Members</p>
 <ul class="members">
 ${members.join("\n")}
@@ -568,7 +565,8 @@ ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 <div class="text">
 ${paragraphs}
 </div>
-${renderCompilersNotes(body, provision)}${hasPages && provision.pages.length > 0 ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
+${renderCompilersNotes(body, provision)}
+${hasPages && provision.pages.length > 0 ? renderOfficialPage(body, provision, status.handApplied?.law) : ""}
 ${links.renderSidePanel(provision)}
 </article>`;
 }

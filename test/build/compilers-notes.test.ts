@@ -55,8 +55,8 @@ test("the front matter is kept before the first provision, with no address", () 
 
 test("the check report lists each compiler's note found by its marks, with its provision and page", () => {
   assert.deepEqual(report?.compilersNotesInText, [
-    { by: "The Junta's bracketed notes", address: "huertos 2", page: 2, words: NOTE_ON_ITS_OWN },
-    { by: "The Junta's bracketed notes", address: "huertos 5", page: 2, words: NOTE_ON_A_HEADING },
+    { markName: "The Junta's bracketed notes", address: "huertos 2", page: 2, words: NOTE_ON_ITS_OWN },
+    { markName: "The Junta's bracketed notes", address: "huertos 5", page: 2, words: NOTE_ON_A_HEADING },
   ]);
 });
 
@@ -77,4 +77,13 @@ test("a note that never closes sets the base text aside, and says where it opens
   const problem = checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos")?.problem ?? "";
   assert.match(problem, /never closes/);
   assert.match(problem, /\[Nota: sin cierre/);
+});
+
+test("a page that holds only the rest of a provision's note is one of the pages the provision came from", async () => {
+  // Artículo 6, the last provision, ends with a note that runs on to a page of its own.
+  const library = await copyOfFixtureWithNotes((text) => text.replace("seis meses.\n", "seis meses. [Nota: Este Artículo\n\fno ha sido enmendado.]\n"));
+  const { library: rebuilt } = await buildLibrary(library);
+  const revocacion = rebuilt.bodiesOfLaw.find((body) => body.shortName === "huertos")?.provisions.find((p) => p.address.number === "6");
+  assert.deepEqual(revocacion?.compilersNotes, ["[Nota: Este Artículo no ha sido enmendado.]"]);
+  assert.deepEqual(revocacion?.pages, [2, 3]);
 });

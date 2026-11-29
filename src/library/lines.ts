@@ -62,9 +62,9 @@ export function takes(rule: SetAsideRule, line: Line, takingFrom: Map<SetAsideRu
 }
 
 /** A compiler's note found by its marks: its words, marks included, and the line it opens on. */
-export interface MarkedNote {
-  /** The marks' name, as the definition gives it. */
-  by: string;
+export interface MarkedCompilersNote {
+  /** The name the definition gives the marks that found it. */
+  markName: string;
   words: string;
   page: number;
   lineOnPage: number;
@@ -77,8 +77,8 @@ export interface MarkedNote {
  * first closing words after it opens. Give each reading of a text a cutter of
  * its own.
  */
-export class NoteCutter {
-  private open: { note: MarkedNote; closes: string } | undefined;
+export class CompilersNoteCutter {
+  private open: { note: MarkedCompilersNote; closes: string } | undefined;
   private readonly marks: readonly CompilersNoteMarks[];
 
   constructor(marks: readonly CompilersNoteMarks[]) {
@@ -91,11 +91,11 @@ export class NoteCutter {
    * runs on from an earlier line takes this line's words up to where it
    * closes. A blank line inside a note is the note's, and is left out too.
    */
-  cut(line: Line): { line: Line | undefined; opened: MarkedNote[] } {
+  cut(line: Line): { line: Line | undefined; opened: MarkedCompilersNote[] } {
     if (this.marks.length === 0) return { line, opened: [] };
     if (line.words === "") return { line: this.open ? undefined : line, opened: [] };
     const words = line.words;
-    const opened: MarkedNote[] = [];
+    const opened: MarkedCompilersNote[] = [];
     // The stretches of the line outside any note, each with where it starts.
     const outside: { at: number; text: string }[] = [];
     let at = 0;
@@ -116,7 +116,7 @@ export class NoteCutter {
         break;
       }
       if (next.index > at) outside.push({ at, text: words.slice(at, next.index) });
-      const note: MarkedNote = { by: next.marks.name, words: "", page: line.page, lineOnPage: line.lineOnPage };
+      const note: MarkedCompilersNote = { markName: next.marks.name, words: "", page: line.page, lineOnPage: line.lineOnPage };
       opened.push(note);
       this.open = { note, closes: next.marks.closes };
       at = next.index;
@@ -132,7 +132,7 @@ export class NoteCutter {
   }
 
   /** The note still open at the end of the text, if one never closed. */
-  get unclosed(): MarkedNote | undefined {
+  get unclosed(): MarkedCompilersNote | undefined {
     return this.open?.note;
   }
 

@@ -172,7 +172,7 @@ function formatBaseTextReport(report: BaseTextReport): string[] {
       "",
       "Compiler's notes found inside provisions by the words that open and close them. Each is shown on its provision's card, never as its words:",
       "",
-      ...report.compilersNotesInText.map(({ by, address, page, words }) => `- ${address}, page ${page} (${by}): ${words}`),
+      ...report.compilersNotesInText.map(({ markName, address, page, words }) => `- ${address}, page ${page} (${markName}): ${words}`),
     );
   }
   if (report.readAsText.length > 0) {

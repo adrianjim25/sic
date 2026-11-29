@@ -36,7 +36,7 @@ async function call(name: string, args: Record<string, string>): Promise<string>
 const page = await (await fetch(tool.url)).text();
 
 /** A card's compiler's notes, as visible text, one per note. */
-function notesOn(card: string): string[] {
+function compilersNotesOn(card: string): string[] {
   return [...card.matchAll(/<aside class="compilers-note">([\s\S]*?)<\/aside>/g)].map(([, inner]) => visibleText(inner));
 }
 
@@ -52,19 +52,19 @@ function headingOf(card: string): string {
 
 test("a note that opens on a provision's heading shows on that provision's card, apart from its text, marked as the compiler's and naming the publisher", () => {
   const card = cardOf(page, "huertos 5");
-  assert.deepEqual(notesOn(card), [`Compiler's note, by ${HUERTOS_PUBLISHER}. It is not part of the provision's text. ${NOTE_ON_A_HEADING}`]);
+  assert.deepEqual(compilersNotesOn(card), [`Compiler's note, by ${HUERTOS_PUBLISHER}. It is not part of the provision's text. ${NOTE_ON_A_HEADING}`]);
   assert.equal(headingOf(card), "Artículo 5 Solicitud de permiso.");
   assert.equal(textOf(card), "Todo grupo de vecinos podrá solicitar a la Junta un permiso para cultivar un huerto & cuidarlo por un término de dos años.");
 });
 
 test("a note standing on its own shows on the card of the provision it is in, and its two paragraphs stay as they are", () => {
   const card = cardOf(page, "huertos 2");
-  assert.deepEqual(notesOn(card), [`Compiler's note, by ${HUERTOS_PUBLISHER}. It is not part of the provision's text. ${NOTE_ON_ITS_OWN}`]);
+  assert.deepEqual(compilersNotesOn(card), [`Compiler's note, by ${HUERTOS_PUBLISHER}. It is not part of the provision's text. ${NOTE_ON_ITS_OWN}`]);
   assert.equal(
     textOf(card),
     "El propósito de esta Ley es fomentar el cultivo de alimentos en terrenos públicos en desuso. Se reconoce el derecho de los vecinos a organizarse para ese fin.",
   );
-  assert.deepEqual(notesOn(cardOf(page, "huertos 1")), [], "a card with no note shows none");
+  assert.deepEqual(compilersNotesOn(cardOf(page, "huertos 1")), [], "a card with no note shows none");
 });
 
 test("copying a provision's text copies its words, never its note", () => {
