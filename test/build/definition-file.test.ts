@@ -10,7 +10,7 @@ import { buildLibrary, readBodyOfLawForRegister, serializeLibrary } from "../../
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "../../src/library/outputs.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
-import { RAN_MARKER, changeDefinition, definitionPath, leaveDefinitionTs, listIn, objectIn, rewriteDefinition } from "../fixtures/definition-file.ts";
+import { DEFINITION_TS_SET_ASIDE, ONLY_DEFINITION_TS, RAN_MARKER, changeDefinition, definitionPath, leaveDefinitionTs, listIn, objectIn, rewriteDefinition } from "../fixtures/definition-file.ts";
 import type { Json, JsonObject } from "../fixtures/definition-file.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 
@@ -187,7 +187,7 @@ test("a pattern that compiles alone but not where the build puts it is refused, 
 });
 
 // Issue #86: no definition is ever run (ADR 0007).
-const SET_ASIDE = "definition.ts in its folder was set aside and never loaded: a definition is data, read only from definition.json.";
+const SET_ASIDE = DEFINITION_TS_SET_ASIDE;
 
 /** The fixture's definition of a body of law, parsed. */
 async function fixtureDefinition(shortName: string): Promise<JsonObject> {
@@ -229,12 +229,12 @@ test("a body of law with only a definition.ts serves no text, says why and that 
   const { library: built, checkReport } = await buildLibrary(library);
   assert.deepEqual(built.bodiesOfLaw.map((body) => body.shortName), ["riego"], "no text of huertos is served, and riego still is");
   const report = checkReport.bodiesOfLaw.find((r) => r.shortName === "huertos");
-  assert.equal(report?.problem, "There is no definition.json in its folder.");
+  assert.equal(report?.problem, ONLY_DEFINITION_TS);
   assert.equal(report?.definitionSetAside, SET_ASIDE);
 
   // Nor does the register command load it.
   const forRegister = await readBodyOfLawForRegister(library, "huertos");
   assert.equal(forRegister.kind, "problem");
-  assert.match(forRegister.kind === "problem" ? forRegister.problem : "", /There is no definition\.json in its folder\./u);
+  assert.ok((forRegister.kind === "problem" ? forRegister.problem : "").endsWith(ONLY_DEFINITION_TS), forRegister.kind === "problem" ? forRegister.problem : "");
   await assert.rejects(access(join(library, "bodies", "huertos", RAN_MARKER)), "nothing ran the definition.ts");
 });

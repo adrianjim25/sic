@@ -8,7 +8,7 @@ import { access, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { RAN_MARKER, changeDefinition, definitionPath, leaveDefinitionTs, objectIn } from "../fixtures/definition-file.ts";
+import { DEFINITION_TS_SET_ASIDE, ONLY_DEFINITION_TS, RAN_MARKER, changeDefinition, definitionPath, leaveDefinitionTs, objectIn } from "../fixtures/definition-file.ts";
 import { visibleText } from "./cards.ts";
 import { startTool } from "./tool.ts";
 
@@ -37,7 +37,7 @@ test("a refused definition serves no text of its body of law, says why at start,
 
 test("a definition.ts left in a body of law's folder is never loaded, and the tool says it was set aside at start and in the check report; with no definition.json beside it, its body of law serves no text, with the reason", async (t) => {
   // Issue #86: no definition is ever run (ADR 0007). huertos keeps its definition.json; riego has only a definition.ts.
-  const SET_ASIDE = "definition.ts in its folder was set aside and never loaded: a definition is data, read only from definition.json.";
+  const SET_ASIDE = DEFINITION_TS_SET_ASIDE;
   const library = await copyOfFixture();
   for (const shortName of ["huertos", "riego"]) {
     await leaveDefinitionTs(library, shortName, objectIn(JSON.parse(await readFile(definitionPath(library, shortName), "utf8")), "the definition"));
@@ -51,12 +51,18 @@ test("a definition.ts left in a body of law's folder is never loaded, and the to
     assert.ok(tool.output().includes(`${shortName}: ${SET_ASIDE}`), tool.output());
     await assert.rejects(access(join(library, "bodies", shortName, RAN_MARKER)), `nothing ran ${shortName}'s definition.ts`);
   }
-  assert.ok(tool.output().includes("No text of riego is served: There is no definition.json in its folder."), tool.output());
+  assert.ok(tool.output().includes(`No text of riego is served: ${ONLY_DEFINITION_TS}`), tool.output());
   assert.ok(!tool.output().includes("No text of huertos is served"), tool.output());
 
   const report = await readFile(join(library, "check-report.md"), "utf8");
   assert.ok(report.includes(`## huertos: texto.txt\n\n${SET_ASIDE}\n\n`), report);
-  assert.ok(report.includes(`## riego: definition.json\n\n${SET_ASIDE}\n\n**Not built.** No text of riego is in the Library: There is no definition.json in its folder.`), report);
+  assert.ok(report.includes(`## riego: definition.json\n\n${SET_ASIDE}\n\n**Not built.** No text of riego is in the Library: ${ONLY_DEFINITION_TS}`), report);
+
+  // The Reader says why riego serves no text, naming the definition.ts it did not load.
+  const riegoPage = await (await fetch(new URL("/?body=riego", tool.url))).text();
+  const riego = /<section\b[^>]*data-body-of-law="riego"[^>]*>([\s\S]*?)<\/section>/.exec(riegoPage)?.[1] ?? "";
+  assert.doesNotMatch(riego, /<article\b/, "no provision of riego is served");
+  assert.ok(visibleText(riego).includes(ONLY_DEFINITION_TS), visibleText(riego));
 
   const page = await (await fetch(new URL("/?body=huertos", tool.url))).text();
   assert.match(page, /<article\b[^>]*data-address="huertos 1"/, "huertos is served from its definition.json");

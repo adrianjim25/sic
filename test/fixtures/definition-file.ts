@@ -66,13 +66,19 @@ export function assertRefused(build: LibraryBuild, shortName: string, problem: R
 /** The file a test finds beside a definition.ts it left, if anything ever ran that definition.ts. */
 export const RAN_MARKER = "definition-ts-was-run.txt";
 
+/** What the tool says, at start and in the check report, of a definition.ts it finds in a body of law's folder (issue #86). */
+export const DEFINITION_TS_SET_ASIDE = "definition.ts in its folder was set aside and never loaded: a definition is data, read only from definition.json.";
+
+/** Why a body of law with only a definition.ts serves no text (issue #86). */
+export const ONLY_DEFINITION_TS = "There is no definition.json in its folder, and the definition.ts there is never loaded.";
+
 /**
  * Leaves a definition.ts in a body of law's folder, as a definition was
  * written before definitions were data: a program that default-exports the
  * definition. Run, it would write RAN_MARKER beside itself and give the body
  * of law another title, so a test can tell whether anything ran it.
  */
-export async function leaveDefinitionTs(library: string, shortName: string, definition: JsonObject): Promise<string> {
+export async function leaveDefinitionTs(library: string, shortName: string, definition: JsonObject): Promise<void> {
   const path = join(library, "bodies", shortName, "definition.ts");
   await writeFile(
     path,
@@ -85,5 +91,4 @@ export async function leaveDefinitionTs(library: string, shortName: string, defi
       ``,
     ].join("\n"),
   );
-  return path;
 }

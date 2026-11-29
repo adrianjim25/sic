@@ -65,12 +65,15 @@ export type DefinitionRead =
 
 /** Reads the definition in a body of law's folder, or says why it is refused. */
 export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
-  const setAside = (await programIn(bodyDir)) ? { setAside: `${PROGRAM_FILE} in its folder was set aside and never loaded: a definition is data, read only from ${DEFINITION_FILE}.` } : {};
+  const hasProgram = await hasDefinitionTs(bodyDir);
+  const setAside = hasProgram ? { setAside: `${PROGRAM_FILE} in its folder was set aside and never loaded: a definition is data, read only from ${DEFINITION_FILE}.` } : {};
   let bytes: Buffer;
   try {
     bytes = await readFile(join(bodyDir, DEFINITION_FILE));
   } catch (error) {
-    const problem = (error as NodeJS.ErrnoException).code === "ENOENT" ? `There is no ${DEFINITION_FILE} in its folder.` : `${DEFINITION_FILE} could not be read: ${messageOf(error)}`;
+    // The reason names a definition.ts left there, since the Reader shows the reason alone.
+    const missing = hasProgram ? `There is no ${DEFINITION_FILE} in its folder, and the ${PROGRAM_FILE} there is never loaded.` : `There is no ${DEFINITION_FILE} in its folder.`;
+    const problem = (error as NodeJS.ErrnoException).code === "ENOENT" ? missing : `${DEFINITION_FILE} could not be read: ${messageOf(error)}`;
     return { kind: "refused", problem, file: DEFINITION_FILE, ...setAside };
   }
   try {
@@ -82,7 +85,7 @@ export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
 }
 
 /** Whether a body of law's folder holds a definition.ts. Only its name is looked at: it is never read. */
-async function programIn(bodyDir: string): Promise<boolean> {
+async function hasDefinitionTs(bodyDir: string): Promise<boolean> {
   try {
     await lstat(join(bodyDir, PROGRAM_FILE));
     return true;

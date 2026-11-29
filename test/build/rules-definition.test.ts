@@ -14,6 +14,7 @@ import { buildLibrary, serializeLibrary } from "../../src/library/build.ts";
 import { readDefinition } from "../../src/library/definition-file.ts";
 import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "../../src/library/outputs.ts";
 import { REPOSITORY_LIBRARY } from "../fixtures/passphrase.ts";
+import { listIn, objectIn } from "../fixtures/definition-file.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 
 const RULES = join(REPOSITORY_LIBRARY, "bodies", "rpc");
@@ -144,14 +145,17 @@ test("every cross-reference example the Rules' definition held before is still t
   const read = await readDefinition(RULES);
   assert.ok(read.kind === "read", read.kind === "refused" ? read.problem : "");
   const { patterns } = read.definition.crossReferences;
-  const json = JSON.parse(await readFile(join(RULES, "definition.json"), "utf8")) as {
-    crossReferences: { patterns: { name: string; examples: { phrase: string; note?: string | string[] }[] }[] };
-  };
+  // The file as written, read without the reader: the expected phrases and notes do not come from the code under test.
+  const written = listIn(objectIn(objectIn(JSON.parse(await readFile(join(RULES, "definition.json"), "utf8")), "the definition").crossReferences, "crossReferences").patterns, "patterns").map((p, i) => {
+    const pattern = objectIn(p, `pattern ${i}`);
+    const examples = listIn(pattern.examples, `pattern ${i}'s examples`).map((e, j) => objectIn(e, `example ${j} of pattern ${i}`));
+    return { name: pattern.name, examples: examples.map((e) => ({ phrase: e.phrase, note: e.note })) };
+  });
   for (const before of EXAMPLES_BEFORE) {
     const pattern = patterns.find((p) => p.name === before.pattern);
     assert.ok(pattern, `the pattern "${before.pattern}" is still there`);
     assert.equal(pattern.reads, before.reads, `"${before.pattern}" reads as before`);
-    const written = json.crossReferences.patterns.find((p) => p.name === before.pattern);
+    const writtenPattern = written.find((p) => p.name === before.pattern);
     for (const { in: provision, ...example } of before.examples) {
       assert.ok(
         pattern.examples.some((e) => JSON.stringify(e) === JSON.stringify(example)),
@@ -159,8 +163,8 @@ test("every cross-reference example the Rules' definition held before is still t
       );
       if (provision === undefined) continue;
       // The provision an example was copied from is a note beside it, for the people who read the file.
-      const note = written?.examples.find((e) => e.phrase === example.phrase)?.note;
-      const words = typeof note === "string" ? note : (note ?? []).join(" ");
+      const note = writtenPattern?.examples.find((e) => e.phrase === example.phrase)?.note;
+      const words = typeof note === "string" ? note : Array.isArray(note) ? note.join(" ") : "";
       assert.match(words, new RegExp(`(?<![\\d.])${provision.replaceAll(".", "\\.")}(?![\\d.]*\\d)`, "u"), `"${example.phrase}" names the provision it is in, ${provision}`);
     }
   }
@@ -171,7 +175,7 @@ test("every cross-reference example the Rules' definition held before is still t
   assert.equal(rules?.problem, undefined, "the Rules are built");
   assert.deepEqual(
     rules?.crossReferences?.patterns.map(({ name, examples }) => ({ name, examples })),
-    patterns.map(({ name, examples }) => ({ name, examples: examples.map((e) => e.phrase) })),
-    "every example phrase of the definition was run through its pattern",
+    written.map(({ name, examples }) => ({ name, examples: examples.map((e) => e.phrase) })),
+    "every example phrase written in the definition was run through its pattern",
   );
 });
