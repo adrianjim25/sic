@@ -41,6 +41,8 @@ const definition: BodyOfLawDefinition = {
   sentenceEnd: /[.:;]$/,
   // "Véase el apartado Núm." ends a line without ending its sentence.
   abbreviations: ["Núm."],
+  // A cite a heading may print after its title, as "(99 L.P.R.A. § 104)". No heading of the text prints one; tests add them.
+  secondCite: { name: "L.P.R.A.", pattern: String.raw`\((?<title>\d+)\s+L\.P\.R\.A\.\s+§\s+(?<section>\d+[a-z]?)\)` },
   incisos: {
     open: "(",
     close: ")",

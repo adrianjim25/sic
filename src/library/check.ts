@@ -77,7 +77,9 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
   };
   const addNumbered = (numbered: NumberedText) => {
     const where = formatAddress(numbered.address);
-    add(printedHeading(definition.provision, numbered.address.number, numbered.title), `the heading of ${where}`);
+    // A second cite is printed in the heading, after the title.
+    const heading = printedHeading(definition.provision, numbered.address.number, numbered.title);
+    add(numbered.secondCite ? `${heading} ${numbered.secondCite.printed}` : heading, `the heading of ${where}`);
     for (const paragraph of numbered.text) add(paragraph.words, where);
     for (const note of numbered.compilersNotes ?? []) add(note, `the compiler's notes kept with ${where}`, compilersNotesInside);
   };

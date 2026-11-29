@@ -24,6 +24,16 @@ Lines set aside by the definition's declared rules, never part of a provision:
 |---|---|---|---|---|
 | Exposición de Motivos | front matter | 1 | from `/^EXPOSICIÓN DE MOTIVOS$/u` to the end of the page | 0 |
 
+Headings that print no second cite, though the definition declares one. Check each against the PDF:
+
+- huertos 1
+- huertos 2
+- huertos 3
+- huertos 4
+- huertos 4-A
+- huertos 5
+- huertos 6
+
 ### Cross-references
 
 Found by the definition's fixed patterns. Every example phrase was run through its pattern and read as the definition says:

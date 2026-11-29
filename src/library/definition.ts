@@ -111,6 +111,21 @@ export interface SetAsideRule {
   from?: RegExp;
 }
 
+/** How a provision's heading prints a second cite. */
+export interface SecondCiteForm {
+  /** The cite's name as the Reader shows it: "L.P.R.A.". */
+  name: string;
+  /**
+   * The cite as printed, everything the title does not hold included, as a
+   * pattern written as a string: the build compiles it with flags of its own,
+   * and a definition gives none (ADR 0007). Its parts are named: the group
+   * `title` holds the title's number and `section` the section's. A cite may
+   * break across the heading's line and the next, or wrap whole on to the
+   * next, so long as that line holds nothing else.
+   */
+  pattern: string;
+}
+
 /** The words that open and close a compiler's note, exactly as printed: "[Nota:" and "]". */
 export interface CompilersNoteMarks {
   /** What the marks find, as the check report names it. */
@@ -158,6 +173,14 @@ export interface BodyOfLawDefinition {
    * check report lists it.
    */
   sentenceEnd: RegExp;
+  /**
+   * A second cite the base text prints at the end of a provision's heading,
+   * after its title, such as the L.P.R.A. cite "(3 L.P.R.A. § 9655)" that
+   * ends the LPAU's headings. The build holds it on the provision as printed,
+   * apart from the title; it is never the provision's address (ADR 0003).
+   * Left out, there is none.
+   */
+  secondCite?: SecondCiteForm;
   /**
    * Words that end with a period without ending a sentence, exactly as
    * printed: "Núm.", "Art.". A line that ends with one, standing as a word of
