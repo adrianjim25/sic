@@ -100,7 +100,7 @@
         ],
         "name": "An article of the Ley de Huertos by its L.P.R.A. cite",
         "reads": "second cite",
-        "pattern": "\\b(?<cite>\\d+\\s*(?:L\\s*\\.\\s*P\\s*\\.\\s*R\\s*\\.\\s*A\\s*\\.\\s*(?:§|s\\s*e\\s*c\\s*\\.)|L\\s*P\\s*R\\s*A\\s*s\\s*e\\s*c\\s*\\.)\\s*\\d+[a-z]?)(?![\\p{L}\\p{N}]|[.-][\\p{L}\\p{N}])",
+        "pattern": "(?<![\\p{L}\\p{N}]|[\\p{L}\\p{N}][.-])(?<cite>\\d+\\s*(?:L\\s*\\.\\s*P\\s*\\.\\s*R\\s*\\.\\s*A\\s*\\.\\s*(?:§|s\\s*e\\s*c\\s*\\.)|L\\s*P\\s*R\\s*A\\s*s\\s*e\\s*c\\s*\\.)\\s*\\d+[a-z]?)(?![\\p{L}\\p{N}]|[.-][\\p{L}\\p{N}])",
         "examples": [
           { "phrase": "99 L.P.R.A. § 103", "names": ["99 L.P.R.A. § 103"] },
           { "phrase": "99 L.P.R.A. sec. 103", "names": ["99 L.P.R.A. sec. 103"] },

@@ -52,7 +52,7 @@ import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
-import { checkPatterns, itemPattern, linkCrossReferences } from "./cross-references.ts";
+import { checkCitesOfOtherBodies, checkPatterns, itemPattern, linkCrossReferences } from "./cross-references.ts";
 import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
 import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
@@ -314,6 +314,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
   const bodiesOfLaw: BuiltBodyOfLaw[] = [];
   const reports: BaseTextReport[] = [];
   const definitions = new Map<string, BodyOfLawDefinition>();
+  const definitionFiles = new Map<string, string>();
   const setAside = new Map<string, string>();
   const definitionFingerprints = new Map<string, string>();
   for (const folder of folders) {
@@ -337,6 +338,7 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
       continue;
     }
     definitions.set(definition.shortName, definition);
+    definitionFiles.set(definition.shortName, read.file);
     const file = basename(definition.baseText.file);
     try {
       const baseText = await readBaseText(join(dir, definition.baseText.file), key);
@@ -403,6 +405,16 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
       const report = reports.find((r) => r.shortName === shortName);
       if (report) report.problem = report.problem === undefined ? problem : `${report.problem} ${problem}`;
     }
+  }
+  // A pattern that names another body's cites is tested against that body's written styles once every definition is
+  // known; a definition that fails is refused, and its body of law alone is set aside (issue #122).
+  for (const [shortName, file] of definitionFiles) {
+    const definition = definitions.get(shortName);
+    const problem = definition && checkCitesOfOtherBodies(definition, [...definitions.values()]);
+    if (problem === undefined) continue;
+    const refused = `${file} is refused: ${problem}`;
+    const report = reports.find((r) => r.shortName === shortName);
+    if (report) report.problem = report.problem === undefined ? refused : `${report.problem} ${refused}`;
   }
   const served = bodiesOfLaw.filter((body) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined);
 

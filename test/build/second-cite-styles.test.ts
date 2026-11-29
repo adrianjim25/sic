@@ -169,25 +169,41 @@ test("a cite followed by a sentence's punctuation still names its provision", as
   }
 });
 
-test("even under a pattern that stops short of a number's end, a number that runs on links nothing, and the check report lists it", async () => {
+test("a pattern that stops short of a number's end is refused before it can link anything, and huertos is still served (issue #122)", async () => {
   // The fixture's pattern refuses a number that runs on; this one, without its last guard, would take "103" of "103A".
+  // It names huertos' cites, so it is tested against huertos' written styles, and riego is set aside; the link step's
+  // own guard is never reached.
   const withoutGuard = (definition: string) => {
     const changed = definition.replace(/\(\?!\[\\\\p\{L\}\\\\p\{N\}\]\|\[\.-\]\[\\\\p\{L\}\\\\p\{N\}\]\)/u, "");
     assert.notEqual(changed, definition, "the fixture's pattern ends with its guard");
     return changed;
   };
-  for (const [cite, runsOn] of [["99 L.P.R.A. sec. 103A", "99 L.P.R.A. sec. 103A"], ["99 L.P.R.A. sec. 103.1", "99 L.P.R.A. sec. 103.1"], ["99 L.P.R.A. sec. 103-1", "99 L.P.R.A. sec. 103-1"]]) {
-    const { provision, report } = await norma1(cite, ".", withoutGuard);
+  const { provision, huertos3, report } = await norma1("99 L.P.R.A. sec. 103A", ".", withoutGuard);
+  assert.equal(provision, undefined, "no text of riego is served");
+  assert.ok(huertos3, "huertos is still served");
+  assert.match(
+    report?.problem ?? "",
+    /^definition\.json is refused: The definition of riego: the cross-reference pattern "An article of the Ley de Huertos by its L\.P\.R\.A\. cite" takes "99 L\.P\.R\.A\. § 103" as a cite from "99 L\.P\.R\.A\. § 103A", where it stops short of a number/u,
+  );
+});
+
+test("the link step's own guard still holds under an unguarded pattern the build cannot test: a number that runs on at either end links nothing, and the check report lists it", async () => {
+  // A stand-in for riego's pattern, guarded at neither end, whose example names a cite in a style no body of law
+  // declares ("art."), so no written style tests it (issue #122). It still takes huertos' cites from the text.
+  const unguarded = (definition: string) => {
+    const parsed = JSON.parse(definition) as { crossReferences: { patterns: { reads: string; pattern: string; examples: unknown[] }[] } };
+    const reading = parsed.crossReferences.patterns.find((p) => p.reads === "second cite");
+    assert.ok(reading, "riego has a pattern that reads a second cite");
+    reading.pattern = String.raw`\b(?<cite>\d+\s*(?:L\s*\.\s*P\s*\.\s*R\s*\.\s*A\s*\.\s*(?:§|s\s*e\s*c\s*\.|a\s*r\s*t\s*\.)|L\s*P\s*R\s*A\s*s\s*e\s*c\s*\.)\s*\d+[a-z]?)`;
+    reading.examples = [{ phrase: "99 L.P.R.A. art. 103", names: ["99 L.P.R.A. art. 103"] }];
+    return JSON.stringify(parsed);
+  };
+  for (const cite of [...TITLES_RUNNING_ON, ...NUMBERS_RUNNING_ON]) {
+    const { provision, report } = await norma1(cite, ".", unguarded);
+    assert.ok(provision, `riego is served (${cite})`);
     assert.deepEqual(linkedFrom(provision), [], cite);
-    assert.deepEqual(
-      provision?.crossReferences.map((r) => (r.kind === "cite not held" ? r.cite : r.kind)),
-      [runsOn],
-      cite,
-    );
-    assert.deepEqual(report?.crossReferences?.citesNotHeld, [{ from: "riego 1", words: "99 L.P.R.A. sec. 103" }], cite);
+    assert.deepEqual(report?.crossReferences?.citesNotHeld?.map((c) => c.from), ["riego 1"], cite);
   }
-  // A sentence's period after the number is no part of it.
-  assert.deepEqual(linkedFrom((await norma1("99 L.P.R.A. sec. 103", ". Fin.", withoutGuard)).provision), ["huertos 3"]);
 });
 
 test("two provisions carrying the same numbers in a written style both bodies declare clash, though the bodies name the cite differently", async () => {
@@ -206,7 +222,9 @@ test("a title number that is the end of a longer number, as 1.99 or 1-99, names 
   for (const cite of TITLES_RUNNING_ON) {
     const { provision, huertos3, report } = await norma1(cite);
     assert.deepEqual(linkedFrom(provision), [], cite);
-    assert.deepEqual(report?.crossReferences?.citesNotHeld?.map((c) => c.from), ["riego 1"], cite);
+    // The fixture's pattern takes no cite out of the longer number (issue #122), so none is listed as not held either.
+    assert.deepEqual(provision?.crossReferences, [], cite);
+    assert.deepEqual(report?.crossReferences?.citesNotHeld, [], cite);
     assert.ok(huertos3, "huertos 3 is built");
   }
 });

@@ -4,11 +4,14 @@
 // it misses a declared style or a spacing the cite matcher forgives, when it
 // takes a cite out of a number that runs on at either end, or when what it
 // takes is not the cite written there. The stand-in patterns are given to
-// huertos, which declares the L.P.R.A. cite in three written styles; riego,
-// whose pattern names huertos' cites, declares no second cite of its own.
+// huertos, which declares the L.P.R.A. cite in three written styles. Riego,
+// whose pattern names huertos' cites, declares no second cite of its own: its
+// pattern is tested against huertos' styles (test place two, issue #122).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { appendFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
 import { assertRefused, changeDefinition, listIn, objectIn } from "../fixtures/definition-file.ts";
@@ -92,7 +95,7 @@ test("a pattern that misses a spacing the cite matcher forgives is refused, nami
 });
 
 test("a pattern that takes a cite from a title that runs on, as 1.99, is refused, naming the phrase", async () => {
-  // As riego's pattern, which leaves that end to the build: a word boundary lets "99" of "1.99" start a cite.
+  // As riego's pattern was before issue #122: a word boundary lets "99" of "1.99" start a cite.
   const boundaryOnly = `\\b(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}`;
   assertRefused(
     await buildLibrary(await huertosReading(boundaryOnly)),
@@ -198,10 +201,80 @@ test("a sound pattern passes, and a cite at a sentence's end, before its period,
   );
 });
 
-test("the fixture definitions as they stand pass: riego, whose pattern names huertos' cites, declares no written style of its own", async () => {
+test("the fixture definitions as they stand pass: riego's pattern, which names huertos' cites, reads them as huertos' written styles do", async () => {
   const { library, checkReport } = await buildLibrary(await copyOfFixtureWithCiteReference());
   for (const shortName of ["huertos", "riego"]) {
     assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === shortName)?.problem, undefined, shortName);
     assert.ok(library.bodiesOfLaw.some((b) => b.shortName === shortName), `${shortName} is served`);
   }
 });
+
+// Test place two: a pattern in a definition that declares no second cite of
+// its own names another body's cites, as riego's names huertos' (issue #122).
+// It is tested against the written styles of the body whose styles read its
+// example's cite, once every definition is known; one that fails is refused,
+// and riego alone is set aside.
+
+const RIEGO_NAME = "An article of the Ley de Huertos by its L.P.R.A. cite";
+
+/** A copy of the fixture with huertos' cites, whose riego definition reads huertos' cites with this pattern, and these examples where given. */
+async function riegoReading(pattern: string, examples?: string[]): Promise<string> {
+  const library = await copyOfFixtureWithCiteReference();
+  await changeDefinition(library, "riego", (definition) => {
+    const patterns = listIn(objectIn(definition.crossReferences, "crossReferences").patterns, "patterns");
+    const reading = patterns.map((p) => objectIn(p, "pattern")).find((p) => p.name === RIEGO_NAME);
+    assert.ok(reading, `riego has the pattern "${RIEGO_NAME}"`);
+    reading.pattern = pattern;
+    if (examples) reading.examples = examples.map((e) => ({ phrase: e, names: [e] }));
+  });
+  return library;
+}
+
+/** The words of the problem as the check report gives it, for riego's pattern. */
+function riegoRefusedFor(problem: string): RegExp {
+  return new RegExp(`The definition of riego: the cross-reference pattern "${RIEGO_NAME}" ${problem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "u");
+}
+
+test("a pattern that names another body's cites and takes a cite from a title that runs on, as 1.99, is refused, naming the phrase, and huertos is still served", async () => {
+  // As riego's pattern was before issue #122: a word boundary lets "99" of "1.99" start a cite.
+  const boundaryOnly = `\\b(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}`;
+  assertRefused(
+    await buildLibrary(await riegoReading(boundaryOnly)),
+    "riego",
+    riegoRefusedFor(`takes "99 L.P.R.A. § 103" as a cite from "1.99 L.P.R.A. § 103", where it stops short of a number: a pattern that reads a number checks both of its ends.`),
+  );
+});
+
+test("a pattern that names another body's cites and misses one of that body's written styles is refused, naming the style as huertos'", async () => {
+  // Reads the compilation's and the Rules' styles, as huertos declares them, but not the Judiciary's.
+  const withoutTheJudiciarys = `${START}(?<cite>\\d+\\s*L\\s*\\.\\s*P\\s*\\.\\s*R\\s*\\.\\s*A\\s*\\.\\s*(?:§|s\\s*e\\s*c\\s*\\.)\\s*\\d+[a-z]?)${END}`;
+  assertRefused(
+    await buildLibrary(await riegoReading(withoutTheJudiciarys, ["99 L.P.R.A. § 103"])),
+    "riego",
+    riegoRefusedFor(`does not read "99 LPRA sec. 103" as a whole cite: it is its example's cite, "99 L.P.R.A. § 103", in the written style "{title} LPRA sec. {section}" of huertos.`),
+  );
+});
+
+test("a sound pattern that names another body's cites passes, and the cite it names links", async () => {
+  const { library, checkReport } = await buildLibrary(await riegoReading(SOUND));
+  for (const shortName of ["huertos", "riego"]) assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === shortName)?.problem, undefined, shortName);
+  const norma1 = library.bodiesOfLaw.find((b) => b.shortName === "riego")?.provisions.find((p) => p.address.number === "1");
+  assert.deepEqual(
+    norma1?.crossReferences.map((r) => ({ words: r.words, targets: r.kind === "refers" ? r.targets.map((t) => t.address) : [] })),
+    [{ words: "99 L.P.R.A. sec. 103", targets: [{ bodyOfLaw: "huertos", number: "3" }] }],
+  );
+});
+
+test("a riego whose base text does not verify and whose pattern fails is refused for both, and huertos is still served", async () => {
+  // As riego's pattern was before issue #122, with riego's text changed after it was signed.
+  const library = await riegoReading(`\\b(?<cite>\\d+\\s*${EACH_STYLE}\\s*\\d+[a-z]?)${END}`);
+  await appendFile(join(library, "bodies", "riego", "texto.txt"), "Una línea añadida.\n");
+  const { library: built, checkReport } = await buildLibrary(library);
+  assert.deepEqual(built.bodiesOfLaw.map((b) => b.shortName), ["huertos"]);
+  assert.match(checkReport.bodiesOfLaw.find((r) => r.shortName === "riego")?.problem ?? "", stripped(`definition.json is refused: The definition of riego: the cross-reference pattern "${RIEGO_NAME}" takes "99 L.P.R.A. § 103" as a cite from "1.99 L.P.R.A. § 103"`));
+});
+
+/** Words to be found as they are, in a problem. */
+function stripped(words: string): RegExp {
+  return new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u");
+}

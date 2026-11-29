@@ -33,7 +33,7 @@ Every Codex finding on #27 broke this rule: a result took the next result's titl
 
 A pattern that takes a number out of text, in the tool's code or in a definition, makes sure the number neither starts nor stops inside a longer one: no letter or digit touches either end, and no "." or "-" joined to one. "1.99 L.P.R.A. sec. 103" names title 1.99, not 99, and "103A", "103.1" and "103-1" are not section 103. A sentence's punctuation after the number ("sec. 103.") is not part of it.
 
-Three Codex rounds on #61 found a second-cite pattern that broke this rule after `/code-review` had passed it. The build now tests a definition's second-cite patterns against its own written styles (#116), but a pattern that reads any other number is checked only in review.
+Three Codex rounds on #61 found a second-cite pattern that broke this rule after `/code-review` had passed it. The build now tests a definition's second-cite patterns against its own written styles (#116), and a pattern that names another body's cites against that body's styles (#122), but a pattern that reads any other number is checked only in review.
 
 ## Tests sit at the two agreed places
 
