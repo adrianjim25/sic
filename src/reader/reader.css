@@ -481,7 +481,7 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75
 .pinned-cases .case-links { font-size: 0.85rem; }
 .pinned-cases li > div, .pinned-cases .pin-explained { margin: 0.2rem 0; font-size: 0.85rem; }
 .pinned-cases .kept-from { overflow-wrap: anywhere; }
-.pinned-cases .kept-none, .pinned-cases .not-vouched { color: var(--muted); }
+.pinned-cases .kept-none, .pinned-cases .not-vouched, .pinned-cases .suggested-by { color: var(--muted); }
 .pinned-cases .problem { font-weight: 600; }
 .pinned-cases details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
 .pinned-cases .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--muted); margin-top: 0.3rem; }
@@ -522,6 +522,10 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75
 .suggestions .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--muted); margin-top: 0.3rem; }
 .suggestions form.open-suggestion { margin: 0.3rem 0; }
 .suggestions form.dismiss-suggestion { margin: 0.2rem 0 0; }
+.suggestions .accept-suggestion-form > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
+.suggestions form.accept-suggestion { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
+.suggestions form.accept-suggestion label { display: flex; flex-direction: column; font-size: 0.8rem; }
+.suggestions form.accept-suggestion .accept-explained { grid-column: 1 / -1; color: var(--muted); font-size: 0.85rem; }
 main > p.suggestions-waiting { margin: 0 0 0.75rem; padding: 0.3rem 0.7rem; border-left: 3px dashed var(--agents); color: var(--agents); }
 main > p.suggestions-waiting a { color: var(--accent); }
 

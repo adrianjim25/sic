@@ -49,7 +49,8 @@ async function main(args: string[]) {
   const additions = await Additions.read(libraryDir, library);
   reportFileProblems("additions file", additions.problems());
 
-  const suggestions = await Suggestions.read(libraryDir, library);
+  // A suggestion whose case is pinned from it counts as accepted (issue #72).
+  const suggestions = await Suggestions.read(libraryDir, library, additions);
   reportFileProblems("suggestions file", suggestions.problems());
 
   // The kept copies of opened suggestions are checked as the pinned cases' are (issue #71).
