@@ -378,11 +378,12 @@ export async function buildLibrary(libraryDir: string, { now = new Date(), trial
   }
   // A pattern that names another body's cites is tested against that body's written styles once every definition is
   // known; a definition that fails is refused, and its body of law alone is set aside (issue #122).
-  for (const definition of definitions.values()) {
-    const problem = checkCitesOfOtherBodies(definition, [...definitions.values()]);
+  for (const [shortName, file] of definitionFiles) {
+    const definition = definitions.get(shortName);
+    const problem = definition && checkCitesOfOtherBodies(definition, [...definitions.values()]);
     if (problem === undefined) continue;
-    const refused = `${definitionFiles.get(definition.shortName) ?? "definition.json"} is refused: ${problem}`;
-    const report = reports.find((r) => r.shortName === definition.shortName);
+    const refused = `${file} is refused: ${problem}`;
+    const report = reports.find((r) => r.shortName === shortName);
     if (report) report.problem = report.problem === undefined ? refused : `${report.problem} ${refused}`;
   }
   const served = bodiesOfLaw.filter((body) => reports.find((r) => r.shortName === body.shortName)?.problem === undefined);
