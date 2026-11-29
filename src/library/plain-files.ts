@@ -48,8 +48,8 @@ export interface PlainFileKind<T> {
   parse(text: string): T | string;
   /** The file as it is written. */
   layOut(file: T): string;
-  /** Entries in a readable file that are not shown, as problems. */
-  problemsIn(file: T): string[];
+  /** Entries in a readable file that are not shown, as problems. `shortName` names the body of law whose file it is. */
+  problemsIn(file: T, shortName: string): string[];
 }
 
 /**
@@ -90,6 +90,11 @@ export class PlainFiles<T> {
   /** Every file that could be read, as last read or written. */
   readable(): T[] {
     return [...this.files.values()];
+  }
+
+  /** One body of law's file, as last read or written, if it could be read. */
+  readableFor(shortName: string): T | undefined {
+    return this.files.get(shortName);
   }
 
   /**
@@ -147,7 +152,7 @@ export class PlainFiles<T> {
 
   private setRead(shortName: string, file: T): void {
     this.files.set(shortName, file);
-    this.problemsOf.set(shortName, { shortName, problems: this.kind.problemsIn(file) });
+    this.problemsOf.set(shortName, { shortName, problems: this.kind.problemsIn(file, shortName) });
   }
 
   private setUnreadable(shortName: string, reason: string): void {

@@ -485,6 +485,33 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75
 .pinned-cases form label { display: flex; flex-direction: column; font-size: 0.8rem; }
 .pinned-cases form .pin-explained { grid-column: 1 / -1; color: var(--muted); }
 
+/* The agents' suggestions (issue #69): a tray of their own, collapsed, set
+   apart from the words and from the lawyer's additions by a dashed rule and
+   a colour of their own, so an agent's claim never passes for the lawyer's
+   choice or for something the tool checked. */
+.suggestions, main > p.suggestions-waiting {
+  --agents: #8a6a12;
+  font: 0.85rem/1.5 system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) { .suggestions, main > p.suggestions-waiting { --agents: #e0c070; } }
+.suggestions {
+  margin: 0 0 0.75rem;
+  padding: 0.4rem 0.7rem;
+  border-left: 3px dashed var(--agents);
+  background: color-mix(in srgb, var(--agents) 6%, transparent);
+}
+.suggestions > summary { cursor: pointer; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--agents); }
+.suggestions .suggestions-explained { margin: 0.3rem 0; color: var(--muted); }
+.suggestions ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
+.suggestions li { margin: 0 0 0.5rem; }
+.suggestions .mark { display: inline; font-weight: 600; color: var(--agents); }
+.suggestions .left-by { display: inline; color: var(--muted); }
+.suggestions .left-on { color: var(--muted); }
+.suggestions .case-name { font-style: italic; }
+.suggestions a { color: var(--accent); }
+main > p.suggestions-waiting { margin: 0 0 0.75rem; padding: 0.3rem 0.7rem; border-left: 3px dashed var(--agents); color: var(--agents); }
+main > p.suggestions-waiting a { color: var(--accent); }
+
 /* Defined terms (issue #26): coloured in the words; their definitions are in the side panel. */
 .text .defined-term, h3 .title .defined-term {
   color: var(--defined, #7a4f9a);

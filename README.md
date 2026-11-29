@@ -78,19 +78,23 @@ The same process that serves the Reader serves agent access at <http://127.0.0.1
 claude mcp add --transport http lex-workbench http://127.0.0.1:4317/mcp
 ```
 
-Then, with the tool running (`npm start`), type `/mcp` in Claude Code: `lex-workbench` should show as connected, with six tools. An agent can fetch a provision by its address (`rpc 52.2`, `rpc 52.2(e)`), check a quotation against it, search by words, and list the bodies of law, their chapters and their provisions. Each answer has the exact words, the text status, the amendment register's number and signing date, and a link that opens the Reader at the provision. An unknown address or words not found return nothing, said plainly, and a provision whose amendment is not approved returns no wording, with the reason and a link to the law. No tool writes anything.
+Then, with the tool running (`npm start`), type `/mcp` in Claude Code: `lex-workbench` should show as connected, with seven tools. An agent can fetch a provision by its address (`rpc 52.2`, `rpc 52.2(e)`), check a quotation against it, search by words, and list the bodies of law, their chapters and their provisions. Each answer has the exact words, the text status, the amendment register's number and signing date, and a link that opens the Reader at the provision. An unknown address or words not found return nothing, said plainly, and a provision whose amendment is not approved returns no wording, with the reason and a link to the law.
+
+The only thing an agent can write is a suggestion ([issue #69](https://github.com/adrianjim25/lex-workbench/issues/69), [spec #4](https://github.com/adrianjim25/lex-workbench/issues/4)): with `leave_suggestion`, it leaves a suggested case on a provision or rule group, for you to consider. The instructions every agent receives tell it: before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion; suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener; say in one line why it matters to that provision; a suggestion is not an addition, the lawyer decides on it in the Reader, and you will not see it again. A suggestion with no link to the opinion on one of those two sites, a field missing or longer than one line, or an address the Library does not hold is refused, with the reason, and nothing is written; the check fetches nothing. Otherwise the agent is told only that it was received. Leaving one needs no passphrase.
+
+Suggestions are kept in `library/suggestions/<short name>.json`, apart from your additions, one plain file for each body of law, to commit so git keeps their history. In the Reader, a card with suggestions waiting has a tray of its own, collapsed, which counts them; each is marked as an agent's and unchecked, with the agent's name and the time, and the citation check is shown as what the agent reports, never as something the tool checked. CourtListener's coverage of Puerto Rico has gaps, so "not found" does not show that a case is invented. The top of the Reader counts every suggestion waiting and leads to the first card with one. No agent ever receives a suggestion back: fetching a provision, listing, search and quote checks return exactly what they returned before.
 
 Claude Code reaches the tool only while it is running; start it first. If you started it on another port with `--port`, use that port in the address. To remove it: `claude mcp remove lex-workbench`.
 
 ### Connecting Codex
 
-Codex connects to the same running tool, at the same address ([issue #25](https://github.com/adrianjim25/lex-workbench/issues/25)). It gets the same six tools and the same instructions for agents, so Codex and Claude Code quote the same words, with the same text status and the same Reader links. Add it to Codex once:
+Codex connects to the same running tool, at the same address ([issue #25](https://github.com/adrianjim25/lex-workbench/issues/25)). It gets the same seven tools and the same instructions for agents, so Codex and Claude Code quote the same words, with the same text status and the same Reader links. Add it to Codex once:
 
 ```bash
 codex mcp add lex-workbench --url http://127.0.0.1:4317/mcp
 ```
 
-This writes the entry to `~/.codex/config.toml`, so Codex has it in every folder, not only this one. Codex then says the server "may or may not require login"; it does not, since only programs on this computer can reach it, so skip `codex mcp login`. Then, with the tool running (`npm start`), type `/mcp` in Codex: `lex-workbench` should be listed with its six tools. `codex mcp list` shows the entry from a terminal.
+This writes the entry to `~/.codex/config.toml`, so Codex has it in every folder, not only this one. Codex then says the server "may or may not require login"; it does not, since only programs on this computer can reach it, so skip `codex mcp login`. Then, with the tool running (`npm start`), type `/mcp` in Codex: `lex-workbench` should be listed with its seven tools. `codex mcp list` shows the entry from a terminal.
 
 As with Claude Code, Codex reaches the tool only while it is running, and a tool started with `--port` needs that port in the address. To remove it: `codex mcp remove lex-workbench`.
 

@@ -15,6 +15,8 @@ import { readWatch } from "./library/watch.ts";
 import { AmendmentWatch } from "./library/amendment-watch.ts";
 import { Legislature, LEGISLATURE_OFF, LEGISLATURE_STAND_IN_VARIABLE } from "./library/legislature.ts";
 import { Additions } from "./library/additions.ts";
+import { Suggestions } from "./library/suggestions.ts";
+import type { FileProblems } from "./library/plain-files.ts";
 import { STAND_IN_VARIABLE, standInOf } from "./library/opinions.ts";
 import { serve } from "./server.ts";
 
@@ -45,10 +47,10 @@ async function main(args: string[]) {
   }
 
   const additions = await Additions.read(libraryDir, library);
-  for (const body of additions.problems()) {
-    if (body.unreadable !== undefined) console.error(`The additions file for ${body.shortName} could not be read: ${body.unreadable}`);
-    for (const problem of body.problems) console.error(`${body.shortName}: ${problem}`);
-  }
+  reportFileProblems("additions file", additions.problems());
+
+  const suggestions = await Suggestions.read(libraryDir, library);
+  reportFileProblems("suggestions file", suggestions.problems());
 
   const keptProblems = { changed: "no longer matches its fingerprint", missing: "is missing", unreadable: "could not be read" };
   for (const sha256 of new Set(additions.keptFingerprints())) {
@@ -71,12 +73,20 @@ async function main(args: string[]) {
   else if (legislatureStandIn) console.log(`The amendment watch reads the stand-in at ${legislatureStandIn.origin}, not the legislature's site.`);
   const amendmentWatch = new AmendmentWatch(libraryDir, library, watch, new Legislature(legislatureStandIn));
 
-  const { server, url } = await serve(libraryDir, build, amendmentWatch, additions, port, { opinionStandIn });
+  const { server, url } = await serve(libraryDir, build, amendmentWatch, additions, suggestions, port, { opinionStandIn });
   console.log(`Reader: ${url}`);
 
   const stop = () => server.close(() => process.exit(0));
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+}
+
+/** What could not be used in each body of law's plain file of one kind, such as its "additions file". */
+function reportFileProblems(file: string, problems: FileProblems[]): void {
+  for (const body of problems) {
+    if (body.unreadable !== undefined) console.error(`The ${file} for ${body.shortName} could not be read: ${body.unreadable}`);
+    for (const problem of body.problems) console.error(`${body.shortName}: ${problem}`);
+  }
 }
 
 function count(n: number, one: string, many: string): string {

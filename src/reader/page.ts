@@ -56,8 +56,11 @@ import {
   textStatusOf,
 } from "../library/status.ts";
 import type { BodyOfLawWatch, MeasureNotice, Watch } from "../library/watch.ts";
-import { LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type AdditionsProblems, type PageComparison, type PinnedCase } from "../library/additions.ts";
+import { LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type Additions, type PageComparison, type PinnedCase } from "../library/additions.ts";
 import { CASE_LIMITS } from "../library/case-details.ts";
+import { siteOf } from "../library/opinions.ts";
+import type { FileProblems } from "../library/plain-files.ts";
+import type { SuggestedCase, Suggestions } from "../library/suggestions.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -106,17 +109,28 @@ export function quoteOnPage(build: LibraryBuild, link: ProvisionLink): QuoteOnPa
  * shown just after pinning a case opens the kept copy it names, `shown`,
  * beside its provision.
  */
-export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: Additions, quote?: QuoteOnPage, shown?: string, watchRunning = false): string {
+export function renderReaderPage(
+  build: LibraryBuild,
+  watch: Watch,
+  additions: Additions,
+  suggestions: Suggestions,
+  quote?: QuoteOnPage,
+  shown?: string,
+  watchRunning = false,
+): string {
   const { library, checkReport } = build;
   const notices = supersededNoticesOf(build);
-  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, numberingFingerprintOf(build), quote, shown);
+  const links = new Links(library.bodiesOfLaw, (numbered) => notices.get(formatIdentity(numbered.identity)) ?? "", additions, suggestions, numberingFingerprintOf(build), quote, shown);
   const served: BuiltBodyOfLaw[] = [];
   const bodies = checkReport.bodiesOfLaw
     .map((report) => {
       const body = library.bodiesOfLaw.find((b) => b.shortName === report.shortName);
       if (!body || !report.check?.passed || !report.register) return renderNotServed(report);
       served.push(body);
-      const problems = additions.problems().find((p) => p.shortName === body.shortName);
+      const problems = {
+        additions: additions.problems().find((p) => p.shortName === body.shortName),
+        suggestions: suggestions.problems().find((p) => p.shortName === body.shortName),
+      };
       return renderBodyOfLaw(body, report.check, report.register, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName), problems, watchRunning);
     })
     .join("\n");
@@ -124,7 +138,8 @@ export function renderReaderPage(build: LibraryBuild, watch: Watch, additions: A
   const rail = served.length > 0 ? `${renderRail(served)}\n` : "";
   const keys = `<p class="keys">Keys: <kbd>j</kbd> next provision, <kbd>k</kbd> previous, <kbd>g</kbd> go to a number, <kbd>/</kbd> search.</p>\n`;
   // The peeks are rendered last: rendering the cards is what finds the provisions they show.
-  const content = `${rail}${keys}${checkReport.bodiesOfLaw.length > 0 ? bodies : empty}`;
+  // So is the count of suggestions waiting: rendering the cards is what counts them.
+  const content = `${rail}${links.renderSuggestionsWaiting()}${keys}${checkReport.bodiesOfLaw.length > 0 ? bodies : empty}`;
   // The side panel follows the provision in focus: the Reader's script fills it from that card's own panel.
   const sidePanel = `<aside id="side-panel" class="side-panel-following" aria-label="Side panel: the provision in focus" hidden></aside>`;
   return renderPage("Reader", content, registersOf(build), "", `${sidePanel}\n${links.renderPeeks()}`);
@@ -319,7 +334,7 @@ function renderBodyOfLaw(
   links: Links,
   hasPages: boolean,
   watch: BodyOfLawWatch | undefined,
-  additionsProblems: AdditionsProblems | undefined,
+  problems: { additions: FileProblems | undefined; suggestions: FileProblems | undefined },
   watchRunning: boolean,
 ): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
@@ -328,7 +343,8 @@ function renderBodyOfLaw(
     `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
   );
   parts.push(renderWatch(watch, watchRunning));
-  parts.push(renderAdditionsProblems(additionsProblems));
+  parts.push(renderFileProblems(problems.additions, "Your additions file", "additions"));
+  parts.push(renderFileProblems(problems.suggestions, "The agents' suggestions file", "suggestions"));
   // Front matter and compiler's notes are shown apart from the provisions and have no address.
   if (body.frontMatter.length > 0) parts.push(renderAside("front-matter", body.frontMatter));
   if (body.compilersNotes.length > 0) parts.push(renderAside("compilers-notes", body.compilersNotes, "Compiler's note"));
@@ -399,7 +415,8 @@ ${renderHeading(body, group)}${renumbered}
 ${links.renderReferredToBy(group)}
 ${links.renderAlsoRead(group)}
 ${links.renderNote(group)}
-${links.renderPinnedCases(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
+${links.renderPinnedCases(group)}
+${links.renderSuggestions(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}
 <p class="label">Members</p>
 <ul class="members">
 ${members.join("\n")}
@@ -520,6 +537,7 @@ ${links.renderReferredToBy(provision)}
 ${links.renderAlsoRead(provision)}
 ${links.renderNote(provision)}
 ${links.renderPinnedCases(provision)}
+${links.renderSuggestions(provision)}
 ${links.noticeOf(provision)}
 ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 <div class="text">
@@ -572,12 +590,16 @@ function copyText(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus
   ].join("\n");
 }
 
-/** Anything in the body of law's additions file that could not be used. */
-function renderAdditionsProblems(problems: AdditionsProblems | undefined): string {
+/**
+ * Anything in one of the body of law's plain files that could not be used:
+ * the additions file, "Your additions file", or the suggestions file, "The
+ * agents' suggestions file", whose entries are its `entries`.
+ */
+function renderFileProblems(problems: FileProblems | undefined, file: string, entries: string): string {
   if (!problems) return "";
   const lines = problems.unreadable === undefined
     ? []
-    : [`<p class="problem">Your additions file for this body of law could not be read: ${escapeHtml(problems.unreadable)} None of its additions are shown, and it will not be changed until it can be read.</p>`];
+    : [`<p class="problem">${file} for this body of law could not be read: ${escapeHtml(problems.unreadable)} None of its ${entries} are shown, and it will not be changed until it can be read.</p>`];
   for (const problem of problems.problems) lines.push(`<p class="problem">${escapeHtml(problem)}</p>`);
   return lines.join("\n");
 }
@@ -714,6 +736,24 @@ ${list}
 </details>`;
 }
 
+/**
+ * One suggested case in a tray: marked as an agent's and unchecked, by whom
+ * and when, where it was left if a renumbering has moved its provision since,
+ * the case and the link to its opinion, and the agent's own words on why it
+ * matters and on CourtListener's citation check.
+ */
+function renderSuggestedCase(suggested: SuggestedCase, addressToday: string): string {
+  const moved =
+    suggested.addressAtTheTime === addressToday ? "" : `\n<div class="left-on">Left on ${escapeHtml(suggested.addressAtTheTime)}, which is ${escapeHtml(addressToday)} today.</div>`;
+  const site = siteOf(suggested.link) === "judiciary" ? "The opinion on the Judiciary's site" : "The opinion on CourtListener";
+  return `<li class="suggestion" data-whose="agent">
+<div class="mark">An agent's suggestion, unchecked.</div> <div class="left-by">Left by <span class="agent">${escapeHtml(suggested.agent)}</span> at ${renderMoment(suggested.leftAt)}.</div>${moved}
+<div class="case"><span class="case-name">${escapeHtml(suggested.name)}</span>, <span class="citation">${escapeHtml(suggested.citation)}</span> (<span class="court">${escapeHtml(suggested.court)}</span>, <time datetime="${escapeHtml(suggested.decided)}">${escapeHtml(suggested.decided)}</time>) <a href="${escapeHtml(suggested.link)}" target="_blank" rel="noopener noreferrer">${site}</a></div>
+<div class="why">Why it matters, as the agent says: ${escapeHtml(suggested.whyItMatters)}</div>
+<div class="citation-check">CourtListener's citation check, as the agent reports it: ${escapeHtml(suggested.citationCheck)}</div>
+</li>`;
+}
+
 /** The id of an address's card, or of an inciso's first paragraph: "rpc-52.2", "rpc-52.2(e)". */
 function idOf(address: Address): string {
   return `${anchorOf(address)}${address.inciso ?? ""}`;
@@ -728,6 +768,9 @@ class Links {
   /** Each provision and rule group by its identity, with its body of law. */
   private readonly byIdentity = new Map<string, { body: BuiltBodyOfLaw; numbered: NumberedText }>();
   private readonly additions: Additions;
+  private readonly suggestions: Suggestions;
+  /** The suggestions waiting on the cards rendered so far, and the first card that has one. */
+  private readonly waiting: { count: number; first?: Address } = { count: 0 };
   /** The fingerprint of the numbering this page shows, which every form that adds a link carries. */
   private readonly numbering: string;
   /** For each address, every provision or rule group that names it as a whole. */
@@ -749,9 +792,18 @@ class Links {
   /** The fingerprint of the kept copy to show open, just after its case was pinned. */
   private readonly shown: string | undefined;
 
-  constructor(bodies: BuiltBodyOfLaw[], noticeOf: (numbered: NumberedText) => string, additions: Additions, numbering: string, quote?: QuoteOnPage, shown?: string) {
+  constructor(
+    bodies: BuiltBodyOfLaw[],
+    noticeOf: (numbered: NumberedText) => string,
+    additions: Additions,
+    suggestions: Suggestions,
+    numbering: string,
+    quote?: QuoteOnPage,
+    shown?: string,
+  ) {
     this.noticeOf = noticeOf;
     this.additions = additions;
+    this.suggestions = suggestions;
     this.numbering = numbering;
     this.quote = quote;
     this.shown = shown;
@@ -918,6 +970,37 @@ ${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}
 <span class="case-links">${caseLinks.join(" · ")}</span>
 ${copy}
 <div class="not-vouched">${NOT_VOUCHED_FOR}</div></li>`;
+  }
+
+  /**
+   * The tray of suggestions agents left on a provision or rule group, which
+   * wait for the lawyer (issue #69): collapsed, its summary counting them,
+   * below the lawyer's additions and apart from them and from the words.
+   * Each is marked as an agent's and unchecked, with the agent's name and
+   * the time, and the citation check is shown as what the agent reports,
+   * never as something the tool checked. A card with none has no tray.
+   */
+  renderSuggestions(numbered: NumberedText): string {
+    const pending = this.suggestions.pendingCasesFor(formatIdentity(numbered.identity));
+    if (pending.length === 0) return "";
+    this.waiting.count += pending.length;
+    this.waiting.first ??= numbered.address;
+    const items = pending.map((suggested) => renderSuggestedCase(suggested, formatAddress(numbered.address)));
+    return `<details class="suggestions" data-whose="agent">
+<summary>Suggestions from agents, unchecked (${pending.length})</summary>
+<div class="suggestions-explained">The tool did not check these cases. CourtListener's coverage of Puerto Rico has gaps, so “not found” does not show that a case is invented. Open the opinion itself before you rely on one.</div>
+<ul>
+${items.join("\n")}
+</ul>
+</details>`;
+  }
+
+  /** The line at the top of the Reader counting every suggestion waiting on the cards rendered, with a link to the first card that has one; empty when none waits. */
+  renderSuggestionsWaiting(): string {
+    const { count, first } = this.waiting;
+    if (count === 0 || first === undefined) return "";
+    const waiting = count === 1 ? "1 suggestion from an agent is waiting" : `${count} suggestions from agents are waiting`;
+    return `<p class="suggestions-waiting">${waiting}, unchecked. <a href="#${escapeHtml(idOf(first))}">Go to the first</a></p>\n`;
   }
 
   /**

@@ -1,0 +1,227 @@
+// The agents' suggestions (GLOSSARY.md, spec #4): cases an agent leaves on a
+// provision or rule group for the lawyer to consider (issue #69). A later
+// ticket adds suggested also-read links to the same file. Each body of law's
+// are kept in one plain file, <library>/suggestions/<short name>.json, apart
+// from the lawyer's additions, read and written through plain-files.ts, which
+// holds the file's lock, reads it again before each change, and never
+// overwrites it while it cannot be read.
+//
+// A suggestion is a pointer only (ADR 0002): it names a case and a link to its
+// opinion, and holds no opinion text and nothing that touches a provision's
+// words. Everything on it is the agent's claim, the agent's name included.
+// It attaches to a provision identity and records the address at the time
+// (ADR 0003), so it stays on its provision after a renumbering.
+//
+// Only agent access writes these files (agent/access.ts), and only the
+// Reader shows them: no agent answer ever carries one.
+
+import { formatIdentity } from "./address.ts";
+import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
+import type { Library } from "./build.ts";
+import { CASE_LIMITS } from "./case-details.ts";
+import { siteOf } from "./opinions.ts";
+import { PlainFiles, type Change, type FileProblems } from "./plain-files.ts";
+import { isObject } from "./record.ts";
+import { isCalendarDate, isTimestamp } from "./watch.ts";
+
+const SUGGESTIONS_FOLDER = "suggestions";
+
+/** The longest each field of a suggested case may be, beyond those a pinned case shares, in characters. */
+export const SUGGESTION_LIMITS = { whyItMatters: 300, citationCheck: 300, agent: 100 } as const;
+
+/**
+ * A case an agent suggests for a provision: what identifies it, a link to its
+ * opinion on the Judiciary's site or CourtListener, one line on why it
+ * matters, what the agent reports CourtListener's citation check returned,
+ * and which agent left it, by the name it gave, and when.
+ */
+export type SuggestedCase = Attached & {
+  name: string;
+  citation: string;
+  court: string;
+  /** The date of the decision, written as 2026-03-12. */
+  decided: string;
+  link: string;
+  whyItMatters: string;
+  citationCheck: string;
+  agent: string;
+  /** When it was left, written as 2026-11-28T14:05:00.000Z. */
+  leftAt: string;
+};
+
+/** A suggested case as an agent sends it, before it is attached to a provision and timed. */
+export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt">;
+
+/** The fields of a suggested case that the agent gives, in the order the file holds them. */
+const DETAIL_FIELDS = ["name", "citation", "court", "decided", "link", "whyItMatters", "citationCheck", "agent"] as const;
+
+/** What one body of law's file holds. */
+interface SuggestionsFile {
+  cases: SuggestedCase[];
+}
+
+/**
+ * Every body of law's suggestions, as last read or written. The Reader and
+ * agent access hold the same instance, so a suggestion an agent leaves shows
+ * in the Reader at once.
+ */
+export class Suggestions {
+  /** The body of law each provision and rule group the Library holds belongs to, by its identity. */
+  private readonly held: Map<string, string>;
+  private readonly files: PlainFiles<SuggestionsFile>;
+
+  private constructor(libraryDir: string, library: Library) {
+    this.held = new Map(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => [formatIdentity(n.identity), body.shortName] as const)));
+    this.files = new PlainFiles(libraryDir, {
+      folder: SUGGESTIONS_FOLDER,
+      calledInMessages: "suggestions file",
+      empty: () => ({ cases: [] }),
+      parse: parseSuggestionsFile,
+      layOut: laidOut,
+      problemsIn: (file, shortName) => this.notShown(file, shortName),
+    });
+  }
+
+  /** Reads the suggestions file of each body of law the Library holds. A missing file is a body of law with no suggestions. */
+  static async read(libraryDir: string, library: Library): Promise<Suggestions> {
+    const suggestions = new Suggestions(libraryDir, library);
+    await suggestions.files.read(library.bodiesOfLaw.map((body) => body.shortName));
+    return suggestions;
+  }
+
+  /** Rises at every change, so a page rendered before it can be rendered again. */
+  get version(): number {
+    return this.files.version;
+  }
+
+  /** What could not be used in each body of law's file. */
+  problems(): FileProblems[] {
+    return this.files.problems();
+  }
+
+  /**
+   * The cases suggested for a provision or rule group that wait for the
+   * lawyer, in the order they were left. Only its own body of law's file is
+   * read for them, so a file vouches for its own body of law only, and one
+   * that cannot be read shows nothing.
+   */
+  pendingCasesFor(identity: string): SuggestedCase[] {
+    const shortName = this.held.get(identity);
+    const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
+    return file?.cases.filter((suggested) => suggested.identity === identity) ?? [];
+  }
+
+  /**
+   * Keeps a case an agent suggests, in the file of the body of law its
+   * provision belongs to. The same case on the same provision is kept once:
+   * leaving it again changes nothing, and is still only received. It is
+   * checked as the file will be read back, so nothing is written that would
+   * make the file unreadable.
+   */
+  leaveCase(shortName: string, suggested: SuggestedCase): Promise<Change> {
+    const checked = suggestedCaseOf(suggested);
+    if (typeof checked === "string") throw new Error(`a suggested case was not checked before it was kept: it ${checked}`);
+    return this.files.change(shortName, (file) => {
+      if (!file.cases.some(sameCase(checked.identity, checked.citation))) file.cases.push(checked);
+      return undefined;
+    });
+  }
+
+  /** An entry that names a provision the Library does not hold, or one of another body of law, as a problem: it is kept in the file and not shown. */
+  private notShown(file: SuggestionsFile, shortName: string): string[] {
+    return file.cases.flatMap((suggested) => {
+      const belongsTo = this.held.get(suggested.identity);
+      if (belongsTo === undefined) return [`The suggested case ${suggested.citation} names ${suggested.identity}, which is not in the Library.`];
+      if (belongsTo !== shortName) {
+        return [`The suggested case ${suggested.citation} is in the suggestions file for ${shortName}, but names ${suggested.identity}, a provision of ${belongsTo}. It is not shown.`];
+      }
+      return [];
+    });
+  }
+}
+
+/**
+ * A case an agent sends, checked by form only, with no outside call; or the
+ * reason it is refused, for the agent to read. `field` gives each field as it
+ * was sent. The link must be on the Judiciary's site or CourtListener, the
+ * same rule as a pinned case's, so the tool never fetches from anywhere else.
+ */
+export function suggestedCaseDetailsOf(field: (name: keyof SuggestedCaseDetails) => unknown): SuggestedCaseDetails | string {
+  const text = (name: keyof SuggestedCaseDetails) => {
+    const value = field(name);
+    return typeof value === "string" ? value.trim() : "";
+  };
+  const [name, citation, court, decided, link, whyItMatters, citationCheck, agent] = DETAIL_FIELDS.map(text);
+  if (!isLine(agent, SUGGESTION_LIMITS.agent)) return `A suggestion needs the name of the agent that leaves it, on one line, up to ${SUGGESTION_LIMITS.agent} characters.`;
+  if (!isLine(name, CASE_LIMITS.name)) return `A suggested case needs the case's name, on one line, up to ${CASE_LIMITS.name} characters.`;
+  if (!isLine(citation, CASE_LIMITS.citation)) return `A suggested case needs its citation, on one line, such as 2026 TSPR 41.`;
+  if (!isLine(court, CASE_LIMITS.court)) return `A suggested case needs the court that decided it, on one line.`;
+  if (!isCalendarDate(decided)) return "A suggested case needs the date of the decision, written as 2026-03-12.";
+  if (link === "") return "A suggested case needs a link to the opinion on CourtListener (courtlistener.com) or on the Judiciary's site (poderjudicial.pr).";
+  if (!isLine(link, CASE_LIMITS.link) || siteOf(link) === undefined) {
+    return "The link to the opinion must be an https address on courtlistener.com or poderjudicial.pr. The tool fetches from nowhere else.";
+  }
+  if (!isLine(whyItMatters, SUGGESTION_LIMITS.whyItMatters)) {
+    return `A suggested case needs one line on why it matters to that provision, up to ${SUGGESTION_LIMITS.whyItMatters} characters.`;
+  }
+  if (!isLine(citationCheck, SUGGESTION_LIMITS.citationCheck)) {
+    return `A suggested case needs what CourtListener's citation check returned for it, on one line, up to ${SUGGESTION_LIMITS.citationCheck} characters.`;
+  }
+  return { name, citation, court, decided, link, whyItMatters, citationCheck, agent };
+}
+
+/** Whether a suggested case is the one with this citation on this provision, whatever its capitals. */
+function sameCase(identity: string, citation: string): (suggested: SuggestedCase) => boolean {
+  return (suggested) => suggested.identity === identity && suggested.citation.toLowerCase() === citation.toLowerCase();
+}
+
+/** The file as it is written: one field to a line, indented, so it reads without the tool and its changes show plainly in git. */
+function laidOut(file: SuggestionsFile): string {
+  return `${JSON.stringify(
+    {
+      about:
+        "The agents' suggestions, left through agent access for the lawyer to consider. Each is an agent's claim, unchecked: never the lawyer's judgment, and never the text of the law.",
+      cases: file.cases,
+    },
+    null,
+    2,
+  )}\n`;
+}
+
+/** The file's contents, or what is wrong with them. Only the fields named here are ever read. */
+function parseSuggestionsFile(text: string): SuggestionsFile | string {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return "it is not JSON.";
+  }
+  if (!isObject(value)) return "it is not a JSON object.";
+  const unknown = unknownFieldOf(value, ["about", "cases"]);
+  if (unknown !== undefined) return `it has a field the tool does not know: "${unknown}".`;
+  const cases: unknown = value.cases ?? [];
+  if (!Array.isArray(cases)) return `"cases" is not a list.`;
+  const file: SuggestionsFile = { cases: [] };
+  for (const [i, suggested] of cases.entries()) {
+    const read = suggestedCaseOf(suggested);
+    if (typeof read === "string") return `case ${i + 1} in "cases" ${read}`;
+    if (file.cases.some(sameCase(read.identity, read.citation))) return `case ${i + 1} in "cases" is a second suggestion of ${read.citation} on ${read.addressAtTheTime}.`;
+    file.cases.push(read);
+  }
+  return file;
+}
+
+const SUGGESTED_CASE_FIELDS = ["identity", "addressAtTheTime", ...DETAIL_FIELDS, "leftAt"];
+
+/** A suggested case as the file holds it, or what is wrong with it, said after "case 1 in "cases"". */
+function suggestedCaseOf(value: unknown): SuggestedCase | string {
+  const attached = attachedOf(value);
+  if (!isObject(value) || !attached) return `does not have an "identity" and an "addressAtTheTime".`;
+  const unknown = unknownFieldOf(value, SUGGESTED_CASE_FIELDS);
+  if (unknown !== undefined) return `has a field the tool does not know: "${unknown}".`;
+  if (!DETAIL_FIELDS.every((name) => typeof value[name] === "string")) return `has a field that is not text.`;
+  const details = suggestedCaseDetailsOf((name) => value[name]);
+  if (typeof details === "string") return `cannot be read: ${details}`;
+  if (!isTimestamp(value.leftAt)) return `does not have the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z.`;
+  return { ...attached, ...details, leftAt: value.leftAt };
+}
