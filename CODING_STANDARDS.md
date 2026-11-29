@@ -23,6 +23,12 @@ A malformed request gets an error answer, and a malformed file is reported and s
 
 Both bugs found in review of #6 broke this rule: a request for `//[` stopped the server, and a record with `"provisions": {}` stopped the start after the record had been overwritten.
 
+## A read from outside is whole, or it fails
+
+A page from an outside site (the legislature's, OGP's, CourtListener's) is read whole and checked to be about the thing asked for, or the read fails. A page that parses only in part, lists fewer items than it says it holds, repeats an earlier page, or names a different measure than the one requested is a failed read: keep what was known before, say the check failed, and leave any date that claims something was checked where it was. The lawyer relies on that date before quoting a provision.
+
+Every Codex finding on #27 broke this rule: a result took the next result's title, an event with an unreadable date was dropped and a law missed, a repeated search page passed as the end of the list, and a new notice took its stage from another bill's page.
+
 ## Tests sit at the two agreed places
 
 Test through the Library build (`test/build/`) or through the running tool over HTTP (`test/http/`), as #1's Testing Decisions agree. A test reaches inside a module only when the PR says why neither place can observe the behaviour. Expected values come from the fixture's text or the spec, written by hand; they are never computed by the code under test.
