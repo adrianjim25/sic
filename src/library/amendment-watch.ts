@@ -191,7 +191,7 @@ export class AmendmentWatch {
       if (read === undefined) failures.push(`${parsed.bill} was entered during the check, so where it stands was not read.`);
       else if (read.kind === "failed") failures.push(read.reason);
       else {
-        const mismatch = wrongPage(parsed.bill, page, read.value);
+        const mismatch = wrongPageReason(parsed.bill, page, read.value);
         if (mismatch !== undefined) failures.push(mismatch);
         else if (followed && movedBack(parsed, read.value)) {
           // Fixed rules may misread a page whose wording changed; a flag is never cleared on such a reading.
@@ -207,7 +207,7 @@ export class AmendmentWatch {
       notice.foundOn = today;
       // A new notice takes a stage only from its own page; on any other, it is kept with no stage, and read again next time.
       const read = stages.get(measure.page);
-      const mismatch = read?.kind === "read" ? wrongPage(billOfCode(measure.code), measure.page, read.value) : undefined;
+      const mismatch = read?.kind === "read" ? wrongPageReason(billOfCode(measure.code), measure.page, read.value) : undefined;
       if (read?.kind === "read" && mismatch === undefined) Object.assign(notice, stageFields(read.value));
       else failures.push(mismatch ?? (read?.kind === "failed" ? read.reason : `${notice.bill} was found during the check, so where it stands was not read.`));
       notices.push(notice);
@@ -276,11 +276,15 @@ function isSame(entry: { bill: string; page?: string }, measure: FoundMeasure): 
 /**
  * Why a page read for a bill is not that bill's own page, when it is not: the
  * number in its heading names another measure, or the bill's number cannot be
- * compared with it. A stage is never taken from such a page.
+ * compared with it. A stage is never taken from such a page, even one entered
+ * by hand: a stage taken from another measure's page would put its law under
+ * this bill.
  */
-function wrongPage(bill: string, page: string, read: MeasureStage): string | undefined {
+function wrongPageReason(bill: string, page: string, read: MeasureStage): string | undefined {
   const code = codeOfBill(bill);
-  if (code === undefined) return `${bill} is not a measure's number the watch can compare with its page, ${page}, so where it stands was not read from it.`;
+  if (code === undefined) {
+    return `${bill} is not a measure's number the watch can compare with its page, ${page}, so where it stands was not read from it. Write its "bill" as the legislature prints it, such as "P. de la C. 887", or as the legislature's site numbers it, such as "PC0887".`;
+  }
   return sameMeasure(code, read.code) ? undefined : `${page} is the page of ${billOfCode(read.code)}, not of ${bill}.`;
 }
 

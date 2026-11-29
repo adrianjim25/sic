@@ -545,6 +545,48 @@ test("a newly found measure whose page turns out to be another measure's takes n
   assert.equal(file.amendmentsCheckedThrough, todayHere());
 });
 
+test("a notice of a kind of measure the watch does not name keeps the legislature's number, and its page is read again on the next check", async (t) => {
+  const site = await legislatureStandIn(t, [
+    {
+      id: 9700,
+      code: "RS0012",
+      kind: "Resolución del Senado",
+      title: "Para ordenar un estudio sobre la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "11/03/2026",
+      events: [{ name: "Radicado", date: "11/03/2026" }],
+    },
+  ]);
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  await checkNow(tool);
+  await checkNow(tool);
+  const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.deepEqual(
+    file.notices.map((n: { bill: string; stage?: string }) => [n.bill, n.stage]),
+    [["RS0012", "in the legislature"]],
+  );
+  assert.equal(file.lastCheck.failed, undefined, file.lastCheck.failed);
+  assert.equal(file.amendmentsCheckedThrough, todayHere());
+  assert.equal(site.requests.filter((r) => r === "/medidas/9700").length, 2);
+});
+
+test("a bill whose number the watch cannot compare with its page takes no stage from it, and the check says how to write the number", async (t) => {
+  const measure = bill300();
+  measure.events.push({ name: "Enviado a la Gobernadora", date: "11/20/2026" });
+  const site = await legislatureStandIn(t, [measure]);
+  const unreadable = watchFileFollowing300(HOUR) as { pendingBills: Record<string, unknown>[] };
+  unreadable.pendingBills[0].bill = "Sustitutivo al P. de la C. 300";
+  const { tool, library } = await toolWith(t, site, unreadable);
+  await checkNow(tool);
+  const page = await readerPage(tool);
+  assert.match(
+    watchLinesOf(page),
+    /failed: Sustitutivo al P\. de la C\. 300 is not a measure's number the watch can compare with its page, https:\/\/sutra\.oslpr\.org\/medidas\/9300, so where it stands was not read from it\. Write its "bill" as the legislature prints it, such as "P\. de la C\. 887", or as the legislature's site numbers it, such as "PC0887"\./,
+  );
+  const file = JSON.parse(await readFile(join(library, "watch", "huertos.json"), "utf8"));
+  assert.equal(file.pendingBills[0].stage, "in the legislature", "the bill is left as entered");
+  assert.equal(file.amendmentsCheckedThrough, "2026-11-20");
+});
+
 test("a law the lawyer has signed into the amendment register no longer carries the watch's flag", async (t) => {
   const site = await legislatureStandIn(t, []);
   const enacted = watchFileFollowing300(HOUR) as { pendingBills: Record<string, unknown>[] };
