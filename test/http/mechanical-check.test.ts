@@ -46,9 +46,9 @@ test("starting the tool writes the mechanical check's result, date and reading i
 test("a failed mechanical check serves no text of that body of law, and the Reader and the tool say why", async (t) => {
   // A declared fix that joins two words, which the second reading has apart.
   const library = await copyOfFixture();
-  const path = join(library, "bodies", "huertos", "definition.ts");
+  const path = join(library, "bodies", "huertos", "definition.json");
   const definition = await readFile(path, "utf8");
-  const broken = definition.replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Tres miembros", reads: "Tresmiembros" }]');
+  const broken = definition.replace('"spacingFixes": []', '"spacingFixes": [{ "page": 1, "printed": "Tres miembros", "reads": "Tresmiembros" }]');
   assert.notEqual(broken, definition);
   await writeFile(path, broken);
 

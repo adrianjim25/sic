@@ -12,6 +12,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "./copy.ts";
+import { changeDefinition, listIn, objectIn, type JsonObject } from "./definition-file.ts";
 import { signChangedBaseText } from "./passphrase.ts";
 
 /** Artículo 7 of huertos, added after Artículo 6. "Reglamento de" / "Riego" breaks across a line. */
@@ -30,37 +31,34 @@ export const ARTICULO_7 = [
 ].join("\n");
 
 /** The patterns huertos's definition gains: each names the body of law its numbers belong to. */
-const PATTERNS = String.raw`
-      {
-        name: "An inciso of a norma of another body of law",
-        reads: "provisions",
-        pattern: /\bincisos?\s+(?<incisos>\([a-z]\))\s+de\s+la\s+Norma\s+(?<numbers>\d+(?:\.\d+)?)\s+del\s+(?<body>Reglamento\s+de\s+\p{Lu}\p{L}+)/u,
-        examples: [{ phrase: "inciso (b) de la Norma 3 del Reglamento de Riego", names: ["3(b)"], body: "Reglamento de Riego" }],
-      },
-      {
-        name: "A norma of another body of law",
-        reads: "provisions",
-        pattern: /\bNormas?\s+(?<numbers>\d+(?:\.\d+)?)\s+del\s+(?<body>Reglamento\s+de\s+\p{Lu}\p{L}+)/u,
-        examples: [
-          { phrase: "Norma 2.12 del Reglamento de Riego", names: ["2.12"], body: "Reglamento de Riego" },
-          { phrase: "Norma 4 del Reglamento de Pesca", names: ["4"], body: "Reglamento de Pesca" },
-        ],
-      },
-      {
-        name: "The Reglamento de Riego as a whole",
-        reads: "body of law",
-        pattern: /\b(?<body>Reglamento\s+de\s+Riego)\b/u,
-        examples: [{ phrase: "Reglamento de Riego", names: [], body: "Reglamento de Riego" }],
-      },`;
+const PATTERNS: JsonObject[] = [
+  {
+    name: "An inciso of a norma of another body of law",
+    reads: "provisions",
+    pattern: String.raw`\bincisos?\s+(?<incisos>\([a-z]\))\s+de\s+la\s+Norma\s+(?<numbers>\d+(?:\.\d+)?)\s+del\s+(?<body>Reglamento\s+de\s+\p{Lu}\p{L}+)`,
+    examples: [{ phrase: "inciso (b) de la Norma 3 del Reglamento de Riego", names: ["3(b)"], body: "Reglamento de Riego" }],
+  },
+  {
+    name: "A norma of another body of law",
+    reads: "provisions",
+    pattern: String.raw`\bNormas?\s+(?<numbers>\d+(?:\.\d+)?)\s+del\s+(?<body>Reglamento\s+de\s+\p{Lu}\p{L}+)`,
+    examples: [
+      { phrase: "Norma 2.12 del Reglamento de Riego", names: ["2.12"], body: "Reglamento de Riego" },
+      { phrase: "Norma 4 del Reglamento de Pesca", names: ["4"], body: "Reglamento de Pesca" },
+    ],
+  },
+  {
+    name: "The Reglamento de Riego as a whole",
+    reads: "body of law",
+    pattern: String.raw`\b(?<body>Reglamento\s+de\s+Riego)\b`,
+    examples: [{ phrase: "Reglamento de Riego", names: [], body: "Reglamento de Riego" }],
+  },
+];
 
 /** A copy of the fixture library with Artículo 7 and the patterns above, signed. */
 export async function copyOfFixtureWithReferencesAcrossBodies(): Promise<string> {
   const library = await copyOfFixture();
-  const definition = join(library, "bodies", "huertos", "definition.ts");
-  const written = await readFile(definition, "utf8");
-  const anchor = `    ],\n    notCrossReferences: ["esta Ley"],`;
-  if (!written.includes(anchor)) throw new Error("huertos's definition no longer ends its patterns where this fixture adds to them");
-  await writeFile(definition, written.replace(anchor, `${PATTERNS}\n${anchor}`));
+  await changeDefinition(library, "huertos", (definition) => listIn(objectIn(definition.crossReferences, "crossReferences").patterns, "patterns").push(...PATTERNS));
   const file = join(library, "bodies", "huertos", "texto.txt");
   await writeFile(file, `${(await readFile(file, "utf8")).trimEnd()}\n\n${ARTICULO_7}\n`);
   await signChangedBaseText(library, "huertos", file);

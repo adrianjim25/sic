@@ -76,12 +76,12 @@ test("the heading word, its separator and the levels of structure come from the 
       .replace(/^TÍTULO /gmu, "PARTE ")
       .replace(/^CAPÍTULO /gmu, "SUBPARTE "),
   );
-  await rewrite(library, "definition.ts", (definition) =>
+  await rewrite(library, "definition.json", (definition) =>
     definition
-      .replace('word: "Artículo"', 'word: "Sección"')
-      .replace('separator: ".-"', 'separator: "."')
-      .replace('name: "Título", word: "TÍTULO"', 'name: "Parte", word: "PARTE"')
-      .replace('name: "Capítulo", word: "CAPÍTULO"', 'name: "Subparte", word: "SUBPARTE"'),
+      .replace('"word": "Artículo"', '"word": "Sección"')
+      .replace('"separator": ".-"', '"separator": "."')
+      .replace('"name": "Título", "word": "TÍTULO"', '"name": "Parte", "word": "PARTE"')
+      .replace('"name": "Capítulo", "word": "CAPÍTULO"', '"name": "Subparte", "word": "SUBPARTE"'),
   );
   await signChangedBaseText(library, "huertos", join(library, "bodies", "huertos", "texto.txt"));
 
@@ -107,10 +107,10 @@ test("the number form comes from the definition alone", async () => {
   // Told that numbers are digits only, the build does not take "Artículo 4-A.-" as a heading.
   // The cross-reference example that names "4-A" no longer reads as it says, so it goes too.
   const library = await copyOfFixture();
-  await rewrite(library, "definition.ts", (definition) =>
+  await rewrite(library, "definition.json", (definition) =>
     definition
-      .replace("number: /\\d+(?:-[A-Z])?/", "number: /\\d+/")
-      .replace('{ phrase: "Artículos 4, 4-A y 5", names: ["4", "4-A", "5"] },', ""),
+      .replace('"number": "\\\\d+(?:-[A-Z])?"', '"number": "\\\\d+"')
+      .replace('{ "phrase": "Artículos 4, 4-A y 5", "names": ["4", "4-A", "5"] },', ""),
   );
   // Its provisions are no longer the register's identity history, so it needs a new register.
   await signChangedBaseText(library, "huertos", join(library, "bodies", "huertos", "texto.txt"));
@@ -127,10 +127,10 @@ test("a base text that cannot be split is reported and set aside, and every othe
   // A second body of law whose definition names a base text that is not there.
   const library = await copyOfFixture();
   await mkdir(join(library, "bodies", "roto"));
-  const huertos = await readFile(join(library, "bodies", "huertos", "definition.ts"), "utf8");
+  const huertos = await readFile(join(library, "bodies", "huertos", "definition.json"), "utf8");
   await writeFile(
-    join(library, "bodies", "roto", "definition.ts"),
-    huertos.replace('shortName: "huertos"', 'shortName: "roto"').replace('file: "texto.txt"', 'file: "no-existe.txt"'),
+    join(library, "bodies", "roto", "definition.json"),
+    huertos.replace('"shortName": "huertos"', '"shortName": "roto"').replace('"file": "texto.txt"', '"file": "no-existe.txt"'),
   );
 
   const { library: built, checkReport } = await buildLibrary(library);
@@ -165,12 +165,12 @@ test("a failed mechanical check leaves that body of law out of the Library and s
   for (const file of ["texto.txt", "texto.txt.signature.json"]) {
     await writeFile(join(library, "bodies", "otro", file), await readFile(join(library, "bodies", "huertos", file)));
   }
-  const huertos = await readFile(join(library, "bodies", "huertos", "definition.ts"), "utf8");
+  const huertos = await readFile(join(library, "bodies", "huertos", "definition.json"), "utf8");
   const otro = huertos
-    .replace('shortName: "huertos"', 'shortName: "otro"')
-    .replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Tres miembros", reads: "Tresmiembros" }]');
-  assert.notEqual(otro.replace('shortName: "otro"', ""), huertos.replace('shortName: "huertos"', ""), "the test declared the fix");
-  await writeFile(join(library, "bodies", "otro", "definition.ts"), otro);
+    .replace('"shortName": "huertos"', '"shortName": "otro"')
+    .replace('"spacingFixes": []', '"spacingFixes": [{ "page": 1, "printed": "Tres miembros", "reads": "Tresmiembros" }]');
+  assert.notEqual(otro.replace('"shortName": "otro"', ""), huertos.replace('"shortName": "huertos"', ""), "the test declared the fix");
+  await writeFile(join(library, "bodies", "otro", "definition.json"), otro);
   await signRegisterWithTestPassphrase(library, "otro");
 
   const { library: built, checkReport } = await buildLibrary(library, { now: new Date(2026, 10, 28) });
@@ -186,8 +186,8 @@ test("a failed mechanical check leaves that body of law out of the Library and s
 
 test("a declared fix that matches no line of its page sets that base text aside, and says which fix", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "definition.ts", (definition) =>
-    definition.replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Cuatro miem bros", reads: "Cuatro miembros" }]'),
+  await rewrite(library, "definition.json", (definition) =>
+    definition.replace('"spacingFixes": []', '"spacingFixes": [{ "page": 1, "printed": "Cuatro miem bros", "reads": "Cuatro miembros" }]'),
   );
 
   const { library: built, checkReport } = await buildLibrary(library);
@@ -198,8 +198,8 @@ test("a declared fix that matches no line of its page sets that base text aside,
 
 test("a declared fix may only close gaps, never change a letter", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "definition.ts", (definition) =>
-    definition.replace("spacingFixes: []", 'spacingFixes: [{ page: 1, printed: "Tres miembros", reads: "Dos miembros" }]'),
+  await rewrite(library, "definition.json", (definition) =>
+    definition.replace('"spacingFixes": []', '"spacingFixes": [{ "page": 1, "printed": "Tres miembros", "reads": "Dos miembros" }]'),
   );
 
   await assert.rejects(buildLibrary(library), /"Dos miembros" is not "Tres miembros" with gaps closed/);

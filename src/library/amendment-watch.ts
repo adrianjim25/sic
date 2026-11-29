@@ -25,11 +25,10 @@
 
 import { mkdir, rename, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { BODIES_FOLDER, type Library } from "./build.ts";
 import { calendarDate } from "./calendar.ts";
-import type { BodyOfLawDefinition } from "./definition.ts";
+import { readDefinition } from "./definition-file.ts";
 import { billOfCode, codeOfBill, folded, sameMeasure, type FoundMeasure, type Legislature, type MeasureStage, type Read } from "./legislature.ts";
 import { isObject } from "./record.ts";
 import { LONGEST_FAILURE, LONGEST_MEASURE_TITLE, readWatch, readWatchFile, watchFilePath, type LastCheck, type Stage, type Watch } from "./watch.ts";
@@ -243,11 +242,12 @@ export class AmendmentWatch {
 /**
  * The words a measure's title names a body of law by on the legislature's
  * site: its definition's `measureTitles`, or else its title and the names it
- * is cited by. A definition is the tool's own code (ADR 0004).
+ * is cited by. The definition is read through the one reader (definition-file.ts).
  */
 async function measureTitlesOf(libraryDir: string, shortName: string): Promise<string[]> {
-  const module = await import(pathToFileURL(join(libraryDir, BODIES_FOLDER, shortName, "definition.ts")).href);
-  const definition: BodyOfLawDefinition = module.default;
+  const read = await readDefinition(join(libraryDir, BODIES_FOLDER, shortName));
+  if (read.kind === "refused") throw new Error(`the definition of ${shortName} is refused: ${read.problem}`);
+  const { definition } = read;
   return [...new Set(definition.measureTitles ?? [definition.title, ...definition.citedAs])];
 }
 

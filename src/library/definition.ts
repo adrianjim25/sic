@@ -4,8 +4,13 @@
 // so nothing outside a definition may know a heading word, a number form, or a
 // level of structure. test/build/definition-only.test.ts holds the code to this.
 //
-// A definition lives at <library>/bodies/<shortName>/definition.ts and
-// default-exports a BodyOfLawDefinition.
+// A definition is data, never a program (ADR 0007): it lives at
+// <library>/bodies/<shortName>/definition.json, and the one reader,
+// definition-file.ts, checks it against a fixed schema that produces the
+// BodyOfLawDefinition below. There every pattern is a string the build
+// compiles with flags of its own, and any object may carry a note. While the
+// Rules still have only a definition.ts, which default-exports a
+// BodyOfLawDefinition, the reader loads that where no definition.json exists.
 
 /** How a heading line is printed: a word, a number, a separator, then a name. */
 export interface HeadingForm {
@@ -356,7 +361,7 @@ export type CrossReferencePattern =
 interface PatternBase {
   /** The pattern's name, as the check report shows it. */
   name: string;
-  /** The naming words. Its flags are ignored: it is always run with "gu". */
+  /** The naming words. Its flags are ignored: it is always run with "dgu". */
   pattern: RegExp;
   /** At least one; each must be matched whole by the pattern and read as it says. */
   examples: readonly CrossReferenceExample[];

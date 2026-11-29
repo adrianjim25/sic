@@ -7,10 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 import { BODIES_FOLDER } from "../../src/library/build.ts";
-import type { BodyOfLawDefinition } from "../../src/library/definition.ts";
+import { readDefinition } from "../../src/library/definition-file.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SRC = join(ROOT, "src");
@@ -36,6 +36,21 @@ test("no heading word or level name from any definition appears in the tool's co
   assert.deepEqual(found, [], `these belong in a body of law's definition only:\n${found.join("\n")}`);
 });
 
+test("the build and the amendment watch load definitions only through the one reader", async () => {
+  const reader = join(SRC, "library", "definition-file.ts");
+  const found: string[] = [];
+  for (const file of (await filesUnder(SRC)).filter((f) => f.endsWith(".ts") && f !== reader)) {
+    for (const [i, line] of (await readFile(file, "utf8")).split("\n").entries()) {
+      // A definition's file named anywhere else, or a module loaded at run time, as a definition written as a program was.
+      if (/["'`]definition\.(?:json|ts)["'`]|\bimport\s*\(/u.test(line)) found.push(`${relative(ROOT, file)}:${i + 1}: ${line.trim()}`);
+    }
+  }
+  assert.deepEqual(found, [], `only ${relative(ROOT, reader)} may read a definition:\n${found.join("\n")}`);
+  for (const user of ["build.ts", "amendment-watch.ts"]) {
+    assert.match(await readFile(join(SRC, "library", user), "utf8"), /import \{[^}]*\breadDefinition\b[^}]*\} from "\.\/definition-file\.ts";/u, `${user} reads definitions through the reader`);
+  }
+});
+
 /** Each heading word and level name, with the definition that declares it. */
 async function definitionWords(): Promise<Map<string, string>> {
   const words = new Map<string, string>();
@@ -48,9 +63,10 @@ async function definitionWords(): Promise<Map<string, string>> {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     for (const folder of folders) {
-      const path = join(bodies, folder, "definition.ts");
-      const definition: BodyOfLawDefinition = (await import(pathToFileURL(path).href)).default;
-      const where = relative(ROOT, path);
+      const read = await readDefinition(join(bodies, folder));
+      assert.ok(read.kind === "read", `the definition in ${relative(ROOT, join(bodies, folder))} is read`);
+      const { definition } = read;
+      const where = relative(ROOT, join(bodies, folder));
       for (const word of [
         definition.provision.word,
         ...definition.structure.flatMap((level) => [level.word, level.name]),

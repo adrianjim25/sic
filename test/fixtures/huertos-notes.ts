@@ -59,16 +59,16 @@ export async function copyOfFixtureWithNotes(
   const folder = join(library, "bodies", "huertos");
   const baseText = join(folder, "texto.txt");
   await writeFile(baseText, change(withNotes(await readFile(baseText, "utf8"))));
-  const definition = await readFile(join(folder, "definition.ts"), "utf8");
-  if (!marksWhenSigned) await writeFile(join(folder, "definition.ts"), withoutMarks(definition));
+  const definition = await readFile(join(folder, "definition.json"), "utf8");
+  if (!marksWhenSigned) await writeFile(join(folder, "definition.json"), withoutMarks(definition));
   await signChangedBaseText(library, "huertos", baseText);
-  await writeFile(join(folder, "definition.ts"), definition);
+  await writeFile(join(folder, "definition.json"), definition);
   return library;
 }
 
 /** The fixture's definition with its declaration of marked compiler's notes taken out. */
 function withoutMarks(definition: string): string {
-  const without = definition.replace(/^\s*markedCompilersNotes:.*\n/mu, "");
+  const without = definition.replace(/^\s*"markedCompilersNotes":.*\n/mu, "");
   assert.notEqual(without, definition, "the fixture's definition declares marked compiler's notes");
   return without;
 }

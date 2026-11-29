@@ -91,7 +91,7 @@ test("a definition's written style must name the title and the section once each
     ["{title} {section}", /nothing but spaces between its parts/],
   ] as const) {
     const library = await copyOfFixture();
-    const path = join(library, "bodies", "huertos", "definition.ts");
+    const path = join(library, "bodies", "huertos", "definition.json");
     const definition = await readFile(path, "utf8");
     const changed = definition.replace('"{title} LPRA sec. {section}"', JSON.stringify(style));
     assert.notEqual(changed, definition);
@@ -102,9 +102,9 @@ test("a definition's written style must name the title and the section once each
 
 test("a definition that declares a second cite must declare at least one written style", async () => {
   const library = await copyOfFixture();
-  const path = join(library, "bodies", "huertos", "definition.ts");
+  const path = join(library, "bodies", "huertos", "definition.json");
   const definition = await readFile(path, "utf8");
-  const changed = definition.replace(/styles: \[[^\]]*\]/u, "styles: []");
+  const changed = definition.replace(/"styles": \[[^\]]*\]/u, '"styles": []');
   assert.notEqual(changed, definition);
   await writeFile(path, changed);
   await assert.rejects(buildLibrary(library), /declares a second cite with no written style/);
@@ -123,8 +123,8 @@ test("the built body of law keeps the written styles its definition declares; on
 test("two provisions of two bodies of law carrying the same cite clash though their bodies declare no written style in common", async () => {
   // Huertos accepts its cites only in the compilation's style; mercados only in the Judiciary's.
   const library = await copyOfFixtureWithMercados(["Sección 1.4.- Otra sección. (99 L.P.R.A. § 101)", "    Texto."], { into: await copyOfFixtureWithCites() });
-  await keepOnlyStyle(join(library, "bodies", "huertos", "definition.ts"), "{title} L.P.R.A. § {section}");
-  await keepOnlyStyle(join(library, "bodies", "mercados", "definition.ts"), "{title} LPRA sec. {section}");
+  await keepOnlyStyle(join(library, "bodies", "huertos", "definition.json"), "{title} L.P.R.A. § {section}");
+  await keepOnlyStyle(join(library, "bodies", "mercados", "definition.json"), "{title} LPRA sec. {section}");
   const { library: built, checkReport } = await buildLibrary(library);
   assert.deepEqual(built.bodiesOfLaw.map((b) => b.shortName), ["riego"]);
   for (const shortName of ["huertos", "mercados"]) {
@@ -136,7 +136,7 @@ test("two provisions of two bodies of law carrying the same cite clash though th
 /** Changes a fixture definition in a copy so that it declares one written style only. */
 async function keepOnlyStyle(path: string, style: string): Promise<void> {
   const definition = await readFile(path, "utf8");
-  const changed = definition.replace(/styles: \[[^\]]*\]/u, `styles: [${JSON.stringify(style)}]`);
+  const changed = definition.replace(/"styles": \[[^\]]*\]/u, `"styles": [${JSON.stringify(style)}]`);
   assert.notEqual(changed, definition);
   await writeFile(path, changed);
 }
@@ -171,7 +171,7 @@ test("a cite followed by a sentence's punctuation still names its provision", as
 test("even under a pattern that stops short of a number's end, a number that runs on links nothing, and the check report lists it", async () => {
   // The fixture's pattern refuses a number that runs on; this one, without its last guard, would take "103" of "103A".
   const withoutGuard = (definition: string) => {
-    const changed = definition.replace(/\(\?!\[\\p\{L\}\\p\{N\}\]\|\[\.-\]\[\\p\{L\}\\p\{N\}\]\)/u, "");
+    const changed = definition.replace(/\(\?!\[\\\\p\{L\}\\\\p\{N\}\]\|\[\.-\]\[\\\\p\{L\}\\\\p\{N\}\]\)/u, "");
     assert.notEqual(changed, definition, "the fixture's pattern ends with its guard");
     return changed;
   };
@@ -191,9 +191,9 @@ test("even under a pattern that stops short of a number's end, a number that run
 
 test("two provisions carrying the same numbers in a written style both bodies declare clash, though the bodies name the cite differently", async () => {
   const library = await copyOfFixtureWithMercados(["Sección 1.4.- Otra sección. (99 L.P.R.A. § 101)", "    Texto."], { into: await copyOfFixtureWithCites() });
-  const path = join(library, "bodies", "mercados", "definition.ts");
+  const path = join(library, "bodies", "mercados", "definition.json");
   const definition = await readFile(path, "utf8");
-  const changed = definition.replace('name: "L.P.R.A.",', 'name: "LPRA",');
+  const changed = definition.replace('"name": "L.P.R.A.",', '"name": "LPRA",');
   assert.notEqual(changed, definition);
   await writeFile(path, changed);
   const { library: built, checkReport } = await buildLibrary(library);
@@ -225,9 +225,9 @@ test("Norma 1 names Artículo 3 by its cite in each written style huertos declar
 test("a written style declared twice, or once more with other spacing, keeps the body of law served; two provisions with one cite still clash, named once", async () => {
   const redundant = async (change: (text: string) => string = (text) => text) => {
     const library = await copyOfFixtureWithCites(change);
-    const path = join(library, "bodies", "huertos", "definition.ts");
+    const path = join(library, "bodies", "huertos", "definition.json");
     const definition = await readFile(path, "utf8");
-    const changed = definition.replace('styles: ["{title} L.P.R.A. § {section}",', 'styles: ["{title} L.P.R.A. § {section}", " {title} L.P.R.A. § {section} ", "{title}L.P.R.A.§{section}", "{title} L.P.R.A. § {section}",');
+    const changed = definition.replace('"styles": ["{title} L.P.R.A. § {section}",', '"styles": ["{title} L.P.R.A. § {section}", " {title} L.P.R.A. § {section} ", "{title}L.P.R.A.§{section}", "{title} L.P.R.A. § {section}",');
     assert.notEqual(changed, definition);
     await writeFile(path, changed);
     return buildLibrary(library);

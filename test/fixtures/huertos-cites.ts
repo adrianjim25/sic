@@ -148,7 +148,7 @@ export async function copyOfFixtureWithCiteReference(
   changeDefinition: (definition: string) => string = (definition) => definition,
 ): Promise<string> {
   const library = await copyOfFixtureWithCites();
-  const definition = join(library, "bodies", "riego", "definition.ts");
+  const definition = join(library, "bodies", "riego", "definition.json");
   await writeFile(definition, changeDefinition(await readFile(definition, "utf8")));
   const baseText = join(library, "bodies", "riego", "texto.txt");
   const text = await readFile(baseText, "utf8");

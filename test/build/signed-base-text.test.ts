@@ -20,8 +20,8 @@ async function fixtureWithTwoBodies(): Promise<string> {
   const huertos = join(library, "bodies", "huertos");
   const otro = join(library, "bodies", "otro");
   await cp(huertos, otro, { recursive: true });
-  const definition = await readFile(join(otro, "definition.ts"), "utf8");
-  await writeFile(join(otro, "definition.ts"), definition.replace('shortName: "huertos"', 'shortName: "otro"'));
+  const definition = await readFile(join(otro, "definition.json"), "utf8");
+  await writeFile(join(otro, "definition.json"), definition.replace('"shortName": "huertos"', '"shortName": "otro"'));
   await signRegisterWithTestPassphrase(library, "otro");
   return library;
 }

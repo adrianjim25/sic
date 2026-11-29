@@ -33,7 +33,6 @@
 import { execFile } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import type { Address, ProvisionIdentity } from "./address.ts";
@@ -48,6 +47,7 @@ import type {
   SetAsideRule,
   SpacingFix,
 } from "./definition.ts";
+import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
@@ -240,8 +240,8 @@ export interface LibraryBuild {
 export const BODIES_FOLDER = "bodies";
 
 /**
- * Builds the Library from <libraryDir>/bodies/<shortName>/definition.ts and the
- * base text each definition names. A missing bodies folder is an empty Library.
+ * Builds the Library from the definition in each <libraryDir>/bodies/<shortName>
+ * folder, read through definition-file.ts, and the base text each names. A missing bodies folder is an empty Library.
  * `now` dates the mechanical check; it is the moment the build runs.
  */
 export async function buildLibrary(libraryDir: string, { now = new Date() }: { now?: Date } = {}): Promise<LibraryBuild> {
@@ -265,8 +265,13 @@ export async function buildLibrary(libraryDir: string, { now = new Date() }: { n
   const definitions = new Map<string, BodyOfLawDefinition>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
-    // A definition is the tool's own code (ADR 0004), so a wrong one stops the build.
-    const definition = await loadDefinition(dir);
+    // A definition the schema refuses serves none of its body of law's text, and says why; every other body of law is still built.
+    const read = await readDefinition(dir);
+    if (read.kind === "refused") {
+      reports.push({ shortName: folder, title: folder, file: DEFINITION_FILE, problem: read.problem, setAside: [], readAsText: [], skippedLabels: [], spacingFixes: [] });
+      continue;
+    }
+    const definition = read.definition;
     if (definition.shortName !== folder) {
       throw new BuildError(
         `The definition in ${BODIES_FOLDER}/${folder} names the body of law "${definition.shortName}"; its folder must have the same name.`,
@@ -400,12 +405,9 @@ export async function readBodyOfLawForRegister(
   shortName: string,
 ): Promise<{ kind: "read"; title: string; language: "es"; file: string; sha256: string; source: string; addresses: string[] } | { kind: "problem"; problem: string }> {
   const dir = join(libraryDir, BODIES_FOLDER, shortName);
-  let definition: BodyOfLawDefinition;
-  try {
-    definition = await loadDefinition(dir);
-  } catch (error) {
-    return { kind: "problem", problem: `No body of law ${shortName} could be loaded from ${BODIES_FOLDER}/${shortName}: ${error instanceof Error ? error.message : error}` };
-  }
+  const read = await readDefinition(dir);
+  if (read.kind === "refused") return { kind: "problem", problem: `No body of law ${shortName} could be loaded from ${BODIES_FOLDER}/${shortName}: ${read.problem}` };
+  const definition = read.definition;
   const file = basename(definition.baseText.file);
   try {
     const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
@@ -438,11 +440,6 @@ export function unitsEntered(previous: StructureUnit[], structure: StructureUnit
   const firstChange = structure.findIndex((unit, i) => !same(unit, previous[i]));
   if (firstChange === -1) return [];
   return structure.slice(firstChange).map((unit, i) => ({ unit, depth: firstChange + i }));
-}
-
-async function loadDefinition(dir: string): Promise<BodyOfLawDefinition> {
-  const module = await import(pathToFileURL(join(dir, "definition.ts")).href);
-  return module.default as BodyOfLawDefinition;
 }
 
 const run = promisify(execFile);

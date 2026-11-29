@@ -31,8 +31,8 @@ test("a base text swapped for one that does not match its signed fingerprint ser
   const library = await copyOfFixture();
   const otro = join(library, "bodies", "otro");
   await cp(join(library, "bodies", "huertos"), otro, { recursive: true });
-  const definition = await readFile(join(otro, "definition.ts"), "utf8");
-  await writeFile(join(otro, "definition.ts"), definition.replace('shortName: "huertos"', 'shortName: "otro"'));
+  const definition = await readFile(join(otro, "definition.json"), "utf8");
+  await writeFile(join(otro, "definition.json"), definition.replace('"shortName": "huertos"', '"shortName": "otro"'));
   await signRegisterWithTestPassphrase(library, "otro");
   const swapped = join(library, "bodies", "huertos", "texto.txt");
   await writeFile(swapped, (await readFile(swapped, "utf8")).replace("Tres miembros", "Dos miembros"));

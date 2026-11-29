@@ -26,7 +26,7 @@ function reportOf(build: LibraryBuild, shortName: string) {
 }
 
 async function rewrite(library: string, shortName: string, change: (text: string) => string): Promise<void> {
-  const path = join(library, "bodies", shortName, "definition.ts");
+  const path = join(library, "bodies", shortName, "definition.json");
   await writeFile(path, change(await readFile(path, "utf8")));
 }
 
@@ -54,7 +54,7 @@ test("Regla 42.1 is the source of the definitions of sentencia and resolución, 
 test("a term whose defining provision's words do not use it is left out and reported, and the body of law is still served", async () => {
   const library = await copyOfFixture();
   // Artículo 2 does not say "huerto".
-  await rewrite(library, "huertos", (d) => d.replace('definedIn: "3"', 'definedIn: "2"'));
+  await rewrite(library, "huertos", (d) => d.replace('"definedIn": "3"', '"definedIn": "2"'));
   const build = await buildLibrary(library);
   assert.deepEqual(bodyIn(build, "huertos").definedTerms, []);
   assert.deepEqual(reportOf(build, "huertos").definedTerms, {
@@ -66,7 +66,7 @@ test("a term whose defining provision's words do not use it is left out and repo
 
 test("a term whose defining provision is not in the Library is left out and reported", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "huertos", (d) => d.replace('definedIn: "3"', 'definedIn: "30"'));
+  await rewrite(library, "huertos", (d) => d.replace('"definedIn": "3"', '"definedIn": "30"'));
   const build = await buildLibrary(library);
   assert.deepEqual(bodyIn(build, "huertos").definedTerms, []);
   assert.deepEqual(reportOf(build, "huertos").definedTerms?.problems, [
@@ -76,14 +76,14 @@ test("a term whose defining provision is not in the Library is left out and repo
 
 test("a list whose term is not one of its own forms stops the build, naming the body of law and the term", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "riego", (d) => d.replace('forms: ["parcela", "parcelas"]', 'forms: ["parcelas"]'));
+  await rewrite(library, "riego", (d) => d.replace('"forms": ["parcela", "parcelas"]', '"forms": ["parcelas"]'));
   await assert.rejects(buildLibrary(library), /riego, defined term "parcela": the term must be one of its forms/);
 });
 
 test("a form given to two terms stops the build", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", (d) =>
-    d.replace('definedTerms: [', 'definedTerms: [{ term: "parcelas", forms: ["parcelas"], definedIn: "3", appliesIn: "body of law" }, '),
+    d.replace('"definedTerms": [', '"definedTerms": [{ "term": "parcelas", "forms": ["parcelas"], "definedIn": "3", "appliesIn": "body of law" }, '),
   );
   await assert.rejects(buildLibrary(library), /riego, defined term "parcela": the form "parcelas" is also a form of "parcelas"/);
 });

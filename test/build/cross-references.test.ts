@@ -7,12 +7,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { formatAddress } from "../../src/library/address.ts";
 import { buildLibrary } from "../../src/library/build.ts";
 import type { BuiltBodyOfLaw, CrossReference, Library, NumberedText } from "../../src/library/build.ts";
 import type { BodyOfLawDefinition } from "../../src/library/definition.ts";
+import { readDefinition } from "../../src/library/definition-file.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
 import { signChangedBaseText, signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
@@ -49,23 +49,23 @@ for (const [library, build] of [
 
 test("an example phrase that does not read as its definition says stops the build, naming the pattern and the phrase", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "riego", "definition.ts", (d) =>
-    d.replace('{ phrase: "Norma 3(b)", names: ["3(b)"] }', '{ phrase: "Norma 3(b)", names: ["3(c)"] }'),
+  await rewrite(library, "riego", "definition.json", (d) =>
+    d.replace('{ "phrase": "Norma 3(b)", "names": ["3(b)"] }', '{ "phrase": "Norma 3(b)", "names": ["3(c)"] }'),
   );
   await assert.rejects(buildLibrary(library), /"A norma by number"[\s\S]*"Norma 3\(b\)"[\s\S]*3\(c\)/);
 });
 
 test("an example phrase the pattern does not match whole stops the build", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "riego", "definition.ts", (d) =>
-    d.replace('{ phrase: "Norma 9", names: ["9"] }', '{ phrase: "la Norma 9", names: ["9"] }'),
+  await rewrite(library, "riego", "definition.json", (d) =>
+    d.replace('{ "phrase": "Norma 9", "names": ["9"] }', '{ "phrase": "la Norma 9", "names": ["9"] }'),
   );
   await assert.rejects(buildLibrary(library), /"A norma by number"[\s\S]*"la Norma 9"/);
 });
 
 test("a phrase declared not to be a cross-reference stops the build when a pattern finds one in it", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "riego", "definition.ts", (d) => d.replace('notCrossReferences: ["estas normas"', 'notCrossReferences: ["estas Normas 2"'));
+  await rewrite(library, "riego", "definition.json", (d) => d.replace('"notCrossReferences": ["estas normas"', '"notCrossReferences": ["estas Normas 2"'));
   await assert.rejects(buildLibrary(library), /"estas Normas 2"/);
 });
 
@@ -222,7 +222,13 @@ async function definitionsIn(library: string): Promise<BodyOfLawDefinition[]> {
   const { readdir } = await import("node:fs/promises");
   const bodies = join(library, "bodies");
   const folders = (await readdir(bodies, { withFileTypes: true })).filter((e) => e.isDirectory()).map((e) => e.name).sort();
-  return Promise.all(folders.map(async (f) => (await import(pathToFileURL(join(bodies, f, "definition.ts")).href)).default));
+  return Promise.all(
+    folders.map(async (f) => {
+      const read = await readDefinition(join(bodies, f));
+      assert.ok(read.kind === "read", `the definition of ${f} is read`);
+      return read.definition;
+    }),
+  );
 }
 
 async function rewrite(library: string, shortName: string, file: string, change: (text: string) => string): Promise<void> {
@@ -276,7 +282,7 @@ test("\"de este inciso\" names an inciso inside the one that holds the words, an
 
 test("two bodies of law cited by the same name stop the build", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "riego", "definition.ts", (d) => d.replace('citedAs: ["Reglamento de Riego"]', 'citedAs: ["Ley de Huertos Comunitarios"]'));
+  await rewrite(library, "riego", "definition.json", (d) => d.replace('"citedAs": ["Reglamento de Riego"]', '"citedAs": ["Ley de Huertos Comunitarios"]'));
   await assert.rejects(buildLibrary(library), /huertos and riego are both cited as "Ley de Huertos Comunitarios"/);
 });
 
