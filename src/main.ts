@@ -33,6 +33,7 @@ async function main(args: string[]) {
     `Built the Library from ${libraryDir}: ${count(library.bodiesOfLaw.length, "body of law", "bodies of law")}, ${count(provisions, "provision", "provisions")}.`,
   );
   for (const report of build.checkReport.bodiesOfLaw) {
+    if (report.definitionSetAside !== undefined) console.error(`${report.shortName}: ${report.definitionSetAside}`);
     if (report.problem !== undefined) console.error(`No text of ${report.shortName} is served: ${report.problem}`);
     for (const problem of report.amendments?.problems ?? []) console.error(`${report.shortName}: ${problem}`);
   }

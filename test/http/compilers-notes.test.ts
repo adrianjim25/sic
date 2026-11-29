@@ -134,5 +134,5 @@ test("the check report lists each compiler's note found inside a provision, for 
     ),
     report,
   );
-  assert.ok(report.includes("| Exposición de Motivos | front matter | 1 | from `/^EXPOSICIÓN DE MOTIVOS$/u` to the end of the page | 3 |"), report);
+  assert.ok(report.includes("| Exposición de Motivos | front matter | 1 | from `/^EXPOSICIÓN DE MOTIVOS$/` to the end of the page | 3 |"), report);
 });
