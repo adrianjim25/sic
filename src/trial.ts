@@ -11,7 +11,7 @@
 
 import { relative, resolve } from "node:path";
 
-import { describeFailure, trialBuild, writeTrialReport } from "./library/trial.ts";
+import { describeFailure, isShortName, notAShortName, trialBuild, writeTrialReport } from "./library/trial.ts";
 
 const DEFAULT_LIBRARY = "library";
 const USAGE = "Usage: npm run trial -- <short name> [library folder]";
@@ -21,10 +21,10 @@ async function main(args: string[]): Promise<number> {
   const operands = args.filter((arg) => !arg.startsWith("-"));
   if (options.length > 0 || operands.length < 1 || operands.length > 2) return usage("the trial build needs a body of law's short name, and may name the library folder");
   const [shortName, library] = operands;
-  // The short name names a folder in the library, and the report's file: it is a name, never a path.
-  if (!/^[\p{L}\p{N}_-]+$/u.test(shortName)) return usage(`not a body of law's short name: ${shortName}`);
   const libraryDir = resolve(library ?? DEFAULT_LIBRARY);
 
+  // A short name that is a path is refused, with no report written.
+  if (!isShortName(shortName)) return usage(notAShortName(shortName));
   const trial = await trialBuild(libraryDir, shortName);
   const report = await writeTrialReport(libraryDir, trial);
   if (trial.passed) console.log(`Trial build of ${shortName}: passed.`);

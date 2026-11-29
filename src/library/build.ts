@@ -615,8 +615,11 @@ interface Entry {
   structure: StructureUnit[];
   firstPage: number;
   lastPage: number;
-  /** Its paragraphs' lines, each paragraph with its first line's indent, and the indent its lines continue at when it is an inciso that hangs. */
-  paragraphs: { indent: number; lines: string[]; hangsAt?: number }[];
+  /**
+   * Its paragraphs' lines, each paragraph with its first line's indent, and the indent its lines continue at when it is
+   * an inciso that hangs; and, once it has a line, where its first line is.
+   */
+  paragraphs: { indent: number; lines: string[]; hangsAt?: number; first?: { where: string; at: PlaceInText } }[];
   /** The compiler's notes found by their marks inside it, in order. */
   compilersNotes: MarkedCompilersNote[];
   where: string;
@@ -836,8 +839,13 @@ function splitBodyOfLaw(
     const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
     const starts = opensInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
     if (starts || !last) {
-      current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}) });
-    } else last.lines.push(line.words);
+      const first = { where: where(line), at: placeOf(line) };
+      current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}), first });
+    } else {
+      // A paragraph a blank line opened has its first line now.
+      if (last.lines.length === 0) last.first = { where: where(line), at: placeOf(line) };
+      last.lines.push(line.words);
+    }
   }
   keepOpenedNotes();
   frontMatter.close();
@@ -978,16 +986,16 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
 
   const read = entry.paragraphs
     .filter(({ lines }) => lines.length > 0)
-    .map(({ indent, lines }) => {
+    .map(({ indent, lines, first }) => {
       const words = joinLines(lines);
-      return { indent, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined };
+      return { indent, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined, first: first ?? entry };
     });
   // Whether a label after paragraph `index` is the next in this inciso's sequence.
   const goesOn = (index: number, inciso: (typeof open)[number]) =>
     read.slice(index + 1).some(({ label }) => label?.positions.get(inciso.sequence) === inciso.position + 1);
 
   const paragraphs: Paragraph[] = [];
-  for (const [index, { indent, words, label }] of read.entries()) {
+  for (const [index, { indent, words, label, first }] of read.entries()) {
 
     // How far the original indents the paragraph, in steps beyond a paragraph's first line.
     const depth = layout ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep)) : 0;
@@ -1031,7 +1039,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
       // The base text skips a label, or prints one where no paragraph begins.
       // The label is read as the next in its sequence, and the skip is reported.
       level = follows(false);
-      if (level === -1) throw new BuildError(`${entry.where}: the inciso ${label.text} follows no inciso it could come after.`, entry.at);
+      if (level === -1) throw new BuildError(`${first.where}: the inciso ${label.text} follows no inciso it could come after.`, first.at);
       skipped.push({ number: entry.number, label: label.text, follows: open[level].label });
     }
     open.length = level + 1;

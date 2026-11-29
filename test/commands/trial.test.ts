@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { buildLibrary } from "../../src/library/build.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
+import { copyOfFixtureWithNotes } from "../fixtures/huertos-notes.ts";
 import { copyWithUnregisteredMercados, copyWithUnregisteredPlazas, PLAZAS_PAGES } from "../fixtures/trial.ts";
 import { runTrialCommand } from "./trial-command.ts";
 
@@ -123,6 +124,30 @@ test("a mechanical check that fails ends the trial build with a failure that giv
   assert.match(result.output, /^Page 1, line 5 of the second reading: The mechanical check failed\. .*"[^"]*deVilla[^"]*"/m);
   const report = await readFile(REPORT(library, "mercados"), "utf8");
   assert.match(report, /^- Page 1, line 5 of the second reading: The mechanical check failed\./m);
+});
+
+test("a mismatch inside a compiler's note that runs on to the next line gives that line, not the line the note opens on", async () => {
+  // Artículo 5's note opens on page 2 line 38 and closes on line 39, "enmendado por la Ley 9-2024.]"; a declared fix joins "Ley 9-2024" there.
+  const library = await copyOfFixtureWithNotes();
+  const file = join(library, "bodies", "huertos", "definition.json");
+  const definition = JSON.parse(await readFile(file, "utf8"));
+  definition.spacingFixes = [{ page: 2, printed: "Ley 9-2024", reads: "Ley9-2024" }];
+  await writeFile(file, JSON.stringify(definition, null, 2));
+
+  const result = await runTrialCommand(["huertos", library]);
+
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, /^Page 2, line 39 of the second reading: The mechanical check failed\. In the compiler's notes inside provisions, /m);
+});
+
+test("an inciso that follows none gives its own page and line, not its provision's heading", async () => {
+  // Sección 1.4 is headed on page 2 line 14, and its "(c)" opens line 15 with no "(a)" before it.
+  const library = await copyWithUnregisteredMercados({ lines: ["Sección 1.4.- Otra.", "(c) Texto."] });
+
+  const result = await runTrialCommand(["mercados", library]);
+
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, /^Page 2, line 15: .*the inciso \(c\) follows no inciso it could come after\.$/m);
 });
 
 test("a PDF in which no page has words is refused, and the trial build says it may be a scan", async () => {

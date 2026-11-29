@@ -156,7 +156,8 @@ function readAroundNotes(lines: Pick<Line, "page" | "lineOnPage" | "words">[], m
     outside.push({ text: run.slice(at, opening.index), from: at });
     const close = run.indexOf(opening.marks.closes, opening.index + opening.marks.opens.length);
     const end = close === -1 ? run.length : close + opening.marks.closes.length;
-    for (const word of wordsIn(run.slice(opening.index, end))) notes.push(wordAt(word, opening.index));
+    // Each word of a note is found at its own place: a note may run on to another line or page.
+    for (const match of run.slice(opening.index, end).matchAll(/\S+/gu)) notes.push(wordAt(match[0], opening.index + match.index));
     at = end;
   }
   // Words are found in the stretches joined as they stand, so two pieces of a word either side of a note are one word.

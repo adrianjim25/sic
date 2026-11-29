@@ -46,8 +46,18 @@ export interface TrialBuild {
   body?: BuiltBodyOfLaw;
 }
 
+/** Whether a name can be a body of law's short name: it names a folder in bodies/ and the trial's report, so it is never a path. */
+export function isShortName(name: string): boolean {
+  return /^[\p{L}\p{N}_-]+$/u.test(name);
+}
+
+export function notAShortName(name: string): string {
+  return `"${name}" is not a body of law's short name: a short name is letters, digits, "-" and "_", never a path.`;
+}
+
 /** Runs the trial build of one body of law in a library folder. It writes nothing. */
 export async function trialBuild(libraryDir: string, shortName: string, { now = new Date() }: { now?: Date } = {}): Promise<TrialBuild> {
+  if (!isShortName(shortName)) return { shortName, passed: false, failures: [{ problem: notAShortName(shortName) }] };
   let build: LibraryBuild;
   try {
     build = await buildLibrary(libraryDir, { now, trial: shortName });
@@ -108,6 +118,8 @@ export function formatTrialReport(trial: TrialBuild): string {
 
 /** Writes the trial build's report into the library folder's trial/ folder, which keeps itself out of git. Returns its path. */
 export async function writeTrialReport(libraryDir: string, trial: TrialBuild): Promise<string> {
+  // The report's file is named by the short name: one that is a path could write anywhere, as over the check report.
+  if (!isShortName(trial.shortName)) throw new Error(notAShortName(trial.shortName));
   const folder = join(libraryDir, TRIAL_FOLDER);
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, ".gitignore"), "*\n");
