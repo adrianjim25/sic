@@ -187,6 +187,16 @@ test("a reading that lacks one of two occurrences of the same phrase on the page
   assert.deepEqual(flagged[0].unfound, ["Las", "plazas", "cierran", "en", "días", "de", "fiesta."]);
 });
 
+test("two single characters the reading lacks, apart but within 20 characters of each other, are flagged, as when the alignment splits a missing \"36\"", async (t) => {
+  // The reading lacks the "3" and the "6", each alone, with matched letters between them.
+  const flagged = await flaggedWith(t, [{ image: "Se abren entre el día 3 y el día 6 del mes.", reads: "Se abren entre el día y el día del mes." }]);
+
+  assert.deepEqual(
+    flagged.map(({ page, unfound }) => [page, unfound]),
+    [[2, ["3", "6"]]],
+  );
+});
+
 test("a page ending \"Se resolverá conforme a la Regla 36.\" over the page number \"6\", whose reading lacks the \"36\", is flagged", async (t) => {
   // The page number stands centred a line below, where OCR reads it. (Far down the page, OCR drops a lone "6"; then
   // the reading's "6" can take the "6" of "36", leaving one lone "3", which no rule of two characters flags.)

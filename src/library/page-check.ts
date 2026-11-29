@@ -22,8 +22,8 @@
 // its numbers are fixed here; a definition cannot change them.
 //
 // OCR's words only raise flags (ADR 0002). They are shown on the review page,
-// marked as machine-read, and are never served, stored, written to a file or
-// given to an agent. The check depends only on the base PDF's bytes, whose
+// marked as machine-read, and are never served as the Library's text, stored,
+// written to a file or put in any answer of agent access. The check depends only on the base PDF's bytes, whose
 // signed fingerprint the caller has verified, and it is held in this process's
 // memory, never read from a file (ADR 0004). So are the lawyer's marks that a
 // flagged page was compared: the owner chose, on #80, that a restart forgets
@@ -54,12 +54,14 @@ export interface FlaggedPage {
   reading: string;
   /** What OCR read, in order, spacing kept: machine-read, for comparison only. */
   machineRead: MachineReadWord[];
-  /** That the page was too long to line up, and so is flagged whole. */
-  tooLong?: true;
+  /** Why the page is flagged whole rather than where: it was too long to line up, or OCR could not read it. */
+  whole?: string;
 }
 
-/** Where one body of law's page check stands, for the base PDF with the fingerprint asked about. */
-export type PageCheckState =
+/** Where one body of law's page check stands, for the base PDF with the fingerprint asked about, with that PDF's file name. */
+export type PageCheckState = PageCheckProgress & { file: string };
+
+type PageCheckProgress =
   | { kind: "running"; pages: number; read: number }
   | { kind: "finished"; pages: number; flagged: FlaggedPage[]; compared: ReadonlySet<number> }
   | { kind: "cannot run"; problem: string };
@@ -72,7 +74,9 @@ export const NO_SPANISH_DATA =
 /** One body of law's check, for one base PDF. */
 interface Check {
   sha256: string;
-  state: PageCheckState;
+  /** The base PDF's file name, as the review page names it. */
+  file: string;
+  state: PageCheckProgress;
   compared: Set<number>;
   ready: Promise<void>;
 }
@@ -88,13 +92,14 @@ export class PageChecks {
    * counted; the pages are read in the background. One that could not run is
    * tried again, as when Tesseract has been installed since.
    */
-  open(shortName: string, sha256: string, pdf: Buffer): Promise<void> {
+  open(shortName: string, pdf: { file: string; sha256: string; bytes: Buffer }): Promise<void> {
+    const { file, sha256, bytes } = pdf;
     const held = this.#checks.get(shortName);
     if (held && held.sha256 === sha256 && held.state.kind !== "cannot run") return held.ready;
-    const check: Check = { sha256, state: { kind: "running", pages: 0, read: 0 }, compared: new Set(), ready: Promise.resolve() };
+    const check: Check = { sha256, file, state: { kind: "running", pages: 0, read: 0 }, compared: new Set(), ready: Promise.resolve() };
     // A check of an earlier base PDF is dropped, with its marks: they count only for that PDF.
     this.#checks.set(shortName, check);
-    check.ready = this.#begin(shortName, check, pdf);
+    check.ready = this.#begin(shortName, check, bytes);
     return check.ready;
   }
 
@@ -102,7 +107,7 @@ export class PageChecks {
   stateOf(shortName: string, sha256: string): PageCheckState | undefined {
     const check = this.#checks.get(shortName);
     if (!check || check.sha256 !== sha256) return undefined;
-    return check.state.kind === "finished" ? { ...check.state, compared: new Set(check.compared) } : { ...check.state };
+    return check.state.kind === "finished" ? { ...check.state, compared: new Set(check.compared), file: check.file } : { ...check.state, file: check.file };
   }
 
   /** Marks a flagged page of the base PDF with that fingerprint as compared by the lawyer, or says why it is not. */
@@ -141,9 +146,21 @@ export class PageChecks {
     const worker = async () => {
       while (next <= pages && stillHeld()) {
         const page = next++;
-        const compared = comparePage(await readByOcr(pdf, page), readings[page - 1] ?? "");
-        if (compared.flagged) flagged.push({ page, reading: readings[page - 1] ?? "", machineRead: compared.machineRead, ...(compared.tooLong ? { tooLong: true as const } : {}) });
+        const reading = readings[page - 1] ?? "";
+        let ocr: string | undefined;
+        try {
+          ocr = await readByOcr(pdf, page);
+        } catch (error) {
+          // A page OCR cannot read fails alone, and is flagged for a look rather than passed.
+          flagged.push({ page, reading, machineRead: [], whole: `OCR could not read this page (${error instanceof Error ? error.message : error}), so it is flagged whole.` });
+        }
+        if (ocr !== undefined) {
+          const compared = comparePage(ocr, reading);
+          if (compared.flagged) flagged.push({ page, reading, machineRead: compared.machineRead, ...(compared.whole ? { whole: compared.whole } : {}) });
+        }
         running.read++;
+        // Lining up a page holds the tool's one thread; the next request is answered before the next page.
+        await new Promise((resolve) => setImmediate(resolve));
       }
     };
     const workers = Math.max(1, Math.min(4, availableParallelism() - 1));
@@ -183,7 +200,7 @@ function folded(text: string): string[] {
 }
 
 /** Lines up what OCR read on a page with the page's reading, and says whether the page is flagged and where. */
-export function comparePage(ocr: string, reading: string): { flagged: boolean; machineRead: MachineReadWord[]; tooLong?: true } {
+function comparePage(ocr: string, reading: string): { flagged: boolean; machineRead: MachineReadWord[]; whole?: string } {
   // Each word OCR read, and the spacing between, kept in order so the page shows OCR's lines.
   const pieces = ocr.trim().split(/(\s+)/).filter((piece) => piece !== "");
   const run: string[] = [];
@@ -195,7 +212,9 @@ export function comparePage(ocr: string, reading: string): { flagged: boolean; m
     }
   });
   const matched = matchedInOrder(run, folded(reading));
-  if (matched === undefined) return { flagged: true, machineRead: pieces.map((text) => ({ text, unfound: false })), tooLong: true };
+  if (matched === undefined) {
+    return { flagged: true, machineRead: pieces.map((text) => ({ text, unfound: false })), whole: "This page is too long to line up character by character, so it is flagged whole." };
+  }
 
   const unmatched = run.flatMap((_, i) => (matched[i] ? [] : [i]));
   const raising = new Set<number>();

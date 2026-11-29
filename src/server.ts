@@ -337,9 +337,10 @@ export async function serve(
       const pdf = await verifiedBasePdf(libraryDir, shortName, baseText.sha256);
       if (pdf.kind === "none") pageCheck = { kind: "none", why: `The page check cannot read the base PDF. ${pdf.why}` };
       else {
-        await pageChecks.open(shortName, baseText.sha256, pdf.bytes);
+        await pageChecks.open(shortName, { file: baseText.file, sha256: baseText.sha256, bytes: pdf.bytes });
         const state = pageChecks.stateOf(shortName, baseText.sha256);
-        if (state) pageCheck = { kind: "state", state };
+        // Another opening of the page may have started the check of a newer base PDF meanwhile.
+        pageCheck = state ? { kind: "state", state } : { kind: "none", why: "The base PDF changed while this page was being opened. Open the review page again." };
       }
     }
     send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, pageCheck, registers));
@@ -349,9 +350,7 @@ export async function serve(
   const showPageCheckProgress = async (response: ServerResponse, shortName: string, sha256: string) => {
     const state = pageChecks.stateOf(shortName, sha256);
     if (!state) return send(response, 404, "text/plain; charset=utf-8", "No page check of that base PDF is held. Open the review page again.\n");
-    const read = await readForDefinitionReview(libraryDir, shortName);
-    const file = read.kind === "review" ? read.review.baseText?.file : undefined;
-    send(response, 200, "text/html; charset=utf-8", renderPageCheck(shortName, { file: file ?? "the base PDF", sha256, isPdf: true }, { kind: "state", state }));
+    send(response, 200, "text/html; charset=utf-8", renderPageCheck(shortName, { sha256, isPdf: true }, { kind: "state", state }));
   };
 
   // A page of the base PDF the review page showed, only from bytes with the fingerprint it showed, which the lawyer signed.

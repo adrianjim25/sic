@@ -157,17 +157,15 @@ ${list("Compiler's notes found inside provisions", inText.map(({ address, page, 
  * script reads again until it ends; then every flagged page. Its words are
  * machine-read and shown for comparison only.
  */
-export function renderPageCheck(shortName: string, pdf: { file: string; sha256: string; isPdf: boolean } | undefined, pageCheck: PageCheckOnPage): string {
+export function renderPageCheck(shortName: string, pdf: { sha256: string; isPdf: boolean } | undefined, pageCheck: PageCheckOnPage): string {
   const intro = `<h2>Page check</h2>
 <p>OCR reads every page of the base PDF, and each page where it sees wording that the page's reading does not have at that place is flagged. Compare each flagged page with its reading by eye, then mark it as compared.</p>
 <p class="not-library">OCR's words are machine-read, for comparison only: they are never the Library's text, never served or given to an agent, and nothing here is kept once the tool stops.</p>`;
-  if (!pdf?.isPdf) {
-    const why = pdf ? "The base text is not a PDF, so it has no pages to check." : "The page check runs once the base PDF's signature verifies.";
-    return `<section class="page-check" id="page-check">\n${intro}\n<p class="nothing-found">${why}</p>\n</section>`;
-  }
-  if (pageCheck.kind === "none") return `<section class="page-check" id="page-check">\n${intro}\n<p class="problem">${escapeHtml(pageCheck.why)}</p>\n</section>`;
+  const saying = (className: string, words: string) => `<section class="page-check" id="page-check">\n${intro}\n<p class="${className}">${escapeHtml(words)}</p>\n</section>`;
+  if (!pdf?.isPdf) return saying("nothing-found", pdf ? "The base text is not a PDF, so it has no pages to check." : "The page check runs once the base PDF's signature verifies.");
+  if (pageCheck.kind === "none") return saying("problem", pageCheck.why);
   const { state } = pageCheck;
-  if (state.kind === "cannot run") return `<section class="page-check" id="page-check">\n${intro}\n<p class="problem">${escapeHtml(state.problem)}</p>\n</section>`;
+  if (state.kind === "cannot run") return saying("problem", state.problem);
   if (state.kind === "running") {
     return `<section class="page-check" id="page-check" data-running data-progress="${escapeHtml(pageCheckProgressPathOf(shortName, pdf.sha256))}">
 ${intro}
@@ -186,14 +184,14 @@ ${intro}
   return `<section class="page-check" id="page-check">
 ${intro}
 <p class="progress">Page check: finished. ${pages} ${pages === 1 ? "page" : "pages"} read; ${flagged.length === 0 ? "none" : flagged.length} flagged.</p>${standing}
-${flagged.map((page) => renderFlaggedPage(shortName, pdf, page, compared.has(page.page))).join("\n")}
+${flagged.map((page) => renderFlaggedPage(shortName, { file: state.file, sha256: pdf.sha256 }, page, compared.has(page.page))).join("\n")}
 </section>`;
 }
 
-function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: string }, { page, reading, machineRead, tooLong }: FlaggedPage, compared: boolean): string {
+function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: string }, { page, reading, machineRead, whole }: FlaggedPage, compared: boolean): string {
   const words = machineRead.map(({ text, unfound }) => (unfound ? `<mark class="unfound">${escapeHtml(text)}</mark>` : escapeHtml(text))).join("");
-  const why = tooLong
-    ? `<p class="label">This page is too long to line up character by character, so it is flagged whole.</p>`
+  const why = whole
+    ? `<p class="label">${escapeHtml(whole)}</p>`
     : `<p class="label">Marked: the words OCR sees that the reading does not have at that place.</p>`;
   const mark = compared
     ? `<p class="compared">Compared.</p>`
