@@ -24,9 +24,8 @@ import { join } from "node:path";
 import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
 import type { Library } from "./build.ts";
-import { CASE_LIMITS, caseDetailsOf, type CaseDetails } from "./case-details.ts";
-import { isFingerprint, KeptCopies } from "./kept-copies.ts";
-import { siteOf } from "./opinions.ts";
+import { caseDetailsOf, type CaseDetails } from "./case-details.ts";
+import { isFingerprint, KEPT_COPY_FIELDS, KeptCopies, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
 import { isObject } from "./record.ts";
 import { isCalendarDate } from "./watch.ts";
@@ -58,13 +57,6 @@ export interface Note extends Attached {
 export interface PageComparison extends Attached {
   on: string;
   wordingFingerprint: string;
-}
-
-/** Where and when an opinion's PDF was fetched, and the fingerprint of what was kept. */
-export interface KeptCopy {
-  from: string;
-  fetchedOn: string;
-  sha256: string;
 }
 
 /**
@@ -405,7 +397,7 @@ const PINNED_CASE_FIELDS = ["identity", "addressAtTheTime", "name", "citation", 
 function pinnedCaseOf(value: unknown): PinnedCase | string {
   const attached = attachedOf(value);
   if (!isObject(value) || !attached) return `does not have an "identity" and an "addressAtTheTime".`;
-  const unknown = unknownFieldOf(value, PINNED_CASE_FIELDS) ?? (isObject(value.keptCopy) ? unknownFieldOf(value.keptCopy, ["from", "fetchedOn", "sha256"]) : undefined);
+  const unknown = unknownFieldOf(value, PINNED_CASE_FIELDS) ?? (isObject(value.keptCopy) ? unknownFieldOf(value.keptCopy, KEPT_COPY_FIELDS) : undefined);
   if (unknown !== undefined) return `has a field the tool does not know: "${unknown}".`;
   const linksAsWritten = (value.courtListener === undefined || typeof value.courtListener === "string") && (value.judiciary === undefined || typeof value.judiciary === "string");
   if (!linksAsWritten) return `has a link that is not text.`;
@@ -417,9 +409,10 @@ function pinnedCaseOf(value: unknown): PinnedCase | string {
     if (value.noCopyBecause !== undefined && !isLine(value.noCopyBecause, 500)) return `has a "noCopyBecause" that is not one line.`;
     return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: null, ...(typeof value.noCopyBecause === "string" ? { noCopyBecause: value.noCopyBecause } : {}) };
   }
-  if (!isObject(kept) || !isLine(kept.from, CASE_LIMITS.link) || siteOf(kept.from) === undefined || !isCalendarDate(kept.fetchedOn) || !isFingerprint(kept.sha256)) {
+  const keptCopy = keptCopyOf(kept);
+  if (!keptCopy) {
     return `has a "keptCopy" that is neither null nor the address on the Judiciary's site or CourtListener it was fetched "from", the date "fetchedOn" and its "sha256".`;
   }
   if (value.noCopyBecause !== undefined) return `has a "keptCopy" and says why there is none.`;
-  return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy: { from: kept.from, fetchedOn: kept.fetchedOn, sha256: kept.sha256 } };
+  return { ...attached, ...details, pinnedOn: value.pinnedOn, keptCopy };
 }

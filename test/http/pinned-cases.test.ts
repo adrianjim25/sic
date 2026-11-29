@@ -19,12 +19,13 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { cardOf, unescapeHtml, visibleText } from "./cards.ts";
+import { inventedPdf } from "./opinion-pdf.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const FROM_THE_READER = (url: string) => ({ origin: new URL(url).origin, "sec-fetch-site": "same-origin" });
 
-/** An invented opinion, as small as a PDF can be and still start like one. */
-const OPINION = Buffer.from("%PDF-1.4\n% Comunidad Los Huertos v. Junta de Riego, opinión inventada\n%%EOF\n", "latin1");
+/** An invented opinion, as small as a whole PDF can be. */
+const OPINION = inventedPdf("Comunidad Los Huertos v. Junta de Riego, opinión inventada");
 const OPINION_SHA256 = createHash("sha256").update(OPINION).digest("hex");
 
 const JUDICIARY_LINK = "https://dts.poderjudicial.pr/ts/2026/2026tspr41.pdf";
@@ -187,6 +188,20 @@ test("when the site cannot supply the PDF, the case is kept with its links only 
       noCopyBecause: "the site answered 404 Not Found.",
     },
   ]);
+  await assert.rejects(readFile(join(library, "additions", "opinions")), "no copy is kept");
+});
+
+test("a PDF that arrives without its end is not kept: the case is kept with its links only, and says why", async (t) => {
+  const site = await standIn(t, { "/ts/2026/2026tspr41.pdf": Buffer.from("%PDF-1.7\ntruncated", "latin1") });
+  const { tool, library } = await toolWith(t, site);
+
+  const response = await pin(tool, "huertos 6", THE_CASE);
+  assert.equal(response.headers.get("location"), "/#huertos-6");
+  const pinned = pinnedOf(cardOf(await readerPage(tool), "huertos 6"));
+  assert.ok(
+    pinned.includes("No copy of the opinion is kept; this case has its links only. The opinion's PDF could not be fetched: the file the site sent is not a whole PDF: its end is missing or cut short."),
+    pinned,
+  );
   await assert.rejects(readFile(join(library, "additions", "opinions")), "no copy is kept");
 });
 

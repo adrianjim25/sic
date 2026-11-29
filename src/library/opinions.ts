@@ -1,9 +1,20 @@
 // Opinion files (issue #1, "Shape"; issue #24): fetches an opinion's PDF when
-// the lawyer pins a case, from the Judiciary's site or CourtListener only. It
+// the lawyer pins a case or opens a suggested case (issue #71), from the
+// Judiciary's site or CourtListener only. It
 // is one of the tool's two kinds of outside call (ADR 0001). It runs here, on
 // the lawyer's computer, never in the browser, only at the lawyer's click, and
 // the request carries only the opinion's address: no cookie, no referrer, and
 // nothing about the provision or the matter.
+//
+// A file is kept only when it arrived whole (CODING_STANDARDS.md, "A read
+// from outside is whole, or it fails"): the connection did not end early,
+// every byte an uncompressed answer announced arrived, and the file starts as
+// a PDF starts and ends as a whole PDF ends. Its last revision ends with
+// "startxref", the place where its last cross-reference section begins, and
+// "%%EOF", and that place does begin one. A revision added later and cut off
+// therefore fails, even though an earlier revision's end is still in the
+// file. No more of the PDF than that is read; the tool does not parse
+// opinions.
 //
 // Every reason a fetch fails is one short line, made from the tool's own
 // words and the address, so it can be kept in the additions file.
@@ -27,6 +38,10 @@ export const LARGEST_OPINION = 50 * 1024 * 1024;
 const LONGEST_FETCH_MS = 30_000;
 /** How many times a site may send the tool on to another address. */
 const MOST_REDIRECTS = 5;
+/** The longest stretch at a PDF's end that holds its last "startxref", its number and "%%EOF". */
+const PDF_END_WITHIN = 1024;
+/** Spaces, tabs, line breaks, form feeds and NUL bytes, which may follow a PDF's "%%EOF". */
+const AFTER_THE_END = new Set([0x20, 0x09, 0x0a, 0x0d, 0x0c, 0x00]);
 
 /** What fetching an opinion came to: its bytes and the address they came from, after any move within the two sites; or why there are none. */
 export type Fetched = { kind: "fetched"; bytes: Buffer; from: string } | { kind: "not fetched"; reason: string };
@@ -99,8 +114,12 @@ export async function fetchOpinion(address: string, standIn: URL | undefined): P
         return { kind: "not fetched", reason: `the site answered ${response.status} ${STATUS_CODES[response.status] ?? ""}`.trimEnd() + "." };
       }
       const bytes = await bodyOf(response);
-      if (bytes === undefined) return { kind: "not fetched", reason: `the file is larger than ${LARGEST_OPINION / 1024 / 1024} MB.` };
-      if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return { kind: "not fetched", reason: "what the site sent is not a PDF." };
+      if (bytes === "too large") return { kind: "not fetched", reason: `the file is larger than ${LARGEST_OPINION / 1024 / 1024} MB.` };
+      if (bytes === "cut short" || isShorterThanAnnounced(response, bytes)) {
+        return { kind: "not fetched", reason: "the site's answer was cut short: fewer bytes arrived than it said it would send." };
+      }
+      if (!bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) return { kind: "not fetched", reason: "what the site sent is not a PDF, so there is no opinion file at that address: it may be a page about the case, not the opinion itself." };
+      if (!endsAsAPdfEnds(bytes)) return { kind: "not fetched", reason: "the file the site sent is not a whole PDF: its end is missing or cut short." };
       return { kind: "fetched", bytes, from: current };
     }
     return { kind: "not fetched", reason: `the site sent the tool on more than ${MOST_REDIRECTS} times.` };
@@ -118,24 +137,63 @@ function shortened(address: string): string {
   return address.length <= LONGEST_ADDRESS_IN_A_REASON ? address : `${address.slice(0, LONGEST_ADDRESS_IN_A_REASON)}… (cut short)`;
 }
 
-/** A response's whole body, or undefined once it passes the largest size kept. */
-async function bodyOf(response: Response): Promise<Buffer | undefined> {
+/**
+ * A response's whole body; "too large" once it passes the largest size kept;
+ * or "cut short" when the connection ends before the body does. Running out
+ * of time is left to the caller, which says so.
+ */
+async function bodyOf(response: Response): Promise<Buffer | "too large" | "cut short"> {
   if (Number(response.headers.get("content-length") ?? 0) > LARGEST_OPINION) {
     await response.body?.cancel();
-    return undefined;
+    return "too large";
   }
   if (response.body === null) return Buffer.alloc(0);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let length = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return Buffer.concat(chunks);
-    length += value.length;
+    let read: ReadableStreamReadResult<Uint8Array>;
+    try {
+      read = await reader.read();
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") throw error;
+      return "cut short";
+    }
+    if (read.done) return Buffer.concat(chunks);
+    length += read.value.length;
     if (length > LARGEST_OPINION) {
       await reader.cancel().catch(() => undefined);
-      return undefined;
+      return "too large";
     }
-    chunks.push(value);
+    chunks.push(read.value);
   }
+}
+
+/**
+ * Whether fewer bytes arrived than the response's Content-Length announced.
+ * A compressed answer announces its compressed length, which says nothing of
+ * the file's, so only an answer sent as it is can be checked this way.
+ */
+function isShorterThanAnnounced(response: Response, bytes: Buffer): boolean {
+  const announced = response.headers.get("content-length");
+  const encoding = (response.headers.get("content-encoding") ?? "identity").trim().toLowerCase();
+  return announced !== null && /^\d+$/.test(announced.trim()) && encoding === "identity" && bytes.length < Number(announced);
+}
+
+/**
+ * Whether a PDF ends as a whole one does. Apart from trailing spaces, line
+ * breaks and NUL bytes, its last bytes are "startxref", a number, a line
+ * break and "%%EOF"; and the number is a place earlier in the file where a
+ * cross-reference section begins: "xref", or an object header such as
+ * "12 0 obj", which begins a cross-reference stream.
+ */
+function endsAsAPdfEnds(bytes: Buffer): boolean {
+  let end = bytes.length;
+  while (end > 0 && AFTER_THE_END.has(bytes[end - 1])) end--;
+  const start = Math.max(0, end - PDF_END_WITHIN);
+  const last = /startxref[ \t\r\n\f\0]+(\d{1,15})[ \t\f\0]*(?:\r\n|\r|\n)[ \t\f\0]*%%EOF$/.exec(bytes.subarray(start, end).toString("latin1"));
+  if (!last) return false;
+  const section = Number(last[1]);
+  if (section >= start + last.index) return false;
+  return /^[ \t\r\n\f\0]*(?:xref|\d+[ \t\r\n\f\0]+\d+[ \t\r\n\f\0]+obj)/.test(bytes.subarray(section, section + 64).toString("latin1"));
 }

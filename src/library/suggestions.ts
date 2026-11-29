@@ -16,12 +16,17 @@
 // The lawyer decides on each in the Reader, and the decision is written on the
 // suggestion, which stays in the file: a dismissed one (issue #70) is kept,
 // marked with the date, so git keeps it and the same suggestion is not shown
-// again. Only the Reader shows them: no agent answer ever carries one.
+// again. Only the Reader shows them: no agent answer ever carries one. The
+// Reader also writes what opening a suggested case came to (issue #71): the
+// kept copy of its opinion or why none could be fetched. The copy itself is
+// kept beside the pinned cases' copies (kept-copies.ts), named by its
+// fingerprint.
 
 import { formatIdentity } from "./address.ts";
 import { attachedOf, isLine, unknownFieldOf, type Attached } from "./attached.ts";
 import type { Library } from "./build.ts";
 import { CASE_LIMITS } from "./case-details.ts";
+import { KEPT_COPY_FIELDS, keptCopyOf, type KeptCopy } from "./kept-copies.ts";
 import { siteOf } from "./opinions.ts";
 import { PlainFiles, refused, type Change, type FileProblems } from "./plain-files.ts";
 import { isObject } from "./record.ts";
@@ -31,6 +36,12 @@ const SUGGESTIONS_FOLDER = "suggestions";
 
 /** The longest each field of a suggested case may be, beyond those a pinned case shares, in characters. */
 export const SUGGESTION_LIMITS = { whyItMatters: 300, citationCheck: 300, agent: 100 } as const;
+
+/** What the Reader says of a suggested case whose opinion could not be fetched: #72 accepts only a case whose opinion the lawyer has seen. */
+export const CANNOT_BE_ACCEPTED_UNSEEN = "This suggestion cannot be accepted until its opinion has been seen.";
+
+/** The longest reason a suggested case may give for having no kept copy, in characters. Every reason opinions.ts gives is far shorter. */
+const LONGEST_NO_COPY_REASON = 500;
 
 /**
  * A case an agent suggests for a provision: what identifies it, a link to its
@@ -50,6 +61,10 @@ export type SuggestedCase = Attached & {
   agent: string;
   /** When it was left, written as 2026-11-28T14:05:00.000Z. */
   leftAt: string;
+  /** The copy of the opinion kept when the lawyer opened the suggestion (issue #71). Once recorded, it is never replaced. */
+  keptCopy?: KeptCopy;
+  /** Why the opinion's PDF could not be fetched when the lawyer last opened the suggestion, while no copy is kept. */
+  noCopyBecause?: string;
   /** What the lawyer decided on it, and when; a suggestion with none waits for the lawyer. */
   decision?: Decision;
 };
@@ -64,8 +79,11 @@ export interface Decision {
   on: string;
 }
 
+/** What opening a suggested case came to: the copy of its opinion kept, or why none could be fetched. */
+export type Opened = { keptCopy: KeptCopy } | { noCopyBecause: string };
+
 /** A suggested case as an agent sends it, before it is attached to a provision and timed. */
-export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt" | "decision">;
+export type SuggestedCaseDetails = Omit<SuggestedCase, keyof Attached | "leftAt" | "keptCopy" | "noCopyBecause" | "decision">;
 
 /** The fields of a suggested case that the agent gives, in the order the file holds them. */
 const DETAIL_FIELDS = ["name", "citation", "court", "decided", "link", "whyItMatters", "citationCheck", "agent"] as const;
@@ -136,6 +154,54 @@ export class Suggestions {
     const shortName = this.held.get(identity);
     const file = shortName === undefined ? undefined : this.files.readableFor(shortName);
     return file?.cases.filter((suggested) => suggested.identity === identity && suggested.decision === undefined) ?? [];
+  }
+
+  /** The suggested case with this citation, however it is written (sameCaseKey), waiting on a provision or rule group; undefined when none waits there or the lawyer has decided on it. */
+  pendingCase(identity: string, citation: string): SuggestedCase | undefined {
+    return this.pendingCasesFor(identity).find(sameCase(identity, citation));
+  }
+
+  /**
+   * The fingerprint of every kept copy a pending suggestion names, so the
+   * copy is served while the suggestion waits. It goes through
+   * pendingCasesFor, so a suggestion that no longer waits keeps no copy served.
+   */
+  keptFingerprints(): string[] {
+    const identities = new Set(this.shortNames.flatMap((shortName) => this.files.readableFor(shortName)?.cases.map((suggested) => suggested.identity) ?? []));
+    return [...identities].flatMap((identity) => this.pendingCasesFor(identity).flatMap((suggested) => (suggested.keptCopy ? [suggested.keptCopy.sha256] : [])));
+  }
+
+  /**
+   * Records what opening a suggested case came to (issue #71). A copy already
+   * recorded is never replaced, not even by a later failure or another copy
+   * of the tool's fetch: it is the copy the lawyer saw. A copy kept clears the
+   * reason a fetch failed before. Refused when the suggestion no longer waits
+   * in its body of law's file, when the lawyer has dismissed it meanwhile
+   * (issue #70), or when its link is no longer `fetched`, the
+   * one the fetch started from: the file may have been corrected while the
+   * site was answering, and an old fetch must not pass for the new link's.
+   */
+  recordOpened(shortName: string, identity: string, citation: string, fetched: string, opened: Opened): Promise<Change> {
+    return this.files.change(shortName, (file) => {
+      const at = file.cases.findIndex(sameCase(identity, citation));
+      const found = file.cases[at];
+      if (found === undefined || this.held.get(identity) !== shortName) {
+        return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was recorded.`);
+      }
+      if (found.decision) {
+        return refused(409, `The suggestion of ${citation} was ${found.decision.made} on ${found.decision.on} while its opinion was being fetched, so what was fetched is not recorded on it.`);
+      }
+      if (found.keptCopy) return undefined;
+      if (found.link !== fetched) {
+        return refused(409, `The suggestion of ${citation} was changed while its opinion was being fetched, so what was fetched is not recorded on it. Open it again.`);
+      }
+      const { noCopyBecause: _, ...rest } = found;
+      const updated = "keptCopy" in opened ? { ...rest, keptCopy: opened.keptCopy } : { ...rest, noCopyBecause: opened.noCopyBecause };
+      const checked = suggestedCaseOf(updated);
+      if (typeof checked === "string") throw new Error(`what opening a suggested case came to was not checked before it was recorded: it ${checked}`);
+      file.cases[at] = checked;
+      return undefined;
+    });
   }
 
   /**
@@ -303,22 +369,35 @@ function parseSuggestionsFile(text: string): SuggestionsFile | string {
   return file;
 }
 
-const SUGGESTED_CASE_FIELDS = ["identity", "addressAtTheTime", ...DETAIL_FIELDS, "leftAt", "decision"];
+const SUGGESTED_CASE_FIELDS = ["identity", "addressAtTheTime", ...DETAIL_FIELDS, "leftAt", "keptCopy", "noCopyBecause", "decision"];
 
 /** A suggested case as the file holds it, or what is wrong with it, said after "case 1 in "cases"". */
 function suggestedCaseOf(value: unknown): SuggestedCase | string {
   const attached = attachedOf(value);
   if (!isObject(value) || !attached) return `does not have an "identity" and an "addressAtTheTime".`;
-  const unknown = unknownFieldOf(value, SUGGESTED_CASE_FIELDS);
+  const unknown = unknownFieldOf(value, SUGGESTED_CASE_FIELDS) ?? (isObject(value.keptCopy) ? unknownFieldOf(value.keptCopy, KEPT_COPY_FIELDS) : undefined);
   if (unknown !== undefined) return `has a field the tool does not know: "${unknown}".`;
   if (!DETAIL_FIELDS.every((name) => typeof value[name] === "string")) return `has a field that is not text.`;
   const details = suggestedCaseDetailsOf((name) => value[name]);
   if (typeof details === "string") return `cannot be read: ${details}`;
   if (!isTimestamp(value.leftAt)) return `does not have the moment it was left, "leftAt", written as 2026-11-28T14:05:00.000Z.`;
-  if (value.decision === undefined) return { ...attached, ...details, leftAt: value.leftAt };
-  const decision = decisionOf(value.decision);
-  if (!decision) return `has a "decision" the tool does not know: it is not "dismissed" with the date it was made, written as 2026-11-29.`;
-  return { ...attached, ...details, leftAt: value.leftAt, decision };
+  const suggested: SuggestedCase = { ...attached, ...details, leftAt: value.leftAt };
+  if (value.keptCopy !== undefined) {
+    const keptCopy = keptCopyOf(value.keptCopy);
+    if (!keptCopy) return `has a "keptCopy" that is not the address on the Judiciary's site or CourtListener it was fetched "from", the date "fetchedOn" and its "sha256".`;
+    if (value.noCopyBecause !== undefined) return `has a "keptCopy" and says why there is none.`;
+    suggested.keptCopy = keptCopy;
+  }
+  if (value.noCopyBecause !== undefined) {
+    if (!isLine(value.noCopyBecause, LONGEST_NO_COPY_REASON)) return `has a "noCopyBecause" that is not one line, up to ${LONGEST_NO_COPY_REASON} characters.`;
+    suggested.noCopyBecause = value.noCopyBecause;
+  }
+  if (value.decision !== undefined) {
+    const decision = decisionOf(value.decision);
+    if (!decision) return `has a "decision" the tool does not know: it is not "dismissed" with the date it was made, written as 2026-11-29.`;
+    suggested.decision = decision;
+  }
+  return suggested;
 }
 
 /** A decision as the file holds it, or undefined when it is not one the tool knows. */

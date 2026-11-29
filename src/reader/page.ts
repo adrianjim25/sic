@@ -60,7 +60,8 @@ import { LONGEST_NOTE, LONGEST_REASON, NOT_VOUCHED_FOR, noteFingerprintOf, type 
 import { CASE_LIMITS } from "../library/case-details.ts";
 import { siteOf } from "../library/opinions.ts";
 import type { FileProblems } from "../library/plain-files.ts";
-import type { SuggestedCase, Suggestions } from "../library/suggestions.ts";
+import { CANNOT_BE_ACCEPTED_UNSEEN, type SuggestedCase, type Suggestions } from "../library/suggestions.ts";
+import type { KeptCopy } from "../library/kept-copies.ts";
 
 /**
  * The superseded notice of every served provision and rule group that a law
@@ -257,16 +258,20 @@ const backToReader = `<p><a href="/">Back to the Reader</a></p>`;
 
 /** The answer to a change to the lawyer's additions that was refused: why, and the way back to the card. */
 export function renderAdditionAnswer(message: string, back: Address | undefined, registers: RegisterLine[], draft?: string): string {
-  const link = back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
+  const link = backToCard(back);
   // A note the lawyer typed is shown back, so a refused change never loses it.
   const typed = draft === undefined || draft.trim() === "" ? "" : `\n<p>What you typed, to copy before you go back:</p>\n<pre class="draft">${escapeHtml(draft)}</pre>`;
   return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>${typed}\n${link}`, registers);
 }
 
-/** The answer to a decision on a suggestion that was refused (issue #70): why, and the way back to the card it was on. */
+/** The answer to opening a suggested case (issue #71) or a decision on a suggestion (issue #70) that was refused: why, and the way back to the card it was on. */
 export function renderSuggestionAnswer(message: string, back: Address | undefined, registers: RegisterLine[]): string {
-  const link = back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
-  return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${link}`, registers);
+  return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${backToCard(back)}`, registers);
+}
+
+/** The link from an answer back to the card it came from, or to the Reader when there is none. */
+function backToCard(back: Address | undefined): string {
+  return back === undefined ? backToReader : `<p><a href="/#${escapeHtml(encodeURIComponent(anchorOf(back)))}">Back to the card</a></p>`;
 }
 
 function linkTo(body: BuiltBodyOfLaw, numbered: NumberedText): string {
@@ -746,10 +751,12 @@ ${list}
  * One suggested case in a tray: marked as an agent's and unchecked, by whom
  * and when, where it was left if a renumbering has moved its provision since,
  * the case and the link to its opinion, and the agent's own words on why it
- * matters and on CourtListener's citation check. Its one button dismisses it
- * (issue #70), naming it as the file does: its provision and its citation.
+ * matters and on CourtListener's citation check. Then `opening`: its kept
+ * copy of the opinion, or the form that opens it (issue #71). Last, the
+ * button that dismisses it (issue #70), naming it as the file does: its
+ * provision and its citation.
  */
-function renderSuggestedCase(suggested: SuggestedCase, addressToday: string): string {
+function renderSuggestedCase(suggested: SuggestedCase, addressToday: string, opening: string): string {
   const moved =
     suggested.addressAtTheTime === addressToday ? "" : `\n<div class="left-on">Left on ${escapeHtml(suggested.addressAtTheTime)}, which is ${escapeHtml(addressToday)} today.</div>`;
   const site = siteOf(suggested.link) === "judiciary" ? "The opinion on the Judiciary's site" : "The opinion on CourtListener";
@@ -758,6 +765,7 @@ function renderSuggestedCase(suggested: SuggestedCase, addressToday: string): st
 <div class="case"><span class="case-name">${escapeHtml(suggested.name)}</span>, <span class="citation">${escapeHtml(suggested.citation)}</span> (<span class="court">${escapeHtml(suggested.court)}</span>, <time datetime="${escapeHtml(suggested.decided)}">${escapeHtml(suggested.decided)}</time>) <a href="${escapeHtml(suggested.link)}" target="_blank" rel="noopener noreferrer">${site}</a></div>
 <div class="why">Why it matters, as the agent says: ${escapeHtml(suggested.whyItMatters)}</div>
 <div class="citation-check">CourtListener's citation check, as the agent reports it: ${escapeHtml(suggested.citationCheck)}</div>
+${opening}
 <form class="dismiss-suggestion" method="post" action="/suggestions/dismiss"><input type="hidden" name="identity" value="${escapeHtml(suggested.identity)}"><input type="hidden" name="citation" value="${escapeHtml(suggested.citation)}"><button type="submit" title="Keeps it in the suggestions file, marked as dismissed with today's date, and stops showing it">Dismiss</button></form>
 </li>`;
 }
@@ -961,23 +969,50 @@ ${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}
       const because = pinned.noCopyBecause !== undefined ? ` The opinion's PDF could not be fetched: ${escapeHtml(pinned.noCopyBecause)}` : "";
       copy = `<div class="kept-none">No copy of the opinion is kept; this case has its links only.${because}</div>`;
     } else {
-      const { from, fetchedOn, sha256 } = pinned.keptCopy;
-      const href = `/opinion/${sha256}.pdf`;
-      const state = this.additions.keptCopies.stateOf(sha256);
-      const fetched = `Kept copy fetched on ${escapeHtml(fetchedOn)} from <span class="kept-from">${escapeHtml(from)}</span>, with the fingerprint <code class="fingerprint">${sha256}</code>.`;
-      if (state === "matches") {
-        copy = `<div class="kept">${fetched} <a href="${href}" target="_blank" rel="noopener">Open the kept copy</a></div>
-<details class="kept-copy"${this.shown === sha256 ? " open" : ""}><summary>Show it here</summary><iframe src="${href}" loading="lazy" title="${escapeHtml(`The kept copy of ${pinned.name}`)}"></iframe></details>`;
-      } else {
-        const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[state];
-        copy = `<div class="kept problem">${fetched} The kept copy ${what}, so it is not shown: it may not be the copy you saw. Restore it from git. The links above still open the opinion on its site.</div>`;
-      }
+      copy = this.renderKeptCopy(pinned.keptCopy, pinned.name, "The links above still open the opinion on its site.");
     }
     return `<li class="pinned-case"><span class="case-name">${escapeHtml(pinned.name)}</span>, <span class="citation">${escapeHtml(pinned.citation)}</span> (<span class="court">${escapeHtml(pinned.court)}</span>, <time datetime="${escapeHtml(pinned.decided)}">${escapeHtml(pinned.decided)}</time>)
 <span class="holds">${escapeHtml(pinned.holds)}</span>
 <span class="case-links">${caseLinks.join(" · ")}</span>
 ${copy}
 <div class="not-vouched">${NOT_VOUCHED_FOR}</div></li>`;
+  }
+
+  /**
+   * A kept copy of an opinion, a pinned case's or a suggested case's: where
+   * and when it was fetched and its fingerprint, and the copy itself, shown
+   * here, open when it was just fetched. A copy that no longer matches its
+   * fingerprint is not shown, and `stillOpen` says where the opinion can
+   * still be read.
+   */
+  private renderKeptCopy({ from, fetchedOn, sha256 }: KeptCopy, name: string, stillOpen: string): string {
+    const href = `/opinion/${sha256}.pdf`;
+    const state = this.additions.keptCopies.stateOf(sha256);
+    const fetched = `Kept copy fetched on ${escapeHtml(fetchedOn)} from <span class="kept-from">${escapeHtml(from)}</span>, with the fingerprint <code class="fingerprint">${sha256}</code>.`;
+    if (state === "matches") {
+      return `<div class="kept">${fetched} <a href="${href}" target="_blank" rel="noopener">Open the kept copy</a></div>
+<details class="kept-copy"${this.shown === sha256 ? " open" : ""}><summary>Show it here</summary><iframe src="${href}" loading="lazy" title="${escapeHtml(`The kept copy of ${name}`)}"></iframe></details>`;
+    }
+    const what = { changed: "no longer matches the fingerprint recorded when it was fetched", missing: "is missing from the additions folder", unreadable: "could not be read" }[state];
+    return `<div class="kept problem">${fetched} The kept copy ${what}, so it is not shown: it may not be the copy you saw. Restore it from git. ${stillOpen}</div>`;
+  }
+
+  /**
+   * What opening a suggested case shows in its tray (issue #71): its kept
+   * copy once one is kept; why the opinion could not be fetched, and that the
+   * suggestion cannot be accepted until it has been seen, with the button to
+   * try again; or, before it is opened, the button that opens it.
+   */
+  private renderOpening(suggested: SuggestedCase, identity: string): string {
+    if (suggested.keptCopy) return this.renderKeptCopy(suggested.keptCopy, suggested.name, `The link above still opens the opinion on its site. ${CANNOT_BE_ACCEPTED_UNSEEN}`);
+    const form = (label: string) =>
+      `<form class="open-suggestion" method="post" action="/suggestions/open"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="citation" value="${escapeHtml(suggested.citation)}"><button type="submit">${label}</button></form>`;
+    if (suggested.noCopyBecause !== undefined) {
+      return `<div class="kept-none problem">The opinion's PDF could not be fetched: ${escapeHtml(suggested.noCopyBecause)} ${CANNOT_BE_ACCEPTED_UNSEEN} Try again, dismiss it, or read the opinion elsewhere and pin the case by hand.</div>
+${form("Try again")}`;
+    }
+    return `<div class="open-explained">Opening fetches the opinion's PDF from the link above and keeps it here with this suggestion. Only the opinion's address is sent.</div>
+${form("Open the opinion")}`;
   }
 
   /**
@@ -993,8 +1028,11 @@ ${copy}
     if (pending.length === 0) return "";
     this.waiting.count += pending.length;
     this.waiting.first ??= numbered.address;
-    const items = pending.map((suggested) => renderSuggestedCase(suggested, formatAddress(numbered.address)));
-    return `<details class="suggestions" data-whose="agent">
+    const identity = formatIdentity(numbered.identity);
+    const items = pending.map((suggested) => renderSuggestedCase(suggested, formatAddress(numbered.address), this.renderOpening(suggested, identity)));
+    // Open on the page shown just after a suggestion in it was opened, so its kept copy shows beside the provision.
+    const open = pending.some((suggested) => suggested.keptCopy !== undefined && suggested.keptCopy.sha256 === this.shown);
+    return `<details class="suggestions" data-whose="agent"${open ? " open" : ""}>
 <summary>Suggestions from agents, unchecked (${pending.length})</summary>
 <div class="suggestions-explained">The tool did not check these cases. CourtListener's coverage of Puerto Rico has gaps, so “not found” does not show that a case is invented. Open the opinion itself before you rely on one.</div>
 <ul>
