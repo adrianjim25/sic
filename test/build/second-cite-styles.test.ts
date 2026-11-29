@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { buildLibrary } from "../../src/library/build.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
 import { copyOfFixtureWithMercados } from "../fixtures/mercados-copy.ts";
-import { NUMBERS_RUNNING_ON, copyOfFixtureWithCiteReference, copyOfFixtureWithCites, norma1Naming } from "../fixtures/huertos-cites.ts";
+import { NAMED_IN_EACH_STYLE, NUMBERS_RUNNING_ON, TITLES_RUNNING_ON, copyOfFixtureWithCiteReference, copyOfFixtureWithCites, norma1Naming } from "../fixtures/huertos-cites.ts";
 
 test("a cross-reference that names a provision of another body of law by its second cite resolves to it, on the cite's own words", async () => {
   const { library, checkReport } = await buildLibrary(await copyOfFixtureWithCiteReference());
@@ -199,4 +199,25 @@ test("two provisions carrying the same numbers in a written style both bodies de
   const { library: built, checkReport } = await buildLibrary(library);
   assert.deepEqual(built.bodiesOfLaw.map((b) => b.shortName), ["riego"]);
   assert.match(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.problem ?? "", /huertos 1 and mercados 1\.4 would carry the same L\.P\.R\.A\. cite/);
+});
+
+test("a title number that is the end of a longer number, as 1.99 or 1-99, names no provision by cite, and huertos 3 is referred to by nothing", async () => {
+  for (const cite of TITLES_RUNNING_ON) {
+    const { provision, huertos3, report } = await norma1(cite);
+    assert.deepEqual(linkedFrom(provision), [], cite);
+    assert.deepEqual(report?.crossReferences?.citesNotHeld?.map((c) => c.from), ["riego 1"], cite);
+    assert.ok(huertos3, "huertos 3 is built");
+  }
+});
+
+test("Norma 1 names Artículo 3 by its cite in each written style huertos declares, with the spacing it permits", async () => {
+  for (const cite of NAMED_IN_EACH_STYLE) {
+    const { provision } = await norma1(cite);
+    assert.deepEqual(linkedFrom(provision), ["huertos 3"], cite);
+    assert.deepEqual(
+      provision?.crossReferences.map((r) => r.words),
+      [cite],
+      cite,
+    );
+  }
 });

@@ -14,7 +14,7 @@ import { formatAddress } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import { BuildError } from "./build.ts";
 import type { BodyOfLawDefinition, CrossReferencePattern, IncisoForm } from "./definition.ts";
-import { findByCite, numberRunsOn } from "./second-cite.ts";
+import { findByCite, numberRunsInto, numberRunsOn } from "./second-cite.ts";
 
 /** Where words sit in a provision: the paragraph, counted from 0 in its text, and the words' offsets in that paragraph. */
 export interface Place {
@@ -442,9 +442,11 @@ class HeldBody {
  */
 function byCite(match: Match, base: { words: string; at: Place; pattern: string }, paragraph: number, text: string, bodies: readonly BuiltBodyOfLaw[]): CrossReference {
   const cite = match.groups.cite ?? { text: match.words, start: match.start };
-  // A pattern that stops short of the end of a number, as at "103" of "103A", names no provision that carries 103.
+  // A pattern that starts after the start of a number, as at "99" of "1.99", or stops short of its end, as at "103" of
+  // "103A", names no provision that carries 99 or 103: the words write other numbers.
+  const runsInto = numberRunsInto(text.slice(0, cite.start));
   const runsOn = numberRunsOn(text.slice(cite.start + cite.text.length));
-  if (runsOn !== undefined) return { ...base, kind: "cite not held", cite: cite.text + runsOn };
+  if (runsInto !== undefined || runsOn !== undefined) return { ...base, kind: "cite not held", cite: `${runsInto ?? ""}${cite.text}${runsOn ?? ""}` };
   const found = findByCite(bodies, cite.text);
   if (found?.kind !== "found") return { ...base, kind: "cite not held", cite: cite.text };
   const at = { paragraph, start: cite.start, end: cite.start + cite.text.length };

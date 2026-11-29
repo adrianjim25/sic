@@ -12,7 +12,9 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 
 import {
   CITES_NOT_HELD,
+  NAMED_IN_EACH_STYLE,
   NUMBERS_RUNNING_ON,
+  TITLES_RUNNING_ON,
   RESPACED_CITES,
   UNDECLARED_STYLES,
   WRITTEN_CITES,
@@ -192,8 +194,8 @@ test("words far longer than any cite reach nothing, at once, by jump or by agent
   assert.ok(Date.now() - started < 5_000, `answered in ${Date.now() - started} ms`);
 });
 
-test("a number that runs on past a held section links to nothing, and adds nothing to that provision's \"Referred to by\"", async (t) => {
-  for (const cite of NUMBERS_RUNNING_ON) {
+test("a number that runs on past a held section or title links to nothing, and adds nothing to that provision's \"Referred to by\"", async (t) => {
+  for (const cite of [...NUMBERS_RUNNING_ON, ...TITLES_RUNNING_ON]) {
     const other = await startTool(await copyOfFixtureWithCiteReference(norma1Naming(cite)));
     t.after(() => other.stop());
     const riego = await (await fetch(new URL("/?body=riego", other.url))).text();
@@ -212,4 +214,19 @@ test("words in no declared style, typed in the jump box, are not described as a 
     page.includes("“99 LPRA § 103” is not a provision number in Reglamento de Riego de los Huertos de Villa Inventada, an address, or a second cite in a written style the Library accepts. The Reader has not moved."),
     page,
   );
+});
+
+test("a cross-reference by cite in each written style links to its provision, which lists it in \"Referred to by\"", async (t) => {
+  for (const cite of NAMED_IN_EACH_STYLE) {
+    const other = await startTool(await copyOfFixtureWithCiteReference(norma1Naming(cite)));
+    t.after(() => other.stop());
+    const riego = await (await fetch(new URL("/?body=riego", other.url))).text();
+    const link = /<a\b[^>]*class="xref"[^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/.exec(cardOf(riego, "riego 1"));
+    assert.equal(link?.[2], cite);
+    assert.match(link?.[1] ?? "", /#huertos-3$/, cite);
+    const huertos = await (await fetch(new URL("/", other.url))).text();
+    const referredTo = /<div\b[^>]*class="referred-to-by"[^>]*>([\s\S]*?)<\/div>/.exec(cardOf(huertos, "huertos 3"));
+    assert.ok(visibleText(referredTo?.[1] ?? "").includes(`Norma 1`), cite);
+    assert.ok(visibleText(referredTo?.[1] ?? "").includes(cite.replace(/\s+/g, " ")), cite);
+  }
 });

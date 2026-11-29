@@ -85,7 +85,7 @@ Found by the definition's fixed patterns. Every example phrase was run through i
 - An inciso named by label (incisos here): "incisos (a) y (b)"
 - The inciso before (inciso before): "inciso anterior"
 - A norma named before (points back): "dicha norma"
-- An article of the Ley de Huertos by its L.P.R.A. cite (second cite): "99 L.P.R.A. sec. 103"
+- An article of the Ley de Huertos by its L.P.R.A. cite (second cite): "99 L.P.R.A. § 103", "99 L.P.R.A. sec. 103", "99 LPRA sec. 103"
 - The Reglas de Evidencia (body of law): "Reglas de Evidencia"
 
 No pattern finds anything in: "estas normas", "esta norma".

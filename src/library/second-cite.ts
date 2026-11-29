@@ -137,6 +137,17 @@ export function numberRunsOn(after: string): string | undefined {
   return /^(?:[\p{L}\p{N}]|[.\-](?=[\p{L}\p{N}]))+/u.exec(after)?.[0];
 }
 
+/**
+ * Whether the words right before a cite run into its first number, as "1."
+ * or "1-" or "A-" run into "99" in "1.99", "1-99" and "A-99", or a letter or
+ * digit touches it: then the words write another number, and name no
+ * provision whose cite has title 99. A space, an opening bracket or the
+ * start of the words does not run into it.
+ */
+export function numberRunsInto(before: string): string | undefined {
+  return /[\p{L}\p{N}](?:[\p{L}\p{N}]|[.\-](?=[\p{L}\p{N}]))*[.\-]?$/u.exec(before)?.[0];
+}
+
 /** A written style in pieces. Its words keep no spaces: spacing is forgiven between any two of their characters. */
 function piecesOf(style: string): Piece[] {
   return style
