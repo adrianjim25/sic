@@ -6,7 +6,7 @@ What the last Library build did to each base text. The tool writes this file at 
 
 Signed fingerprint: SHA-256 1502b6ede6639914dbe2fafc696a09e12a4adeaef21c6c284cdd3e6493e2615a, signed on 2026-11-28; the file matches it.
 
-Amendment register: no. 1, signed on 2026-11-28. It names this base text's fingerprint, and its identity history holds 334 provision identities, which match the provisions found.
+Amendment register: no. 2, signed on 2026-11-29. It names this base text's fingerprint, and its identity history holds 334 provision identities, which match the provisions found.
 
 Laws it enters, latest last. What a law the base text does not include touches is served as superseded, or with no wording, until its operation is approved:
 
@@ -30,7 +30,7 @@ Operations applied by hand, each approved by the lawyer against the law's scan. 
 
 Read with: poppler pdftotext 26.10.0, -layout -enc UTF-8
 
-Mechanical check: passed on 2026-11-28, against poppler pdftotext 26.10.0, -raw -remove-hyphens none -enc UTF-8.
+Mechanical check: passed on 2026-11-29, against poppler pdftotext 26.10.0, -raw -remove-hyphens none -enc UTF-8.
 
 Lines set aside by the definition's declared rules, never part of a provision:
 

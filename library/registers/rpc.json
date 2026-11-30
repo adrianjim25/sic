@@ -1,7 +1,7 @@
 {
   "bodyOfLaw": "rpc",
-  "number": 1,
-  "signedOn": "2026-11-28",
+  "number": 2,
+  "signedOn": "2026-11-29",
   "baseTexts": {
     "es": {
       "file": "reglas-de-procedimiento-civil-marzo-2023.es.pdf",
@@ -441,5 +441,9 @@
     "rpc 73 from compilacion-2023",
     "rpc 74 from compilacion-2023"
   ],
-  "signature": "eg4w639WekNjajIJIdMvbpM6fl6+A4UnifOZRQEBf2QRaioGLScsnz1QsAvNbuc+TfEyN5VKnduB/L90B27fDA=="
+  "definition": {
+    "file": "definition.json",
+    "sha256": "d0aa85bf7677e9ddd1d51d51d81f1eb06689c95e7e91752a49413c7ba215e692"
+  },
+  "signature": "ABqRVWNLOtuCRdvupQV5//KU1kWhXiiXtwhhNZkuNWt9J8j3mIIb3ocHZwfKde27PIyyhiy/m+cvoFZVK6THCw=="
 }
