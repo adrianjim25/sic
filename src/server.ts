@@ -21,7 +21,9 @@
 // On a definition's review page the lawyer marks each page the page check
 // flagged as compared (issue #89): that mark is held in this process's memory
 // only, by the owner's choice on #80, and is refused unless it comes from the
-// Reader's own pages like every other write.
+// Reader's own pages like every other write. On the same page the lawyer signs
+// the body of law's amendment register with the passphrase (issue #90), as an
+// approval is made on a record's review page.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -43,9 +45,10 @@ import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
-import { basePdfPage, bodiesToReview, readForDefinitionReview, verifiedBasePdf } from "./library/definition-review.ts";
+import { basePdfPage, bodiesToReview, readForDefinitionReview, registerToSignFromReview, verifiedBasePdf } from "./library/definition-review.ts";
+import { signRegister } from "./library/register.ts";
 import { PageChecks } from "./library/page-check.ts";
-import { definitionReviewPathOf, flaggedPageAnchorOf, renderDefinitionReviewPage, renderPageCheck, type PageCheckOnPage } from "./reader/definition-review.ts";
+import { definitionReviewPathOf, flaggedPageAnchorOf, renderDefinitionReviewPage, renderPageCheck, renderSigningAnswer, type PageCheckOnPage } from "./reader/definition-review.ts";
 import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
@@ -161,6 +164,15 @@ export async function serve(
         return;
       }
       void markPageCompared(request, response, markingPage[1]);
+      return;
+    }
+    const signing = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/sign$/.exec(target.pathname);
+    if (signing) {
+      if (request.method !== "POST") {
+        response.writeHead(405, { allow: "POST" }).end();
+        return;
+      }
+      void signOnReviewPage(request, response, signing[1]);
       return;
     }
     const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add)$/.exec(target.pathname);
@@ -416,6 +428,53 @@ export async function serve(
     } catch (error) {
       console.error(`Marking a page of ${shortName} as compared failed: ${error instanceof Error ? error.message : error}`);
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The page could not be marked.\n");
+      else response.destroy();
+    }
+  };
+
+  /**
+   * Signs a body of law's amendment register from its definition's review
+   * page (issue #90, ADR 0007), with the definition's fingerprint in it. It is
+   * signed only over the definition, base text and register the page showed,
+   * once the page check of that base PDF has finished with every flagged page
+   * compared, and the trial build of those bytes passed. The passphrase is held
+   * in memory for this one request and is never written down, logged or put
+   * into an answer. The body of law is served at the next start.
+   */
+  const signOnReviewPage = async (request: IncomingMessage, response: ServerResponse, shortName: string) => {
+    const refuse = (status: number, message: string) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message: `${message} Nothing was signed.` }, registers));
+    try {
+      if (!fromTheReader(request)) {
+        request.resume();
+        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was signed.\n");
+      }
+      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+        request.resume();
+        return refuse(415, "The signing did not come from the review page's form.");
+      }
+      const form = await formOf(request);
+      if (form === undefined) return refuse(413, "The signing sent more than the review page's form holds.");
+      const shown = { definition: form.get("definition") ?? "", baseText: form.get("pdf") ?? "", register: form.get("register") ?? "" };
+      // A page check held for the base PDF shown is asked first, as it answers at once; the trial build takes longer.
+      const checkHeld = pageChecks.stateOf(shortName, shown.baseText) !== undefined;
+      const early = checkHeld ? pageChecks.refusalToSign(shortName, shown.baseText) : undefined;
+      if (early !== undefined) return refuse(409, early);
+      const read = await registerToSignFromReview(libraryDir, shortName, shown);
+      if (read.kind === "not offered") return send(response, 404, "text/plain; charset=utf-8", "No definition of that body of law is offered for review. Nothing was signed.\n");
+      if (read.kind === "refused") return refuse(409, read.why);
+      // A base text that is not a PDF has no pages to check.
+      const notChecked = read.isPdf ? pageChecks.refusalToSign(shortName, shown.baseText) : undefined;
+      if (notChecked !== undefined) return refuse(409, notChecked);
+      const passphrase = form.get("passphrase") ?? "";
+      if (passphrase === "") return refuse(400, "No passphrase was typed.");
+      const outcome = await signRegister(libraryDir, read.register, passphrase);
+      if (outcome.kind === "refused") return refuse(403, outcome.reason);
+      const message = `Signed amendment register no. ${read.register.number} of ${shortName}. It is in ${relative(libraryDir, outcome.path)}; commit it. The body of law is served when the tool is next started.`;
+      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message }, registers));
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The register could not be signed. Nothing was signed.\n");
       else response.destroy();
     }
   };

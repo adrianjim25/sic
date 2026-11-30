@@ -101,8 +101,15 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   const { draft } = read;
   const body = await readBodyOfLawForRegister(libraryDir, shortName);
   if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
+  // A definition the register names was reviewed on the review page, which alone vouches for a new one (ADR 0007). It is
+  // kept while definition.json still has its fingerprint, and never dropped; issue #92 checks the base text too.
+  if (draft.definition !== undefined && draft.definition.sha256 !== body.definitionSha256) {
+    return refuse(
+      `registers/${shortName}.json names the definition it was signed over, and definition.json has changed since: its SHA-256 fingerprint is ${body.definitionSha256}, and the register names ${draft.definition.sha256}. Sign it again on the definition's review page, /definition-review/${shortName} in the Reader. Nothing was signed.`,
+    );
+  }
 
-  const register = registerToSign(draft, shortName, body, calendarDate(new Date()));
+  const register = { ...registerToSign(draft, shortName, body, calendarDate(new Date())), ...(draft.definition ? { definition: draft.definition } : {}) };
   const history = readThroughHistory(register, body.language, body.addresses, body.source);
   if (history.kind === "problem") return refuse(`${history.problem} Nothing was signed.`);
 
@@ -115,6 +122,7 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
       `Signing the amendment register of ${shortName} (${body.title})`,
       `  Register number: ${register.number}, signed on ${register.signedOn}`,
       `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}`,
+      ...(register.definition ? [`  Definition: ${register.definition.file}, SHA-256 fingerprint ${register.definition.sha256}, as reviewed on the review page`] : []),
       `  Provision identities: ${register.identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
       laws.length === 0 ? "  Laws: none" : `  Laws (${laws.length}), latest last:\n${laws.join("\n")}`,
     ]

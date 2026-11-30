@@ -8,8 +8,9 @@
 // OCR's unfound words marked, and a mark the lawyer sets once it is compared;
 // what the check report lists for the lawyer to check; the outside references, counted by body of law; the
 // fingerprints of the definition and the base PDF; and the register as it
-// will be signed. Nothing on it is served, and it writes no file: a page's
-// mark is held in the running tool's memory only.
+// will be signed, with the form where the lawyer signs it (issue #90). Nothing
+// on it is served. A page's mark is held in the running tool's memory only;
+// signing writes the register, and nothing else.
 
 import type { BaseTextReport, HeadingFound } from "../library/build.ts";
 import type { DefinitionUnderReview } from "../library/definition-review.ts";
@@ -48,6 +49,11 @@ export function pageComparedPathOf(shortName: string): string {
   return `${definitionReviewPathOf(shortName)}/page-check/compared`;
 }
 
+/** Where the lawyer signs the register on the review page. */
+export function signPathOf(shortName: string): string {
+  return `${definitionReviewPathOf(shortName)}/sign`;
+}
+
 /** Where a flagged page is on its review page. */
 export function flaggedPageAnchorOf(page: number): string {
   return `page-check-${page}`;
@@ -72,6 +78,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
     renderOutside(review),
     renderFingerprints(review),
     renderRegister(review),
+    renderSigning(review),
   ];
   return renderPage(`Review the definition of ${shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers);
 }
@@ -243,6 +250,43 @@ function renderFingerprints({ definitionSha256, baseText }: DefinitionUnderRevie
 <dt>Base text</dt><dd>${baseText === undefined ? "could not be read" : `${escapeHtml(baseText.file)}, SHA-256 fingerprint <code>${escapeHtml(baseText.sha256)}</code>, signed on ${escapeHtml(baseText.signedOn)}`}</dd>
 </dl>
 </section>`;
+}
+
+/**
+ * The form where the lawyer types the passphrase to sign the register. It
+ * sends back the fingerprints the page showed, so a definition, base text or
+ * register changed since is not signed.
+ */
+function renderSigning({ shortName, trial, definitionSha256, baseText, register }: DefinitionUnderReview): string {
+  const heading = `<h2>Sign the amendment register</h2>`;
+  if (!trial.passed || definitionSha256 === undefined || baseText === undefined || register.kind === "problem" || register.problem !== undefined) {
+    return `<section class="signing">
+${heading}
+<p class="problem">The register can be signed here once the trial build passes and the register above can be signed.</p>
+</section>`;
+  }
+  const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  return `<section class="signing">
+${heading}
+<p>Signing vouches for the register above, with the definition and the base text by the fingerprints under "What was reviewed". It is accepted only once the page check has finished and every flagged page is marked as compared. The body of law is served when the tool is next started.</p>
+<form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
+${hidden("definition", definitionSha256)}
+${hidden("pdf", baseText.sha256)}
+${hidden("register", register.fingerprint)}
+<label>Passphrase <input type="password" name="passphrase" autocomplete="off" required></label>
+<button type="submit">Sign register no. ${register.register.number}</button>
+</form>
+</section>`;
+}
+
+/** What the lawyer is told after signing on the review page, or after a signing is refused. */
+export function renderSigningAnswer(shortName: string, outcome: { signed: boolean; message: string }, registers: RegisterLine[]): string {
+  return renderPage(
+    outcome.signed ? "Signed" : "Not signed",
+    `<p class="${outcome.signed ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>
+<p><a href="${escapeHtml(definitionReviewPathOf(shortName))}">Back to the review page</a></p>`,
+    registers,
+  );
 }
 
 function renderRegister({ register: toSign }: DefinitionUnderReview): string {

@@ -6,6 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -157,3 +158,37 @@ for (const [field, characters, code] of HIDING) {
     assert.equal(await readFile(REGISTER(library), "utf8"), edited);
   });
 }
+
+async function sha256Of(path: string): Promise<string> {
+  return createHash("sha256").update(await readFile(path)).digest("hex");
+}
+
+test("a register that names a definition, as one signed on the review page does, keeps its fingerprint when signed again at the terminal while definition.json is unchanged", async () => {
+  const library = await copyOfFixture();
+  const definition = { file: "definition.json", sha256: await sha256Of(join(library, "bodies", "huertos", "definition.json")) };
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  await writeFile(REGISTER(library), JSON.stringify({ ...register, definition }, null, 2));
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.equal(result.code, 0, result.output);
+  assert.ok(result.output.indexOf(`Definition: definition.json, SHA-256 fingerprint ${definition.sha256}`) < result.output.indexOf("Passphrase:"), result.output);
+  const signed = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  assert.deepEqual(signed.definition, definition);
+  assert.equal(signed.number, register.number + 1);
+});
+
+test("a register that names a definition is not signed at the terminal once definition.json has changed, so a definition no one reviewed is never vouched for and the fingerprint is never dropped", async () => {
+  const library = await copyOfFixture();
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  register.definition = { file: "definition.json", sha256: "0".repeat(64) };
+  const before = JSON.stringify(register, null, 2);
+  await writeFile(REGISTER(library), before);
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /registers\/huertos\.json names the definition it was signed over, and definition\.json has changed since: .* Sign it again on the definition's review page, \/definition-review\/huertos in the Reader\. Nothing was signed\./);
+  assert.ok(!result.output.includes("Passphrase:"), "no passphrase is asked for");
+  assert.equal(await readFile(REGISTER(library), "utf8"), before);
+});
