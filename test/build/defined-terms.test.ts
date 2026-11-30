@@ -12,7 +12,7 @@ import { buildLibrary } from "../../src/library/build.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { assertRefused } from "../fixtures/definition-file.ts";
-import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
+import { signedCopyOfRepositoryLibrary, signDefinitionWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 function bodyIn(build: LibraryBuild, shortName: string) {
   const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
@@ -29,6 +29,8 @@ function reportOf(build: LibraryBuild, shortName: string) {
 async function rewrite(library: string, shortName: string, change: (text: string) => string): Promise<void> {
   const path = join(library, "bodies", shortName, "definition.json");
   await writeFile(path, change(await readFile(path, "utf8")));
+  // A changed definition needs the lawyer's signature again (ADR 0007).
+  await signDefinitionWithTestPassphrase(library, shortName);
 }
 
 test("Regla 42.1 is the source of the definitions of sentencia and resolución, for the whole Rules; Regla 20.6 of fondos sobrantes, for itself only", async () => {

@@ -8,6 +8,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { signDefinitionWithTestPassphrase } from "../fixtures/passphrase.ts";
 import { startTool } from "./tool.ts";
 
 /** Today on this computer's calendar, as "2026-11-28". */
@@ -51,6 +52,8 @@ test("a failed mechanical check serves no text of that body of law, and the Read
   const broken = definition.replace('"spacingFixes": []', '"spacingFixes": [{ "page": 1, "printed": "Tres miembros", "reads": "Tresmiembros" }]');
   assert.notEqual(broken, definition);
   await writeFile(path, broken);
+  // The lawyer signs the register again over the changed definition, so the build reads it (ADR 0007).
+  await signDefinitionWithTestPassphrase(library, "huertos");
 
   const tool = await startTool(library);
   t.after(() => tool.stop());

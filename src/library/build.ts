@@ -63,7 +63,7 @@ import { checkSignedBaseText } from "./signed-base-text.ts";
 import type { RegisterContents } from "./register.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
-import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./register.ts";
+import { checkBaseTextNamed, checkDefinitionNamed, checkRegister, readThroughHistory } from "./register.ts";
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
@@ -337,7 +337,9 @@ export async function buildLibrary(
       continue;
     }
     const definition = read.definition;
-    definitionFingerprints.set(folder, read.sha256);
+    const definitionFile = read.file;
+    const definitionSha256 = read.sha256;
+    definitionFingerprints.set(folder, definitionSha256);
     let patterns: ReturnType<typeof checkPatterns>;
     try {
       patterns = inTime(timeLimitMs, "checking its definition's examples", () => checkDefinition(folder, definition));
@@ -360,6 +362,9 @@ export async function buildLibrary(
         register = verdict.register;
         const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
         if (unnamed !== undefined) throw new BuildError(unnamed);
+        // The register covers the definition: the bytes parsed must be the ones the lawyer signed (ADR 0007).
+        const unsigned = checkDefinitionNamed(register, definitionFile, definitionSha256);
+        if (unsigned !== undefined) throw new BuildError(unsigned);
       }
       const { body, report, outcome } = inTime(timeLimitMs, "splitting its base text", () => {
         const split = splitBodyOfLaw(definition, baseText.text);

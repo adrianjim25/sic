@@ -15,7 +15,7 @@ import type { BodyOfLawDefinition } from "../../src/library/definition.ts";
 import { readDefinition } from "../../src/library/definition-file.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
 import { assertRefused } from "../fixtures/definition-file.ts";
-import { signChangedBaseText, signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
+import { signChangedBaseText, signedCopyOfRepositoryLibrary, signDefinitionWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 // The Rules' PDF, with a signed record the test key verifies.
 const RULES_LIBRARY = await signedCopyOfRepositoryLibrary();
@@ -235,6 +235,8 @@ async function definitionsIn(library: string): Promise<BodyOfLawDefinition[]> {
 async function rewrite(library: string, shortName: string, file: string, change: (text: string) => string): Promise<void> {
   const path = join(library, "bodies", shortName, file);
   await writeFile(path, change(await readFile(path, "utf8")));
+  // A changed definition needs the lawyer's signature again (ADR 0007).
+  if (file === "definition.json") await signDefinitionWithTestPassphrase(library, shortName);
 }
 
 test("a range that crosses a rule group's heading covers the provisions between its ends, not the heading", async () => {

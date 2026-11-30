@@ -11,37 +11,30 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
+import { TEST_PASSPHRASE, signWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { readVerificationKey } from "../../src/library/keys.ts";
+import { checkRegister, signRegister } from "../../src/library/register.ts";
 import { runPassphraseCommand } from "./passphrase-command.ts";
 
 const REGISTER = (library: string) => join(library, "registers", "huertos.json");
 
 // The fixture's provisions, from its text, each from the fixture's compilation.
+// sha256sum of the fixture's huertos definition.json, which its register names.
+const HUERTOS_DEFINITION = "61a626c740371ce9b27c8b6656be72926b62b10f65141b6cbafde82ce9b5cb03";
+
 const HUERTOS_IDENTITIES = ["1", "2", "3", "4", "4-A", "5", "6"].map((n) => `huertos ${n} from compilacion-2025`);
 
-test("creating a register shows what it will vouch for before asking for the passphrase, then writes it signed", async () => {
+test("a new register is not created at the terminal: it is refused, naming the review page, and nothing is written", async () => {
+  // The lawyer has reviewed no definition and base text for it, so only the review page can sign it (ADR 0007, issue #92).
   const library = await copyOfFixture();
   await rm(REGISTER(library));
 
   const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
 
-  assert.equal(result.code, 0, result.output);
-  const asked = result.output.indexOf("Passphrase:");
-  // sha256sum of the fixture's texto.txt.
-  assert.ok(result.output.indexOf("1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783") < asked, result.output);
-  assert.ok(result.output.indexOf("Register number: 1") < asked, result.output);
-  assert.ok(result.output.indexOf("Provision identities: 7, found in texto.txt") < asked, result.output);
-  assert.ok(result.output.indexOf("Laws: none") < asked, result.output);
-
-  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
-  assert.equal(register.bodyOfLaw, "huertos");
-  assert.equal(register.number, 1);
-  assert.match(register.signedOn, /^\d{4}-\d{2}-\d{2}$/);
-  assert.deepEqual(register.baseTexts, { es: { file: "texto.txt", sha256: "1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783" } });
-  assert.deepEqual(register.laws, []);
-  assert.deepEqual(register.identities, HUERTOS_IDENTITIES);
-  assert.equal(typeof register.signature, "string");
-  assert.ok(!result.output.includes(TEST_PASSPHRASE), "the passphrase is not printed");
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, /The register command signs only a register whose definition and base text are both the ones the last signed register names\. There is no signed amendment register \(registers\/huertos\.json\) yet\. Review the definition and base text, and sign the register, on the review page: \/definition-review\/huertos in the Reader\. Nothing was signed\./);
+  assert.ok(!result.output.includes("Passphrase:"), result.output);
+  await assert.rejects(readFile(REGISTER(library)), { code: "ENOENT" });
 });
 
 test("signing again after a law is added raises the number, keeps the identity history, and shows the law", async () => {
@@ -64,6 +57,9 @@ test("signing again after a law is added raises the number, keeps the identity h
   assert.equal(result.code, 0, result.output);
   const asked = result.output.indexOf("Passphrase:");
   assert.ok(result.output.indexOf(`Register number: ${number + 1}`) < asked, result.output);
+  // Both fingerprints the last signed register names, before the passphrase (issue #92). sha256sum of the fixture's texto.txt and definition.json.
+  assert.ok(result.output.indexOf("Base text (es): texto.txt, SHA-256 fingerprint 1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783, as the last signed register names it") < asked, result.output);
+  assert.ok(result.output.indexOf(`Definition: definition.json, SHA-256 fingerprint ${HUERTOS_DEFINITION}, as the last signed register names it`) < asked, result.output);
   assert.ok(result.output.indexOf("Ley 3-2026, not in the es base text: replaces huertos 6 [huertos 6 from compilacion-2025]; adds huertos 5-A [huertos 5-A from ley-3-2026] after [huertos 5 from compilacion-2025]") < asked, result.output);
   const signed = JSON.parse(await readFile(REGISTER(library), "utf8"));
   assert.equal(signed.number, number + 1);
@@ -178,17 +174,65 @@ test("a register that names a definition, as one signed on the review page does,
   assert.equal(signed.number, register.number + 1);
 });
 
-test("a register that names a definition is not signed at the terminal once definition.json has changed, so a definition no one reviewed is never vouched for and the fingerprint is never dropped", async () => {
-  const library = await copyOfFixture();
-  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
-  register.definition = { file: "definition.json", sha256: "0".repeat(64) };
-  const before = JSON.stringify(register, null, 2);
-  await writeFile(REGISTER(library), before);
-
+/** Runs the register command where it must refuse: no passphrase is asked for, nothing is written, and the reason is given. */
+async function assertRefused(library: string, reason: RegExp): Promise<void> {
+  const before = await readFile(REGISTER(library), "utf8");
   const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
-
-  assert.notEqual(result.code, 0);
-  assert.match(result.output, /registers\/huertos\.json names the definition it was signed over, and definition\.json has changed since: .* Sign it again on the definition's review page, \/definition-review\/huertos in the Reader\. Nothing was signed\./);
+  assert.equal(result.code, 1, result.output);
+  assert.match(result.output, reason);
+  assert.match(result.output, /Review the definition and base text, and sign the register, on the review page: \/definition-review\/huertos in the Reader\. Nothing was signed\./);
   assert.ok(!result.output.includes("Passphrase:"), "no passphrase is asked for");
   assert.equal(await readFile(REGISTER(library), "utf8"), before);
+}
+
+test("once definition.json has changed since the last signed register, the register is not signed at the terminal, and the review page is named", async () => {
+  const library = await copyOfFixture();
+  const path = join(library, "bodies", "huertos", "definition.json");
+  await writeFile(path, (await readFile(path, "utf8")).replace('"title": "Ley de Huertos Comunitarios de Villa Inventada"', '"title": "Ley de Huertos de Villa Inventada"'));
+  const changed = await sha256Of(path);
+  assert.notEqual(changed, HUERTOS_DEFINITION);
+
+  await assertRefused(library, new RegExp(`definition\\.json has changed since the last signed register \\(no\\. 3\\): its SHA-256 fingerprint is ${changed}, and the register names ${HUERTOS_DEFINITION}\\.`));
 });
+
+test("a register file edited to name a changed definition's fingerprint is not signed at the terminal: only the last signing counts", async () => {
+  // Anything on this computer can write the register file (ADR 0004), so a fingerprint it names that the lawyer never signed vouches for nothing.
+  const library = await copyOfFixture();
+  const path = join(library, "bodies", "huertos", "definition.json");
+  await writeFile(path, (await readFile(path, "utf8")).replace('"title": "Ley de Huertos Comunitarios de Villa Inventada"', '"title": "Ley de Huertos de Villa Inventada"'));
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  register.definition = { file: "definition.json", sha256: await sha256Of(path) };
+  await writeFile(REGISTER(library), JSON.stringify(register, null, 2));
+
+  await assertRefused(library, /The last signing of the amendment register \(registers\/huertos\.json\) cannot be found: its signature does not verify, even leaving out the laws entered last\./);
+});
+
+test("a register whose last signing names no definition is not signed at the terminal", async () => {
+  const library = await copyOfFixture();
+  await signWithoutDefinition(library);
+
+  await assertRefused(library, /The last signed register \(no\. 3\) names no definition, so definition\.json is new to it\./);
+});
+
+test("a newly signed base text under an unchanged definition is not signed at the terminal", async () => {
+  // The pair is what the lawyer reviews: the same definition over a new base text can set aside other lines (ADR 0007).
+  const library = await copyOfFixture();
+  const baseText = join(library, "bodies", "huertos", "texto.txt");
+  await writeFile(baseText, (await readFile(baseText, "utf8")).replace("Tres miembros", "Cuatro miembros"));
+  await signWithTestPassphrase(library, baseText);
+  const changed = await sha256Of(baseText);
+
+  await assertRefused(
+    library,
+    new RegExp(`The base text texto\\.txt is not the one the last signed register \\(no\\. 3\\) names: its SHA-256 fingerprint is ${changed}, and the register names 1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783\\.`),
+  );
+});
+
+/** Signs huertos's register again with the test passphrase as it was before registers named a definition: the same, without one. */
+async function signWithoutDefinition(library: string): Promise<void> {
+  const verdict = await checkRegister(await readVerificationKey(library), library, "huertos");
+  assert.equal(verdict.kind, "verified");
+  if (verdict.kind !== "verified") return;
+  const { definition: _named, ...without } = verdict.register;
+  assert.equal((await signRegister(library, without, TEST_PASSPHRASE)).kind, "signed");
+}

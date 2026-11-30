@@ -13,7 +13,7 @@ import { runPassphraseCommand } from "../commands/passphrase-command.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 import { signRegister } from "../../src/library/register.ts";
-import { TEST_PASSPHRASE, signWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { TEST_PASSPHRASE, signRegisterWithTestPassphrase, signWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 const REGISTER = (library: string, shortName = "huertos") => join(library, "registers", `${shortName}.json`);
 
@@ -28,7 +28,7 @@ test("a body of law with no amendment register serves no text, and the report sa
   assert.deepEqual(await served(library), ["riego"], "riego, with its register, is still built");
   assert.equal(
     await problemOf(library),
-    "There is no amendment register (registers/huertos.json). The lawyer creates and signs it with: npm run passphrase -- register huertos",
+    "There is no amendment register (registers/huertos.json). The lawyer creates and signs it on the definition's review page, /definition-review/huertos in the Reader.",
   );
 });
 
@@ -53,7 +53,7 @@ test("a register signed with another key does not verify", async () => {
   const other = "una frase que no es del abogado";
   assert.equal((await runPassphraseCommand(["setup", elsewhere, "--replace"], [other, other])).code, 0);
   assert.equal((await runPassphraseCommand(["sign", join(elsewhere, "bodies", "huertos", "texto.txt"), elsewhere], [other])).code, 0);
-  assert.equal((await runPassphraseCommand(["register", "huertos", elsewhere], [other])).code, 0);
+  await signRegisterWithTestPassphrase(elsewhere, "huertos", other);
   await cp(REGISTER(elsewhere), REGISTER(library));
 
   assert.deepEqual(await served(library), ["riego"]);

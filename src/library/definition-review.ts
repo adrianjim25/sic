@@ -6,9 +6,10 @@
 // The page is offered for a body of law whose definition or base PDF is new,
 // or differs from the one its signed amendment register names: an unchanged
 // definition over a new base PDF can set aside different lines, so the pair is
-// what is reviewed. Until the build checks the definition a register names
-// (issue #92), the page stays offered for every body of law, so a register
-// can always be signed again on it.
+// what is reviewed. It stays offered for every body of law, so a register can
+// always be signed again on it: the build serves no text of a body of law
+// whose register does not name its definition (issue #92), and the register
+// command signs only over the pair the last signing names.
 //
 // Reading it writes nothing. Pages of the base PDF are rendered on request
 // only from bytes that still have the fingerprint the page showed and that
@@ -65,7 +66,7 @@ export async function bodiesToReview(libraryDir: string): Promise<string[]> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  // Until the build checks the definition a register names (issue #92), every body of law is offered.
+  // Every body of law is offered, so a register can always be signed again here.
   return entries
     .filter((entry) => entry.isDirectory() && isShortName(entry.name))
     .map((entry) => entry.name)

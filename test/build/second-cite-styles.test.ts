@@ -13,6 +13,7 @@ import { buildLibrary } from "../../src/library/build.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
 import { assertRefused } from "../fixtures/definition-file.ts";
 import { copyOfFixtureWithMercados } from "../fixtures/mercados-copy.ts";
+import { signDefinitionWithTestPassphrase } from "../fixtures/passphrase.ts";
 import { NAMED_IN_EACH_STYLE, NUMBERS_RUNNING_ON, TITLES_RUNNING_ON, copyOfFixtureWithCiteReference, copyOfFixtureWithCites, norma1Naming } from "../fixtures/huertos-cites.ts";
 
 test("a cross-reference that names a provision of another body of law by its second cite resolves to it, on the cite's own words", async () => {
@@ -124,8 +125,8 @@ test("the built body of law keeps the written styles its definition declares; on
 test("two provisions of two bodies of law carrying the same cite clash though their bodies declare no written style in common", async () => {
   // Huertos accepts its cites only in the compilation's style; mercados only in the Judiciary's.
   const library = await copyOfFixtureWithMercados(["Sección 1.4.- Otra sección. (99 L.P.R.A. § 101)", "    Texto."], { into: await copyOfFixtureWithCites() });
-  await keepOnlyStyle(join(library, "bodies", "huertos", "definition.json"), "{title} L.P.R.A. § {section}");
-  await keepOnlyStyle(join(library, "bodies", "mercados", "definition.json"), "{title} LPRA sec. {section}");
+  await keepOnlyStyle(library, "huertos", "{title} L.P.R.A. § {section}");
+  await keepOnlyStyle(library, "mercados", "{title} LPRA sec. {section}");
   const { library: built, checkReport } = await buildLibrary(library);
   assert.deepEqual(built.bodiesOfLaw.map((b) => b.shortName), ["riego"]);
   for (const shortName of ["huertos", "mercados"]) {
@@ -135,11 +136,13 @@ test("two provisions of two bodies of law carrying the same cite clash though th
 });
 
 /** Changes a fixture definition in a copy so that it declares one written style only. */
-async function keepOnlyStyle(path: string, style: string): Promise<void> {
+async function keepOnlyStyle(library: string, shortName: string, style: string): Promise<void> {
+  const path = join(library, "bodies", shortName, "definition.json");
   const definition = await readFile(path, "utf8");
   const changed = definition.replace(/"styles": \[[^\]]*\]/u, `"styles": [${JSON.stringify(style)}]`);
   assert.notEqual(changed, definition);
   await writeFile(path, changed);
+  await signDefinitionWithTestPassphrase(library, shortName);
 }
 
 /** Riego's Norma 1 as built, with its words naming `cite` and ending with `after`, perhaps under a changed definition. */
@@ -213,6 +216,7 @@ test("two provisions carrying the same numbers in a written style both bodies de
   const changed = definition.replace('"name": "L.P.R.A.",', '"name": "LPRA",');
   assert.notEqual(changed, definition);
   await writeFile(path, changed);
+  await signDefinitionWithTestPassphrase(library, "mercados");
   const { library: built, checkReport } = await buildLibrary(library);
   assert.deepEqual(built.bodiesOfLaw.map((b) => b.shortName), ["riego"]);
   assert.match(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.problem ?? "", /huertos 1 and mercados 1\.4 would carry the same L\.P\.R\.A\. cite/);
@@ -249,6 +253,7 @@ test("a written style declared twice, or once more with other spacing, keeps the
     const changed = definition.replace('"styles": ["{title} L.P.R.A. § {section}",', '"styles": ["{title} L.P.R.A. § {section}", " {title} L.P.R.A. § {section} ", "{title}L.P.R.A.§{section}", "{title} L.P.R.A. § {section}",');
     assert.notEqual(changed, definition);
     await writeFile(path, changed);
+    await signDefinitionWithTestPassphrase(library, "huertos");
     return buildLibrary(library);
   };
   const served = await redundant();
