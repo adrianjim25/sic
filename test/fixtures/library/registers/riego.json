@@ -28,5 +28,9 @@
     "riego 4 from reglamento-2025",
     "riego 5 from reglamento-2025"
   ],
-  "signature": "4gA4sfq1bRW1k6IGztqCDXSIQ3uP7sHyp17lh9mQMIv4K5tY37W+T39C6i7MRsS8y7tgFhubigiRtBqHhfM5CQ=="
+  "definition": {
+    "file": "definition.json",
+    "sha256": "e45a0fde8fffe0a259b59da335ed7c7f3b8ab77748735c01179131e27d63c183"
+  },
+  "signature": "COPE4DxN9ngV8cJv0p8xM++DA9mipiUm/vSn3uesZR7LACpDH9QIQKqvTubNV0DGfP2JUdqZW4xPOEXqK+HGCg=="
 }

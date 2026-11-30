@@ -13,7 +13,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "./copy.ts";
-import { signChangedBaseText } from "./passphrase.ts";
+import { signChangedBaseText, signDefinitionWithTestPassphrase } from "./passphrase.ts";
 
 /** The front matter's paragraphs, on a page of their own before the first provision. */
 export const FRONT_MATTER = [
@@ -63,6 +63,7 @@ export async function copyOfFixtureWithNotes(
   if (!marksWhenSigned) await writeFile(join(folder, "definition.json"), withoutMarks(definition));
   await signChangedBaseText(library, "huertos", baseText);
   await writeFile(join(folder, "definition.json"), definition);
+  if (!marksWhenSigned) await signDefinitionWithTestPassphrase(library, "huertos");
   return library;
 }
 

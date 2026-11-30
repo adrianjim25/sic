@@ -33,5 +33,9 @@
     "huertos 5 from compilacion-2025",
     "huertos 6 from compilacion-2025"
   ],
-  "signature": "qV+e2JFb2nQxSM/cvWTcn5K6lJdf0jbhTDzcPYsfK7p/BCQY2gsQ24rh+xlUix0xRwA8/RGcrPBswCK1BSQVDg=="
+  "definition": {
+    "file": "definition.json",
+    "sha256": "61a626c740371ce9b27c8b6656be72926b62b10f65141b6cbafde82ce9b5cb03"
+  },
+  "signature": "ZT98BpkDhQd9j1coQ6VbKAW/HUpPRn2o8EGbGk4t8kcR8o9lirBTTTF0ewgYBoG4qF8jEPpV4DBUFUzyQY/rDA=="
 }

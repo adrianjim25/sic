@@ -13,7 +13,7 @@ import {
 } from "../fixtures/huertos-expected.ts";
 import { FIXTURE_LIBRARY, copyOfFixture } from "../fixtures/copy.ts";
 import { assertRefused } from "../fixtures/definition-file.ts";
-import { signChangedBaseText, signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { signChangedBaseText, signRegisterWithTestPassphrase, signDefinitionWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 test("the build splits the fixture body of law into its provisions, in order, with exact words", async () => {
   const { library } = await buildLibrary(FIXTURE_LIBRARY);
@@ -148,6 +148,8 @@ async function rewrite(library: string, file: string, change: (text: string) => 
   const after = change(before);
   assert.notEqual(after, before, `the test failed to change ${file}`);
   await writeFile(path, after);
+  // A changed definition needs the lawyer's signature again (ADR 0007).
+  if (file === "definition.json") await signDefinitionWithTestPassphrase(library, "huertos");
 }
 
 test("the build runs the mechanical check on each base text, and the check report records the result, the date and the reading", async () => {

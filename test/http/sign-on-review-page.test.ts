@@ -13,7 +13,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { drawnPdf, type DrawnLine } from "../fixtures/drawn-pdf.ts";
-import { signRegisterWithTestPassphrase, signWithTestPassphrase, TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
+import { signRegisterWithTestPassphrase, signWithTestPassphrase, TEST_PASSPHRASE, signWithoutDefinition } from "../fixtures/passphrase.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
 import { changeDefinition, copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
@@ -275,19 +275,18 @@ test("the passphrase appears in no file, log or answer", async (t) => {
   }
 });
 
-test("a register signed before registers named a definition still serves its body of law, unchanged", async (t) => {
+test("a register signed before registers named a definition can be signed again on the review page, and opening the page changes nothing", async (t) => {
+  // Such a register serves no text until signed again (issue #92; test/http/definition-signed.test.ts).
   const library = await copyOfFixture();
+  await signWithoutDefinition(library, "huertos");
   const before = await readFile(join(library, "registers", "huertos.json"), "utf8");
-  assert.equal(JSON.parse(before).definition, undefined, "the fixture's register names no definition");
   const tool = await startTool(library);
   t.after(() => tool.stop());
 
-  // Opening its review page signs nothing and changes nothing.
-  await fetch(new URL("/definition-review/huertos", tool.url));
+  const page = await (await fetch(new URL("/definition-review/huertos", tool.url))).text();
 
-  // The fixture's huertos 1, as its texto.txt has it.
-  assert.match(visibleText(await (await fetch(new URL("/", tool.url))).text()), /Esta Ley se conocerá como la Ley de Huertos Comunitarios de Villa Inventada\./);
-  assert.match(visibleText(await (await fetch(new URL("/definition-review/huertos", tool.url))).text()), /Its signed amendment register names no definition: it was signed before registers named one\./);
+  assert.match(visibleText(page), /Its signed amendment register names no definition: it was signed before registers named one\./);
+  assert.match(page, /<form\b[^>]*class="sign"/, "the page offers to sign it");
   assert.equal(await readFile(join(library, "registers", "huertos.json"), "utf8"), before);
 });
 

@@ -1,11 +1,14 @@
 // A fixture body of law's definition.json, changed in a copy of a library the
-// way a person editing the file would change it.
+// way a person editing the file would change it. The lawyer then signs the
+// register again over it, as on the review page, so the build reads the
+// changed definition (ADR 0007, issue #92).
 
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { LibraryBuild } from "../../src/library/build.ts";
+import { signDefinitionWithTestPassphrase } from "./passphrase.ts";
 
 export type Json = string | number | boolean | null | Json[] | JsonObject;
 export interface JsonObject {
@@ -17,7 +20,7 @@ export function definitionPath(library: string, shortName: string): string {
   return join(library, "bodies", shortName, "definition.json");
 }
 
-/** Changes the parsed definition.json of a body of law in a library folder, and writes it back. */
+/** Changes the parsed definition.json of a body of law in a library folder, writes it back, and signs the register again over it. */
 export async function changeDefinition(library: string, shortName: string, change: (definition: JsonObject) => void): Promise<void> {
   const path = definitionPath(library, shortName);
   const before = await readFile(path, "utf8");
@@ -26,15 +29,17 @@ export async function changeDefinition(library: string, shortName: string, chang
   const after = `${JSON.stringify(definition, null, 2)}\n`;
   assert.notEqual(after, before, `the test changed ${shortName}'s definition`);
   await writeFile(path, after);
+  await signDefinitionWithTestPassphrase(library, shortName);
 }
 
-/** Changes the text of a body of law's definition.json in a library folder, and writes it back. */
+/** Changes the text of a body of law's definition.json in a library folder, writes it back, and signs the register again over it. */
 export async function rewriteDefinition(library: string, shortName: string, change: (text: string) => string): Promise<void> {
   const path = definitionPath(library, shortName);
   const before = await readFile(path, "utf8");
   const after = change(before);
   assert.notEqual(after, before, `the test changed ${shortName}'s definition`);
   await writeFile(path, after);
+  await signDefinitionWithTestPassphrase(library, shortName);
 }
 
 /** The value as an object of the JSON, or the test fails. */

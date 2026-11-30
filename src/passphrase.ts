@@ -19,10 +19,10 @@
 import { createInterface } from "node:readline";
 import { relative, resolve } from "node:path";
 
-import { setUpKeys, SHORTEST_PASSPHRASE, KEY_FILE } from "./library/keys.ts";
 import { fingerprintOf, signBaseText } from "./library/signed-base-text.ts";
 import { readBodyOfLawForRegister } from "./library/build.ts";
-import { describeLaw, readThroughHistory, readRegisterDraft, registerToSign, signRegister } from "./library/register.ts";
+import { describeLaw, lastSignedRegister, readThroughHistory, readRegisterDraft, registerToSign, reviewPageFor, signRegister } from "./library/register.ts";
+import { readVerificationKey, setUpKeys, SHORTEST_PASSPHRASE, KEY_FILE } from "./library/keys.ts";
 import { calendarDate } from "./library/calendar.ts";
 import { approveRecord, readAmendmentRecord, scanFingerprintOf } from "./library/amendments.ts";
 import { visible } from "./library/showable.ts";
@@ -90,9 +90,12 @@ async function signFile(input: PassphraseInput, file: string, libraryDir: string
 }
 
 /**
- * Signs a body of law's amendment register: the laws in its file as it now
- * stands, the base text's fingerprint, the identity history and the next
- * number. Everything signed is shown before the passphrase is asked for.
+ * Signs a body of law's amendment register again: the laws in its file as it
+ * now stands, over the definition and base text the last signed register
+ * names, with its identity history and the next number. A new register, or
+ * one over a new or changed definition or base text, is signed only on the
+ * review page (ADR 0007, issue #92). Everything signed is shown before the
+ * passphrase is asked for.
  */
 async function signRegisterOf(input: PassphraseInput, shortName: string, libraryDir: string): Promise<number> {
   if (!/^[a-z0-9-]+$/.test(shortName)) return usage(`not a body of law's short name: ${shortName}`);
@@ -101,15 +104,33 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   const { draft } = read;
   const body = await readBodyOfLawForRegister(libraryDir, shortName);
   if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
-  // A definition the register names was reviewed on the review page, which alone vouches for a new one (ADR 0007). It is
-  // kept while definition.json still has its fingerprint, and never dropped; issue #92 checks the base text too.
-  if (draft.definition !== undefined && draft.definition.sha256 !== body.definitionSha256) {
+  // The terminal signs only the pair the lawyer already reviewed: the definition and base text the last signed register
+  // names. A new or changed one is reviewed, and the register signed, on the review page (ADR 0007, issue #92).
+  const last = await lastSignedRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
+  const onReviewPage = `Review the definition and base text, and sign the register, on the review page: ${reviewPageFor(shortName)} in the Reader. Nothing was signed.`;
+  const refusal = `The register command signs only a register whose definition and base text are both the ones the last signed register names.`;
+  if (last.kind === "problem") return refuse(`${refusal} ${last.problem} ${onReviewPage}`);
+  const signed = last.register;
+  if (signed.definition === undefined) {
+    return refuse(`${refusal} The last signed register (no. ${signed.number}) names no definition, so definition.json is new to it. ${onReviewPage}`);
+  }
+  if (signed.definition.sha256 !== body.definitionSha256) {
     return refuse(
-      `registers/${shortName}.json names the definition it was signed over, and definition.json has changed since: its SHA-256 fingerprint is ${body.definitionSha256}, and the register names ${draft.definition.sha256}. Sign it again on the definition's review page, /definition-review/${shortName} in the Reader. Nothing was signed.`,
+      `${refusal} definition.json has changed since the last signed register (no. ${signed.number}): its SHA-256 fingerprint is ${body.definitionSha256}, and the register names ${signed.definition.sha256}. ${onReviewPage}`,
+    );
+  }
+  const signedBaseText = signed.baseTexts[body.language];
+  if (signedBaseText.sha256 !== body.sha256) {
+    return refuse(
+      `${refusal} The base text ${body.file} is not the one the last signed register (no. ${signed.number}) names: its SHA-256 fingerprint is ${body.sha256}, and the register names ${signedBaseText.sha256}. ${onReviewPage}`,
     );
   }
 
-  const register = { ...registerToSign(draft, shortName, body, calendarDate(new Date())), ...(draft.definition ? { definition: draft.definition } : {}) };
+  // The number, the identity history and the definition come from the last signing, never from fields edited since.
+  const register = {
+    ...registerToSign({ ...draft, number: signed.number, identities: signed.identities }, shortName, body, calendarDate(new Date())),
+    definition: signed.definition,
+  };
   const history = readThroughHistory(register, body.language, body.addresses, body.source);
   if (history.kind === "problem") return refuse(`${history.problem} Nothing was signed.`);
 
@@ -121,9 +142,9 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
     [
       `Signing the amendment register of ${shortName} (${body.title})`,
       `  Register number: ${register.number}, signed on ${register.signedOn}`,
-      `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}`,
-      ...(register.definition ? [`  Definition: ${register.definition.file}, SHA-256 fingerprint ${register.definition.sha256}, as reviewed on the review page`] : []),
-      `  Provision identities: ${register.identities.length}, ${draft.identities ? "kept from the register" : `found in ${body.file}`}`,
+      `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}, as the last signed register names it`,
+      `  Definition: ${register.definition.file}, SHA-256 fingerprint ${register.definition.sha256}, as the last signed register names it`,
+      `  Provision identities: ${register.identities.length}, kept from the register`,
       laws.length === 0 ? "  Laws: none" : `  Laws (${laws.length}), latest last:\n${laws.join("\n")}`,
     ]
       .join("\n")
