@@ -1,0 +1,282 @@
+// The page check (issue #89; GLOSSARY.md): OCR reads every page of a base
+// PDF, and each page where it sees wording the page's reading does not have at
+// that place is flagged, for the lawyer to compare by eye on the review page.
+//
+// Wording a PDF draws as a picture or as shapes is in neither of the build's
+// text readings, so the mechanical check cannot see it missing. Here each page
+// is rendered by poppler (300 dpi, greyscale) and read by Tesseract in Spanish
+// as a single column (--psm 4). What OCR reads, and the page's reading with
+// its layout kept (poppler's, as the split reads it, before any line is set
+// aside), are each made into one run of letters and digits, accents and
+// capitals folded, spaces and punctuation dropped, and the two runs are lined
+// up in order, character by character. Every occurrence counts on its own, so
+// a phrase printed twice and read once is found missing; and with spaces
+// dropped, two words OCR runs together still line up.
+//
+// A page is flagged wherever two characters OCR sees, left without a match in
+// the reading, stand within NEARBY characters of each other, even when the
+// alignment splits a missing "36" into a lone "3" and a lone "6". A single
+// unmatched character with none other that near is not flagged: OCR adds such
+// characters where none are printed. A page read in another order, such as two
+// columns read across, leaves long runs unmatched and is flagged. The rule and
+// its numbers are fixed here; a definition cannot change them.
+//
+// OCR's words only raise flags (ADR 0002). They are shown on the review page,
+// marked as machine-read, and are never served as the Library's text, stored,
+// written to a file or put in any answer of agent access. The check depends only on the base PDF's bytes, whose
+// signed fingerprint the caller has verified, and it is held in this process's
+// memory, never read from a file (ADR 0004). So are the lawyer's marks that a
+// flagged page was compared: the owner chose, on #80, that a restart forgets
+// them, and a mark counts only for the base PDF it was made on.
+
+import { availableParallelism } from "node:os";
+
+import { runPoppler } from "./pdf.ts";
+import { pagesOf } from "./review.ts";
+
+/** How finely each page is rendered for OCR. */
+const RESOLUTION = "300";
+/** How near, in OCR's run of letters and digits, two unmatched characters stand for the page to be flagged. */
+const NEARBY = 20;
+/** The most cells a page's alignment may take; a longer page is flagged whole rather than lined up. */
+const MOST_CELLS = 64_000_000;
+
+/** A word OCR read, or the spacing between two, with whether it holds a character that raised a flag. */
+export interface MachineReadWord {
+  text: string;
+  unfound: boolean;
+}
+
+/** A page the check flagged, with its reading and what OCR read on it. */
+export interface FlaggedPage {
+  page: number;
+  /** The page's reading, with its layout kept, as the split reads it. */
+  reading: string;
+  /** What OCR read, in order, spacing kept: machine-read, for comparison only. */
+  machineRead: MachineReadWord[];
+  /** Why the page is flagged whole rather than where: it was too long to line up, or OCR could not read it. */
+  whole?: string;
+}
+
+/** Where one body of law's page check stands, for the base PDF with the fingerprint asked about, with that PDF's file name. */
+export type PageCheckState = PageCheckProgress & { file: string };
+
+type PageCheckProgress =
+  | { kind: "running"; pages: number; read: number }
+  | { kind: "finished"; pages: number; flagged: FlaggedPage[]; compared: ReadonlySet<number> }
+  | { kind: "cannot run"; problem: string };
+
+export const NO_TESSERACT =
+  "The page check needs Tesseract, which was not found. Install it with its Spanish data: on Arch, tesseract and tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr and tesseract-ocr-spa. Then open this page again.";
+export const NO_SPANISH_DATA =
+  'The page check needs Tesseract\'s Spanish data, which was not found: Tesseract lists no "spa" language. Install it: on Arch, tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr-spa. Then open this page again.';
+
+/** One body of law's check, for one base PDF. */
+interface Check {
+  sha256: string;
+  /** The base PDF's file name, as the review page names it. */
+  file: string;
+  state: PageCheckProgress;
+  compared: Set<number>;
+  ready: Promise<void>;
+}
+
+/** The page checks of the running tool, one per body of law, for the base PDF last opened for review. Held only in memory. */
+export class PageChecks {
+  #checks = new Map<string, Check>();
+
+  /**
+   * Starts the page check of a body of law's base PDF, given as the bytes
+   * whose signed fingerprint `sha256` the caller verified, unless one of
+   * those bytes is already running or finished. Returns once its pages are
+   * counted; the pages are read in the background. One that could not run is
+   * tried again, as when Tesseract has been installed since.
+   */
+  open(shortName: string, pdf: { file: string; sha256: string; bytes: Buffer }): Promise<void> {
+    const { file, sha256, bytes } = pdf;
+    const held = this.#checks.get(shortName);
+    if (held && held.sha256 === sha256 && held.state.kind !== "cannot run") return held.ready;
+    const check: Check = { sha256, file, state: { kind: "running", pages: 0, read: 0 }, compared: new Set(), ready: Promise.resolve() };
+    // A check of an earlier base PDF is dropped, with its marks: they count only for that PDF.
+    this.#checks.set(shortName, check);
+    check.ready = this.#begin(shortName, check, bytes);
+    return check.ready;
+  }
+
+  /** The page check of the base PDF with that fingerprint, or undefined when none is held for it. */
+  stateOf(shortName: string, sha256: string): PageCheckState | undefined {
+    const check = this.#checks.get(shortName);
+    if (!check || check.sha256 !== sha256) return undefined;
+    return check.state.kind === "finished" ? { ...check.state, compared: new Set(check.compared), file: check.file } : { ...check.state, file: check.file };
+  }
+
+  /** Marks a flagged page of the base PDF with that fingerprint as compared by the lawyer, or says why it is not. */
+  markCompared(shortName: string, sha256: string, page: number): { kind: "marked" } | { kind: "refused"; why: string } {
+    const check = this.#checks.get(shortName);
+    if (!check || check.sha256 !== sha256) {
+      return { kind: "refused", why: "The page check of that base PDF is not held: the base PDF has changed, or the tool was started again. Open the review page again." };
+    }
+    if (check.state.kind !== "finished") return { kind: "refused", why: "The page check has not finished, so no page can be marked yet." };
+    if (!check.state.flagged.some((flagged) => flagged.page === page)) return { kind: "refused", why: `Page ${page} is not a page the page check flagged.` };
+    check.compared.add(page);
+    return { kind: "marked" };
+  }
+
+  async #begin(shortName: string, check: Check, pdf: Buffer): Promise<void> {
+    const problem = await tesseractProblem();
+    if (problem !== undefined) {
+      check.state = { kind: "cannot run", problem };
+      return;
+    }
+    let readings: string[];
+    let pages: number;
+    try {
+      // The same reading the split works on, before any line is set aside.
+      [readings, pages] = await Promise.all([runPoppler("pdftotext", ["-layout", "-enc", "UTF-8", "-", "-"], pdf).then((out) => out.toString("utf8").split("\f")), pagesOf(pdf)]);
+    } catch (error) {
+      check.state = { kind: "cannot run", problem: `The base PDF could not be read for the page check: ${error instanceof Error ? error.message : error}` };
+      return;
+    }
+    const running = { kind: "running" as const, pages, read: 0 };
+    check.state = running;
+    const stillHeld = () => this.#checks.get(shortName) === check;
+    const flagged: FlaggedPage[] = [];
+    let next = 1;
+    // Tesseract is told to use one thread for each page, and several pages are read at once.
+    const worker = async () => {
+      while (next <= pages && stillHeld()) {
+        const page = next++;
+        const reading = readings[page - 1] ?? "";
+        let ocr: string | undefined;
+        try {
+          ocr = await readByOcr(pdf, page);
+        } catch (error) {
+          // A page OCR cannot read fails alone, and is flagged for a look rather than passed.
+          flagged.push({ page, reading, machineRead: [], whole: `OCR could not read this page (${error instanceof Error ? error.message : error}), so it is flagged whole.` });
+        }
+        if (ocr !== undefined) {
+          const compared = comparePage(ocr, reading);
+          if (compared.flagged) flagged.push({ page, reading, machineRead: compared.machineRead, ...(compared.whole ? { whole: compared.whole } : {}) });
+        }
+        running.read++;
+        // Lining up a page holds the tool's one thread; the next request is answered before the next page.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    const workers = Math.max(1, Math.min(4, availableParallelism() - 1));
+    void Promise.all(Array.from({ length: workers }, worker)).then(
+      () => {
+        if (stillHeld()) check.state = { kind: "finished", pages, flagged: flagged.sort((a, b) => a.page - b.page), compared: check.compared };
+      },
+      (error: unknown) => {
+        if (stillHeld()) check.state = { kind: "cannot run", problem: `OCR could not read a page of the base PDF: ${error instanceof Error ? error.message : error}` };
+      },
+    );
+  }
+}
+
+/** Why the page check cannot run on this computer, or undefined when Tesseract and its Spanish data are there. */
+async function tesseractProblem(): Promise<string | undefined> {
+  let listed: string;
+  try {
+    listed = (await runPoppler("tesseract", ["--list-langs"], new Uint8Array())).toString("utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return NO_TESSERACT;
+    return `Tesseract could not list its languages, so the page check cannot run: ${error instanceof Error ? error.message : error}`;
+  }
+  return /^spa$/m.test(listed) ? undefined : NO_SPANISH_DATA;
+}
+
+/** What OCR reads on one page of a PDF, rendered from exactly the bytes given. */
+async function readByOcr(pdf: Buffer, page: number): Promise<string> {
+  const image = await runPoppler("pdftoppm", ["-gray", "-r", RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], pdf);
+  const text = await runPoppler("tesseract", ["stdin", "stdout", "-l", "spa", "--psm", "4", "--dpi", RESOLUTION], image, { env: { OMP_THREAD_LIMIT: "1" } });
+  return text.toString("utf8");
+}
+
+/** A text's letters and digits, one per entry, accents and capitals folded. */
+function folded(text: string): string[] {
+  return Array.from(text.normalize("NFKD").toLowerCase()).filter((character) => /^[\p{L}\p{N}]$/u.test(character));
+}
+
+/** Lines up what OCR read on a page with the page's reading, and says whether the page is flagged and where. */
+function comparePage(ocr: string, reading: string): { flagged: boolean; machineRead: MachineReadWord[]; whole?: string } {
+  // Each word OCR read, and the spacing between, kept in order so the page shows OCR's lines.
+  const pieces = ocr.trim().split(/(\s+)/).filter((piece) => piece !== "");
+  const run: string[] = [];
+  const pieceOf: number[] = [];
+  pieces.forEach((piece, i) => {
+    for (const character of folded(piece)) {
+      run.push(character);
+      pieceOf.push(i);
+    }
+  });
+  const matched = matchedInOrder(run, folded(reading));
+  if (matched === undefined) {
+    return { flagged: true, machineRead: pieces.map((text) => ({ text, unfound: false })), whole: "This page is too long to line up character by character, so it is flagged whole." };
+  }
+
+  const unmatched = run.flatMap((_, i) => (matched[i] ? [] : [i]));
+  const raising = new Set<number>();
+  for (let k = 1; k < unmatched.length; k++) {
+    if (unmatched[k] - unmatched[k - 1] <= NEARBY) {
+      raising.add(pieceOf[unmatched[k - 1]]);
+      raising.add(pieceOf[unmatched[k]]);
+    }
+  }
+  return { flagged: raising.size > 0, machineRead: pieces.map((text, i) => ({ text, unfound: raising.has(i) })) };
+}
+
+/**
+ * Which characters of `a` have a match in `b` when the two are lined up in
+ * order, as many matched as can be (their longest common subsequence); or
+ * undefined when the two are too long to line up.
+ */
+function matchedInOrder(a: string[], b: string[]): boolean[] | undefined {
+  const matched = new Array<boolean>(a.length).fill(false);
+  // The runs mostly agree, so what they share at each end is matched first, and only the middle is lined up.
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) matched[start++] = true;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+    matched[--endA] = true;
+    endB--;
+  }
+  const n = endA - start;
+  const m = endB - start;
+  if (n === 0 || m === 0) return matched;
+  if (n * m > MOST_CELLS) return undefined;
+
+  // For each cell, the step that reached it: 1 a match, 2 a character of `a` passed over, 3 one of `b`.
+  const step = new Uint8Array(n * m);
+  let previous = new Int32Array(m + 1);
+  let current = new Int32Array(m + 1);
+  for (let i = 1; i <= n; i++) {
+    const character = a[start + i - 1];
+    for (let j = 1; j <= m; j++) {
+      const cell = (i - 1) * m + (j - 1);
+      if (character === b[start + j - 1]) {
+        current[j] = previous[j - 1] + 1;
+        step[cell] = 1;
+      } else if (previous[j] >= current[j - 1]) {
+        current[j] = previous[j];
+        step[cell] = 2;
+      } else {
+        current[j] = current[j - 1];
+        step[cell] = 3;
+      }
+    }
+    [previous, current] = [current, previous];
+  }
+  for (let i = n, j = m; i > 0 && j > 0; ) {
+    const taken = step[(i - 1) * m + (j - 1)];
+    if (taken === 1) {
+      matched[start + i - 1] = true;
+      i--;
+      j--;
+    } else if (taken === 2) i--;
+    else j--;
+  }
+  return matched;
+}

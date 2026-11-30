@@ -117,11 +117,11 @@ async function registerAsSigned(libraryDir: string, trial: TrialBuild, baseText:
 }
 
 /**
- * One page of a body of law's base PDF, from bytes that still have the
- * fingerprint the review page showed and that verify against the lawyer's
- * signature; or why none is shown.
+ * A body of law's base PDF, as bytes that still have the fingerprint the
+ * review page showed and that verify against the lawyer's signature; or why
+ * there are none. The page check reads only these (issue #89).
  */
-export async function basePdfPage(libraryDir: string, shortName: string, sha256: string, page: number): Promise<{ kind: "pdf"; bytes: Buffer } | { kind: "none"; why: string }> {
+export async function verifiedBasePdf(libraryDir: string, shortName: string, sha256: string): Promise<{ kind: "pdf"; bytes: Buffer } | { kind: "none"; why: string }> {
   if (!(await bodiesToReview(libraryDir)).includes(shortName)) return { kind: "none", why: "No such body of law." };
   const dir = join(libraryDir, BODIES_FOLDER, shortName);
   const read = await readDefinition(dir);
@@ -136,6 +136,13 @@ export async function basePdfPage(libraryDir: string, shortName: string, sha256:
   if (sha256Of(bytes) !== sha256) return { kind: "none", why: "The base PDF has changed since the review page was shown. Open the review page again." };
   const verdict = await checkSignedBaseText(await readVerificationKey(libraryDir), path, bytes);
   if (verdict.kind === "problem") return { kind: "none", why: verdict.problem };
-  if (page > (await pagesOf(bytes))) return { kind: "none", why: "No such page of the base PDF." };
   return { kind: "pdf", bytes };
+}
+
+/** One page of a body of law's base PDF, from bytes verified as verifiedBasePdf verifies them; or why none is shown. */
+export async function basePdfPage(libraryDir: string, shortName: string, sha256: string, page: number): Promise<{ kind: "pdf"; bytes: Buffer } | { kind: "none"; why: string }> {
+  const read = await verifiedBasePdf(libraryDir, shortName, sha256);
+  if (read.kind === "none") return read;
+  if (page > (await pagesOf(read.bytes))) return { kind: "none", why: "No such page of the base PDF." };
+  return read;
 }

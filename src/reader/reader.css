@@ -638,3 +638,12 @@ body.panel-follows aside.side-panel { display: none; }
 .definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.75rem; font: 0.85rem/1.4 system-ui, sans-serif; }
 .definition-review dt { color: var(--muted); }
 .definition-review dd { margin: 0; overflow-wrap: anywhere; }
+.definition-review .flagged-page { margin: 1rem 0; padding-top: 0.5rem; border-top: 1px solid var(--rule); }
+.definition-review .flagged-page .beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.definition-review .flagged-page img { width: 100%; border: 1px solid var(--rule); }
+.definition-review .flagged-page h4 { font: 600 0.85rem/1.4 system-ui, sans-serif; margin: 0.5rem 0 0.25rem; }
+.definition-review .flagged-page pre.reading { white-space: pre-wrap; font-size: 0.8rem; overflow-x: auto; }
+.definition-review .flagged-page .machine-read { white-space: pre-wrap; font: 0.85rem/1.4 ui-monospace, monospace; color: var(--muted); border-left: 3px dashed var(--rule); padding-left: 0.5rem; }
+.definition-review .flagged-page mark.unfound { background: var(--attention); color: var(--card); }
+.definition-review .page-check .problem { color: var(--attention); }
+.definition-review .page-check .approved, .definition-review .flagged-page .compared { color: var(--accent); }

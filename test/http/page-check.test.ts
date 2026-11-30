@@ -1,0 +1,342 @@
+// Test place two: the page check on a definition's review page (issue #89).
+// OCR reads every page of the base PDF, and each page where it sees wording
+// the page's reading does not have at that place is flagged, shown whole
+// beside its reading, and marked by the lawyer once compared. The base PDFs
+// are drawn by test/fixtures/drawn-pdf.ts, with lines printed as a picture or
+// as shapes that no text reading sees. Expected values are written by hand
+// from the lines each test draws.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { access, chmod, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+import { drawnPdf, type DrawnLine } from "../fixtures/drawn-pdf.ts";
+import { signRegisterWithTestPassphrase, signWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
+import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
+import { visibleText } from "./cards.ts";
+import { startTool, type RunningTool } from "./tool.ts";
+
+const REVIEW = (shortName: string) => `/definition-review/${shortName}`;
+/** How long a test waits for the page check of a few pages to finish. */
+const CHECK_LIMIT_MS = 90_000;
+
+const HEADER = "Reglamento de Plazas";
+const headerRule = (definition: Record<string, unknown>) => {
+  definition.exclusions = [{ name: "Running header", line: "^Reglamento de Plazas$" }];
+};
+
+/** Plazas' three pages, each under its running header, with `added` drawn at the foot of page 2 after a blank line. */
+function plazasWith(added: DrawnLine[]): DrawnLine[][] {
+  return [
+    [HEADER, "Artículo 1. Alcance.", "Este Reglamento rige las plazas de Villa Inventada."],
+    [HEADER, "Artículo 2. Horario.", "Las plazas abren a las seis de la mañana.", "", ...added],
+    [HEADER, "Artículo 3. Fiestas.", "En días de fiesta las plazas cierran a la medianoche."],
+  ];
+}
+
+/** The page check's part of a page, or "" when it has none. */
+function pageCheckOf(html: string): string {
+  return /<section\b[^>]*class="page-check"[^>]*>[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+}
+
+/** Opens the review page, then follows the page check's progress, as the page does, until it is no longer running. */
+async function finishedPageCheck(tool: RunningTool, shortName: string): Promise<{ first: string; section: string }> {
+  const first = await (await fetch(new URL(REVIEW(shortName), tool.url))).text();
+  let section = pageCheckOf(first);
+  const until = Date.now() + CHECK_LIMIT_MS;
+  while (/\bdata-running\b/.test(section)) {
+    if (Date.now() > until) throw new Error(`the page check did not finish within ${CHECK_LIMIT_MS} ms:\n${section}`);
+    const progress = /\bdata-progress="([^"]*)"/.exec(section)?.[1];
+    assert.ok(progress, "a running page check says where its progress is read");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    section = await (await fetch(new URL(progress.replace(/&amp;/g, "&"), tool.url))).text();
+  }
+  return { first, section };
+}
+
+interface FlaggedPage {
+  page: number;
+  /** OCR's words marked as not found in the reading, each as printed. */
+  unfound: string[];
+  reading: string;
+  machineRead: string;
+  image?: string;
+  compared: boolean;
+}
+
+/** Each flagged page the page check shows, in order. */
+function flaggedPages(section: string): FlaggedPage[] {
+  return [...section.matchAll(/<article\b([^>]*class="flagged-page"[^>]*)>([\s\S]*?)<\/article>/g)].map(([, attributes, inside]) => {
+    const image = /<img\b[^>]*src="([^"]*)"/.exec(inside)?.[1];
+    return {
+      page: Number(/data-page="(\d+)"/.exec(attributes)?.[1]),
+      unfound: [...inside.matchAll(/<mark class="unfound">([\s\S]*?)<\/mark>/g)].map((m) => visibleText(m[1])),
+      reading: visibleText(/<pre class="reading">([\s\S]*?)<\/pre>/.exec(inside)?.[1] ?? ""),
+      machineRead: visibleText(/<div class="machine-read">([\s\S]*?)<\/div>/.exec(inside)?.[1] ?? ""),
+      ...(image ? { image: image.replace(/&amp;/g, "&") } : {}),
+      compared: /\bdata-compared\b/.test(attributes),
+    };
+  });
+}
+
+test("a page that carries a scanned paragraph under a running header that is real text passes the trial build, and the page check flags it", async (t) => {
+  const pdf = await drawnPdf(plazasWith([{ image: "Las zarzamoras crecen junto a la fuente mayor de la plaza." }]));
+  const tool = await startTool(await copyWithUnregisteredPlazas(pdf, { definition: headerRule }));
+  t.after(() => tool.stop());
+
+  const { first, section } = await finishedPageCheck(tool, "plazas");
+
+  assert.match(visibleText(first), /Trial build: passed\./);
+  assert.match(visibleText(pageCheckOf(first)), /Page check: 0 of 3 pages read\./);
+  assert.match(visibleText(section), /Page check: finished\. 3 pages read; 1 flagged\./);
+  const flagged = flaggedPages(section);
+  assert.deepEqual(
+    flagged.map(({ page }) => page),
+    [2],
+  );
+  const [page] = flagged;
+  // The paragraph is the last thing on the page, so none of its letters has a match after the reading's last words.
+  assert.deepEqual(page.unfound, ["Las", "zarzamoras", "crecen", "junto", "a", "la", "fuente", "mayor", "de", "la", "plaza."]);
+  assert.ok(page.reading.includes("Las plazas abren a las seis de la mañana."), page.reading);
+  assert.ok(!page.reading.includes("zarzamoras"), "the reading does not have the scanned paragraph");
+  assert.ok(page.machineRead.includes("Las zarzamoras crecen junto a la fuente mayor de la plaza."), page.machineRead);
+  assert.ok(page.image, "the flagged page is shown whole");
+  const image = await fetch(new URL(page.image, tool.url));
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.equal(page.compared, false);
+});
+
+test("a page with lettering drawn as shapes beside ordinary text passes the trial build, and the page check flags it", async (t) => {
+  const pdf = await drawnPdf(plazasWith(["Se reclama ante la Junta de Plazas.", { shapes: "PLAZO DE TREINTA DÍAS PARA RECLAMAR" }]));
+  const tool = await startTool(await copyWithUnregisteredPlazas(pdf, { definition: headerRule }));
+  t.after(() => tool.stop());
+
+  const { first, section } = await finishedPageCheck(tool, "plazas");
+
+  assert.match(visibleText(first), /Trial build: passed\./);
+  const flagged = flaggedPages(section);
+  assert.deepEqual(
+    flagged.map(({ page }) => page),
+    [2],
+  );
+  assert.deepEqual(flagged[0].unfound, ["PLAZO", "DE", "TREINTA", "DÍAS", "PARA", "RECLAMAR"]);
+});
+
+test("a page whose reading has everything OCR sees, though OCR runs two words together and adds a single character, is not flagged", async (t) => {
+  // Printed with "plazasde" run together, and a lone "2" in the gap after the sentence, as OCR reads a page of the
+  // Rules: the reading has the words apart and no "2".
+  const pdf = await drawnPdf(
+    plazasWith([
+      { image: "Las plazasde Villa Inventada cierran los lunes.", reads: "Las plazas de Villa Inventada cierran los lunes." },
+      { image: "Se resolverá conforme al Artículo 3.        2", reads: "Se resolverá conforme al Artículo 3." },
+    ]),
+  );
+  const tool = await startTool(await copyWithUnregisteredPlazas(pdf, { definition: headerRule }));
+  t.after(() => tool.stop());
+
+  const { section } = await finishedPageCheck(tool, "plazas");
+
+  assert.match(visibleText(section), /Page check: finished\. 3 pages read; none flagged\./);
+  assert.deepEqual(flaggedPages(section), []);
+});
+
+/** The page check of plazas with `added` at the foot of page 2, finished: its flagged pages. */
+async function flaggedWith(t: { after(fn: () => Promise<void>): void }, added: DrawnLine[]): Promise<FlaggedPage[]> {
+  const tool = await startTool(await copyWithUnregisteredPlazas(await drawnPdf(plazasWith(added)), { definition: headerRule }));
+  t.after(() => tool.stop());
+  return flaggedPages((await finishedPageCheck(tool, "plazas")).section);
+}
+
+test("a reading that lacks the \"no\" in \"el tribunal no podrá\" is flagged at that place", async (t) => {
+  const flagged = await flaggedWith(t, [{ image: "Pasado el plazo, el tribunal no podrá extenderlo.", reads: "Pasado el plazo, el tribunal podrá extenderlo." }]);
+
+  assert.deepEqual(
+    flagged.map(({ page, unfound }) => [page, unfound]),
+    [[2, ["no"]]],
+  );
+});
+
+test("a reading that lacks a deadline's number is flagged at that place", async (t) => {
+  const flagged = await flaggedWith(t, [{ image: "La parte contestará dentro de 30 días.", reads: "La parte contestará dentro de días." }]);
+
+  assert.deepEqual(
+    flagged.map(({ page, unfound }) => [page, unfound]),
+    [[2, ["30"]]],
+  );
+});
+
+test("a reading that lacks one of two occurrences of the same phrase on the page is flagged at that place", async (t) => {
+  const flagged = await flaggedWith(t, [
+    "Las plazas cierran en días de fiesta.",
+    { image: "Las plazas cierran en días de fiesta.", reads: "" },
+    "Nadie vende en ellas sin permiso.",
+  ]);
+
+  assert.deepEqual(
+    flagged.map(({ page }) => page),
+    [2],
+  );
+  // Either occurrence may be the one lined up with the reading; the other's words are marked.
+  assert.deepEqual(flagged[0].unfound, ["Las", "plazas", "cierran", "en", "días", "de", "fiesta."]);
+});
+
+test("two single characters the reading lacks, apart but within 20 characters of each other, are flagged, as when the alignment splits a missing \"36\"", async (t) => {
+  // The reading lacks the "3" and the "6", each alone, with matched letters between them.
+  const flagged = await flaggedWith(t, [{ image: "Se abren entre el día 3 y el día 6 del mes.", reads: "Se abren entre el día y el día del mes." }]);
+
+  assert.deepEqual(
+    flagged.map(({ page, unfound }) => [page, unfound]),
+    [[2, ["3", "6"]]],
+  );
+});
+
+test("a page ending \"Se resolverá conforme a la Regla 36.\" over the page number \"6\", whose reading lacks the \"36\", is flagged", async (t) => {
+  // The page number stands centred a line below, where OCR reads it. (Far down the page, OCR drops a lone "6"; then
+  // the reading's "6" can take the "6" of "36", leaving one lone "3", which no rule of two characters flags.)
+  const flagged = await flaggedWith(t, [{ image: "Se resolverá conforme a la Regla 36.", reads: "Se resolverá conforme a la Regla." }, "", `${" ".repeat(50)}6`]);
+
+  assert.deepEqual(
+    flagged.map(({ page }) => page),
+    [2],
+  );
+  assert.ok(flagged[0].unfound.includes("36."), flagged[0].unfound.join(" "));
+});
+
+const FROM_THE_READER = (url: string) => ({ origin: new URL(url).origin, "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded" });
+
+/** Sends a flagged page's form, as the button on it does, and gives the answer. */
+async function markCompared(tool: RunningTool, section: string, page: number, headers: Record<string, string> = FROM_THE_READER(tool.url)): Promise<Response> {
+  const form = new RegExp(`<form\\b[^>]*action="([^"]*)"[^>]*>(?:(?!</form>)[\\s\\S])*name="page" value="${page}"[\\s\\S]*?</form>`).exec(section);
+  assert.ok(form, `page ${page} has a form to mark it as compared`);
+  const fields = new URLSearchParams([...form[0].matchAll(/<input\b[^>]*name="([^"]*)"[^>]*value="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+  return fetch(new URL(form[1], tool.url), { method: "POST", headers, body: fields.toString(), redirect: "manual" });
+}
+
+const SCANNED = { image: "Las zarzamoras crecen junto a la fuente mayor de la plaza." };
+
+test("a flagged page can be marked as compared, and a mark made on another base PDF does not count", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { section } = await finishedPageCheck(tool, "plazas");
+  assert.match(visibleText(section), /1 flagged page is still to be compared\./);
+
+  // A write from anywhere but the Reader's own pages marks nothing.
+  assert.equal((await markCompared(tool, section, 2, { "content-type": "application/x-www-form-urlencoded" })).status, 403);
+  const marked = await markCompared(tool, section, 2);
+
+  assert.equal(marked.status, 303);
+  assert.equal(marked.headers.get("location"), "/definition-review/plazas#page-check-2");
+  const after = (await finishedPageCheck(tool, "plazas")).section;
+  assert.deepEqual(
+    flaggedPages(after).map(({ page, compared }) => [page, compared]),
+    [[2, true]],
+  );
+  assert.match(visibleText(after), /Every flagged page has been compared\./);
+
+  // A new compilation, signed, with the same scanned paragraph on page 2.
+  const baseText = join(library, "bodies", "plazas", "texto.pdf");
+  const pages = plazasWith([SCANNED]);
+  pages[2].push("Nadie vende en ellas sin permiso.");
+  await writeFile(baseText, await drawnPdf(pages));
+  await signWithTestPassphrase(library, baseText);
+  const again = (await finishedPageCheck(tool, "plazas")).section;
+
+  assert.deepEqual(
+    flaggedPages(again).map(({ page, compared }) => [page, compared]),
+    [[2, false]],
+  );
+  assert.match(visibleText(again), /1 flagged page is still to be compared\./);
+  // The earlier PDF's form marks nothing now.
+  assert.equal((await markCompared(tool, section, 2)).status, 409);
+});
+
+/** Every file under a folder, by its path, with its contents read as text. */
+async function filesIn(folder: string): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  for (const entry of await readdir(folder, { withFileTypes: true, recursive: true })) {
+    if (entry.isFile()) files.set(join(entry.parentPath, entry.name), await readFile(join(entry.parentPath, entry.name), "latin1"));
+  }
+  return files;
+}
+
+test("the page check's words appear in no agent answer, in no record the build writes, in no file, and in no provision", async (t) => {
+  // Plazas is served under a signed register, and is still offered for review.
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  await signRegisterWithTestPassphrase(library, "plazas");
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { section } = await finishedPageCheck(tool, "plazas");
+  assert.ok(flaggedPages(section)[0]?.machineRead.includes("zarzamoras"), "OCR read the scanned paragraph");
+
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));
+  t.after(() => agent.close());
+  const answer = async (name: string, args: Record<string, string>) => JSON.stringify(await agent.callTool({ name, arguments: args }));
+
+  // Plazas' own words are found, so the searches reach it.
+  assert.match(await answer("search", { words: "abren a las seis", body_of_law: "plazas" }), /plazas 2/);
+  // The answer repeats the words searched for, and finds nothing.
+  assert.match(await answer("search", { words: "zarzamoras" }), /Nothing was found for “zarzamoras”/);
+  assert.doesNotMatch(await answer("get_provision", { address: "plazas 2" }), /zarzamoras/i);
+  assert.match(await (await fetch(new URL("/?body=plazas", tool.url))).text(), /abren a las seis/);
+  assert.doesNotMatch(await (await fetch(new URL("/?body=plazas", tool.url))).text(), /zarzamoras/i);
+  assert.doesNotMatch(visibleText(await (await fetch(new URL("/search?q=zarzamoras", tool.url))).text()), /plazas 2/);
+  for (const [path, contents] of await filesIn(library)) assert.doesNotMatch(contents, /zarzamora/i, path);
+});
+
+/** A folder for the tool's PATH holding poppler's programs and no Tesseract, and, when `tesseract` is given, a Tesseract that lists those languages. */
+async function pathWithout(tesseract?: { languages: string[] }): Promise<string> {
+  const folder = await temporaryFolder();
+  for (const program of ["pdftotext", "pdftoppm", "pdfinfo"]) {
+    const found = await firstOnPath(program);
+    assert.ok(found, `${program} is installed`);
+    await symlink(found, join(folder, program));
+  }
+  if (tesseract) {
+    const script = join(folder, "tesseract");
+    await writeFile(script, `#!/bin/sh\necho 'List of available languages in "/nowhere/" (${tesseract.languages.length}):'\n${tesseract.languages.map((l) => `echo ${l}`).join("\n")}\n`);
+    await chmod(script, 0o755);
+  }
+  return folder;
+}
+
+async function firstOnPath(program: string): Promise<string | undefined> {
+  for (const folder of (process.env.PATH ?? "").split(delimiter)) {
+    const path = join(folder, program);
+    try {
+      await access(path);
+      return path;
+    } catch {}
+  }
+  return undefined;
+}
+
+for (const { missing, tesseract, says } of [
+  { missing: "Tesseract", tesseract: undefined, says: /The page check needs Tesseract, which was not found\. Install it with its Spanish data: on Arch, tesseract and tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr and tesseract-ocr-spa\./ },
+  { missing: "Tesseract's Spanish data", tesseract: { languages: ["eng", "osd"] }, says: /The page check needs Tesseract's Spanish data, which was not found: .* on Arch, tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr-spa\./ },
+]) {
+  test(`with ${missing} missing, the review page says so plainly and the rest of the Reader keeps serving`, async (t) => {
+    const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+    const tool = await startTool(library, { env: { PATH: await pathWithout(tesseract) } });
+    t.after(() => tool.stop());
+
+    const review = await fetch(new URL(REVIEW("plazas"), tool.url));
+
+    assert.equal(review.status, 200);
+    const html = await review.text();
+    assert.match(visibleText(pageCheckOf(html)), says);
+    assert.doesNotMatch(pageCheckOf(html), /data-running/);
+    assert.match(visibleText(html), /Trial build: passed\./);
+    const reader = await fetch(new URL("/", tool.url));
+    assert.equal(reader.status, 200);
+    assert.match(await reader.text(), /class="provision/);
+  });
+}

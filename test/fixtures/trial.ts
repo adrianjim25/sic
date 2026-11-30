@@ -57,11 +57,12 @@ export const PLAZAS_PAGES: string[][] = [
 ];
 
 /**
- * A copy of the fixture library with plazas in it, its texto.pdf drawn from `pages`, signed and without a register.
+ * A copy of the fixture library with plazas in it, its texto.pdf drawn from `pages` (or those bytes, for a PDF a test drew
+ * itself), signed and without a register.
  * `definition` may change its definition first.
  */
 export async function copyWithUnregisteredPlazas(
-  pages: string[][] = PLAZAS_PAGES,
+  pages: string[][] | Buffer = PLAZAS_PAGES,
   { definition }: { definition?: (definition: Record<string, unknown>) => void } = {},
 ): Promise<string> {
   const library = await copyOfFixture();
@@ -69,7 +70,7 @@ export async function copyWithUnregisteredPlazas(
   await cp(PLAZAS, folder, { recursive: true });
   if (definition) await changeDefinition(join(folder, "definition.json"), definition);
   const baseText = join(folder, "texto.pdf");
-  await writeFile(baseText, textPdf(pages));
+  await writeFile(baseText, Buffer.isBuffer(pages) ? pages : textPdf(pages));
   await signWithTestPassphrase(library, baseText);
   return library;
 }

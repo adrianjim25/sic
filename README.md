@@ -8,7 +8,7 @@ Working name. A private legal research tool for one Puerto Rico litigator's own 
 
 ## Running it
 
-You need Node 23.6 or later and poppler's `pdftotext` (on Arch, the `poppler` package; on Debian or Ubuntu, `poppler-utils`). The build reads the Rules' PDF through it at every start. Install the tool's packages once (agent access uses the official MCP SDK):
+You need Node 23.6 or later and poppler's `pdftotext` (on Arch, the `poppler` package; on Debian or Ubuntu, `poppler-utils`). The build reads the Rules' PDF through it at every start. A definition's review page also runs the page check, which reads every page of the base PDF with OCR, so it needs Tesseract and its Spanish data (on Arch, `tesseract` and `tesseract-data-spa`; on Debian or Ubuntu, `tesseract-ocr` and `tesseract-ocr-spa`). Without them the review page says so, and the rest of the Reader works as before. Install the tool's packages once (agent access uses the official MCP SDK):
 
 ```bash
 npm install

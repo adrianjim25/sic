@@ -3,13 +3,17 @@
 // signing its amendment register. It shows, in order, the trial build's
 // result; every heading the split found, each with its PDF page, rendered on
 // request; every line set aside, in full, under the rule that took it; the
-// compiler's notes and the front matter; what the check report lists for the
-// lawyer to check; the outside references, counted by body of law; the
+// compiler's notes and the front matter; the page check (issue #89), its
+// progress and then every flagged page, shown whole beside its reading, with
+// OCR's unfound words marked, and a mark the lawyer sets once it is compared;
+// what the check report lists for the lawyer to check; the outside references, counted by body of law; the
 // fingerprints of the definition and the base PDF; and the register as it
-// will be signed. Nothing on it is served, and it writes nothing.
+// will be signed. Nothing on it is served, and it writes no file: a page's
+// mark is held in the running tool's memory only.
 
 import type { BaseTextReport, HeadingFound } from "../library/build.ts";
 import type { DefinitionUnderReview } from "../library/definition-review.ts";
+import type { FlaggedPage, PageCheckState } from "../library/page-check.ts";
 import { describeLaw } from "../library/register.ts";
 import type { RegisterLine } from "../library/served.ts";
 import { describeFailure } from "../library/trial.ts";
@@ -34,7 +38,28 @@ ${shortNames.map((shortName) => `<li><a href="${escapeHtml(definitionReviewPathO
 </ul>`;
 }
 
-export function renderDefinitionReviewPage(review: DefinitionUnderReview, registers: RegisterLine[]): string {
+/** Where a running page check's progress is read, as its section alone. */
+function pageCheckProgressPathOf(shortName: string, sha256: string): string {
+  return `${definitionReviewPathOf(shortName)}/page-check?pdf=${sha256}`;
+}
+
+/** Where the lawyer marks a flagged page as compared. */
+export function pageComparedPathOf(shortName: string): string {
+  return `${definitionReviewPathOf(shortName)}/page-check/compared`;
+}
+
+/** Where a flagged page is on its review page. */
+export function flaggedPageAnchorOf(page: number): string {
+  return `page-check-${page}`;
+}
+
+/**
+ * The page check's state for the review page: what the check of the base PDF
+ * the page shows holds, or why there is none.
+ */
+export type PageCheckOnPage = { kind: "state"; state: PageCheckState } | { kind: "none"; why: string };
+
+export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCheck: PageCheckOnPage, registers: RegisterLine[]): string {
   const { shortName, trial } = review;
   const report = trial.report;
   const sections = [
@@ -42,6 +67,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, regist
     renderHeadings(review),
     renderSetAside(report),
     renderNotes(review),
+    renderPageCheck(shortName, review.baseText, pageCheck),
     renderToCheck(report),
     renderOutside(review),
     renderFingerprints(review),
@@ -124,6 +150,66 @@ function renderNotes({ trial }: DefinitionUnderReview): string {
 ${whole}
 ${list("Compiler's notes found inside provisions", inText.map(({ address, page, markName, words }) => `${address}, page ${page} (${markName}): ${words}`))}
 </section>`;
+}
+
+/**
+ * The page check's section: its progress while it runs, which the page's
+ * script reads again until it ends; then every flagged page. Its words are
+ * machine-read and shown for comparison only.
+ */
+export function renderPageCheck(shortName: string, pdf: { sha256: string; isPdf: boolean } | undefined, pageCheck: PageCheckOnPage): string {
+  const intro = `<h2>Page check</h2>
+<p>OCR reads every page of the base PDF, and each page where it sees wording that the page's reading does not have at that place is flagged. Compare each flagged page with its reading by eye, then mark it as compared.</p>
+<p class="not-library">OCR's words are machine-read, for comparison only: they are never the Library's text, never served or given to an agent, and nothing here is kept once the tool stops.</p>`;
+  const saying = (className: string, words: string) => `<section class="page-check" id="page-check">\n${intro}\n<p class="${className}">${escapeHtml(words)}</p>\n</section>`;
+  if (!pdf?.isPdf) return saying("nothing-found", pdf ? "The base text is not a PDF, so it has no pages to check." : "The page check runs once the base PDF's signature verifies.");
+  if (pageCheck.kind === "none") return saying("problem", pageCheck.why);
+  const { state } = pageCheck;
+  if (state.kind === "cannot run") return saying("problem", state.problem);
+  if (state.kind === "running") {
+    return `<section class="page-check" id="page-check" data-running data-progress="${escapeHtml(pageCheckProgressPathOf(shortName, pdf.sha256))}">
+${intro}
+<p class="progress">Page check: ${state.read} of ${state.pages} ${state.pages === 1 ? "page" : "pages"} read.</p>
+<p class="label">This part of the page follows the check as it runs. Without the page's script, open the page again to see it.</p>
+</section>`;
+  }
+  const { flagged, compared, pages } = state;
+  const toCompare = flagged.filter(({ page }) => !compared.has(page)).length;
+  const standing =
+    flagged.length === 0
+      ? ""
+      : toCompare === 0
+        ? `\n<p class="approved">Every flagged page has been compared.</p>`
+        : `\n<p class="problem">${toCompare === 1 ? "1 flagged page is" : `${toCompare} flagged pages are`} still to be compared.</p>`;
+  return `<section class="page-check" id="page-check">
+${intro}
+<p class="progress">Page check: finished. ${pages} ${pages === 1 ? "page" : "pages"} read; ${flagged.length === 0 ? "none" : flagged.length} flagged.</p>${standing}
+${flagged.map((page) => renderFlaggedPage(shortName, { file: state.file, sha256: pdf.sha256 }, page, compared.has(page.page))).join("\n")}
+</section>`;
+}
+
+function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: string }, { page, reading, machineRead, whole }: FlaggedPage, compared: boolean): string {
+  const words = machineRead.map(({ text, unfound }) => (unfound ? `<mark class="unfound">${escapeHtml(text)}</mark>` : escapeHtml(text))).join("");
+  const why = whole
+    ? `<p class="label">${escapeHtml(whole)}</p>`
+    : `<p class="label">Marked: the words OCR sees that the reading does not have at that place.</p>`;
+  const mark = compared
+    ? `<p class="compared">Compared.</p>`
+    : `<form method="post" action="${escapeHtml(pageComparedPathOf(shortName))}"><input type="hidden" name="pdf" value="${escapeHtml(pdf.sha256)}"><input type="hidden" name="page" value="${page}"><button type="submit">I have compared page ${page}</button></form>`;
+  return `<article class="flagged-page" id="${flaggedPageAnchorOf(page)}" data-page="${page}"${compared ? " data-compared" : ""}>
+<h3>Page ${page}</h3>
+<div class="beside">
+<img loading="lazy" src="${escapeHtml(pageImagePathOf(shortName, pdf.sha256, page))}" alt="Page ${page} of ${escapeHtml(pdf.file)}">
+<div>
+<h4>The words read from the page</h4>
+<pre class="reading">${escapeHtml(reading)}</pre>
+<h4>Machine-read by OCR, for comparison only</h4>
+${why}
+<div class="machine-read">${words}</div>
+</div>
+</div>
+${mark}
+</article>`;
 }
 
 function renderToCheck(report: BaseTextReport | undefined): string {
