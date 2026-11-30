@@ -9,13 +9,16 @@
 // It lives at <library>/registers/<short name>.json. The lawyer (or an agent
 // for the lawyer) adds a law by editing the file; the file then no longer
 // verifies, and serves no text, until the lawyer signs it again with
-// `npm run passphrase -- register <short name>`.
+// `npm run passphrase -- register <short name>`, or on the definition's review
+// page, where the signature also names the definition's fingerprint (ADR 0007,
+// issue #90).
 //
 // The signature covers a fixed statement made from the register's fields in a
 // fixed order, under words that say what is signed, so it can never be taken
 // for the lawyer's signature on a base text or an approval. A field the
 // statement does not hold is never read.
 
+import { createHash } from "node:crypto";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -74,6 +77,11 @@ export interface RegisterContents {
   signedOn: string;
   /** For each language held, the base text the register speaks about. */
   baseTexts: Record<Language, { file: string; sha256: string }>;
+  /**
+   * The definition the lawyer reviewed on the review page, by the fingerprint of its file's bytes (ADR 0007, issue #90).
+   * A register signed before registers named a definition has none, and still verifies.
+   */
+  definition?: { file: string; sha256: string };
   /** Every law known to amend the body of law, in the order entered. A law is never removed. */
   laws: RegisterLaw[];
   /** The identities of the provisions and rule groups found in the first base text, in its order. */
@@ -106,6 +114,8 @@ function statement(register: RegisterContents): string {
     number: register.number,
     signedOn: register.signedOn,
     baseTexts: perLanguage((l) => ({ file: register.baseTexts[l].file, sha256: register.baseTexts[l].sha256 })),
+    // A definition is signed only where the register names one, so a register signed before definitions were named still verifies.
+    ...(register.definition === undefined ? {} : { definition: { file: register.definition.file, sha256: register.definition.sha256 } }),
     laws: register.laws.map((law) => ({
       law: law.law,
       link: law.link,
@@ -265,6 +275,15 @@ export function registerToSign(draft: RegisterDraft, shortName: string, split: S
   };
 }
 
+/**
+ * The fingerprint of a register as the review page shows it before signing:
+ * everything signed but the day, so a page opened before midnight can still
+ * sign after it. A register changed since the page was shown has another.
+ */
+export function shownFingerprintOf(register: RegisterContents): string {
+  return createHash("sha256").update(statement({ ...register, signedOn: "" })).digest("hex");
+}
+
 /** A law in a register as the lawyer is shown it before signing: what it touches, then its link. */
 export function describeLaw(law: RegisterLaw, language: Language): { touches: string; link: string } {
   const included = law.includedInBaseText[language] ? `in the ${language} base text` : `not in the ${language} base text`;
@@ -320,9 +339,9 @@ async function readRegisterFile(
 /** A signed register's fields, or what is wrong with them. Anything on this computer may have written the file (ADR 0004). */
 function parseSigned(value: unknown): { register: RegisterContents; signature: string } | string {
   if (!isObject(value)) return "it is not a JSON object.";
-  const { bodyOfLaw, number, signedOn, baseTexts, identities, signature } = value;
+  const { bodyOfLaw, number, signedOn, baseTexts, definition, identities, signature } = value;
   // A register that could have shown the lawyer other words than it holds is never read as signed.
-  for (const [field, held] of Object.entries({ bodyOfLaw, signedOn, baseTexts, identities })) {
+  for (const [field, held] of Object.entries({ bodyOfLaw, signedOn, baseTexts, definition, identities })) {
     const found = unshowableIn(held);
     if (found !== undefined) return `"${field}" has ${UNSHOWABLE_SAYS} (${found}).`;
   }
@@ -335,7 +354,7 @@ function parseSigned(value: unknown): { register: RegisterContents; signature: s
   try {
     texts = perLanguage((language) => {
       const text = baseTexts[language];
-      if (!isObject(text) || !isShortLine(text.file, 200) || typeof text.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(text.sha256)) {
+      if (!isFileFingerprint(text)) {
         throw new Unreadable(`"baseTexts" does not name the ${language} base text by its file and SHA-256 fingerprint.`);
       }
       return { file: text.file, sha256: text.sha256 };
@@ -344,10 +363,12 @@ function parseSigned(value: unknown): { register: RegisterContents; signature: s
     if (error instanceof Unreadable) return error.message;
     throw error;
   }
+  if (definition !== undefined && !isFileFingerprint(definition)) return `"definition" does not name the definition by its file and SHA-256 fingerprint.`;
   if (!isIdentityList(identities)) return `"identities" is not a list of provision identities.`;
   const laws = parseLaws(value.laws);
   if (typeof laws === "string") return laws;
-  return { register: { bodyOfLaw, number, signedOn, baseTexts: texts, laws, identities }, signature };
+  const named = definition === undefined ? {} : { definition: { file: definition.file, sha256: definition.sha256 } };
+  return { register: { bodyOfLaw, number, signedOn, baseTexts: texts, ...named, laws, identities }, signature };
 }
 
 function parseLaws(value: unknown): RegisterLaw[] | string {
@@ -389,6 +410,10 @@ function parseLaws(value: unknown): RegisterLaw[] | string {
 }
 
 class Unreadable extends Error {}
+
+function isFileFingerprint(value: unknown): value is { file: string; sha256: string } {
+  return isObject(value) && isShortLine(value.file, 200) && typeof value.sha256 === "string" && /^[0-9a-f]{64}$/.test(value.sha256);
+}
 
 function isIdentity(value: unknown): value is string {
   return isShortLine(value, 120) && /^\S+ \S+ from \S+$/.test(value);

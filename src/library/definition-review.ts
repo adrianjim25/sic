@@ -6,13 +6,14 @@
 // The page is offered for a body of law whose definition or base PDF is new,
 // or differs from the one its signed amendment register names: an unchanged
 // definition over a new base PDF can set aside different lines, so the pair is
-// what is reviewed. No register names a definition yet, so for now every body
-// of law's definition counts as not yet named, and the page is offered for
-// every one.
+// what is reviewed. Until the build checks the definition a register names
+// (issue #92), the page stays offered for every body of law, so a register
+// can always be signed again on it.
 //
-// It writes nothing. Pages of the base PDF are rendered on request only from
-// bytes that still have the fingerprint the page showed and that the lawyer
-// signed (ADR 0004).
+// Reading it writes nothing. Pages of the base PDF are rendered on request
+// only from bytes that still have the fingerprint the page showed and that
+// the lawyer signed (ADR 0004). The lawyer signs the register on the page
+// (issue #90) only over the definition and base PDF it showed.
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,17 +21,26 @@ import { join } from "node:path";
 import { addressesOf, BODIES_FOLDER } from "./build.ts";
 import { calendarDate } from "./calendar.ts";
 import { nameKey } from "./cross-references.ts";
-import { readDefinition } from "./definition-file.ts";
+import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { RegisterContents } from "./register.ts";
-import { checkBaseTextNamed, checkRegister, readRegisterDraft, readThroughHistory, registerToSign } from "./register.ts";
+import { checkBaseTextNamed, checkRegister, readRegisterDraft, readThroughHistory, registerToSign, shownFingerprintOf } from "./register.ts";
 import { pagesOf } from "./review.ts";
 import { checkSignedBaseText, sha256Of } from "./signed-base-text.ts";
 import type { TrialBuild } from "./trial.ts";
 import { isShortName, trialBuild } from "./trial.ts";
 
 /** The amendment register as it will be signed, or why it cannot be shown yet. */
-export type RegisterToSign = { kind: "to sign"; register: RegisterContents; language: "es"; problem?: string } | { kind: "problem"; problem: string };
+export type RegisterToSign =
+  | {
+      kind: "to sign";
+      register: RegisterContents;
+      language: "es";
+      /** The register as shown, without the day: the page sends it back, and a register changed since is not signed. */
+      fingerprint: string;
+      problem?: string;
+    }
+  | { kind: "problem"; problem: string };
 
 export interface DefinitionUnderReview {
   shortName: string;
@@ -55,7 +65,7 @@ export async function bodiesToReview(libraryDir: string): Promise<string[]> {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
-  // Until registers name a definition, every body of law's definition counts as not yet named.
+  // Until the build checks the definition a register names (issue #92), every body of law is offered.
   return entries
     .filter((entry) => entry.isDirectory() && isShortName(entry.name))
     .map((entry) => entry.name)
@@ -70,13 +80,19 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
   const signed = report?.signed;
   const baseText = report && signed ? { file: report.file, sha256: signed.sha256, signedOn: signed.signedOn, isPdf: report.file.toLowerCase().endsWith(".pdf") } : undefined;
 
-  const offeredBecause = ["No signed amendment register names its definition: registers do not name a definition yet."];
+  const offeredBecause: string[] = [];
   const verdict = await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
-  if (verdict.kind === "problem") offeredBecause.push(`No signed amendment register names its base text. ${verdict.problem}`);
-  else if (baseText) {
-    const differs = checkBaseTextNamed(verdict.register, "es", baseText.file, baseText.sha256);
+  if (verdict.kind === "problem") offeredBecause.push(`No signed amendment register names its definition or its base text. ${verdict.problem}`);
+  else {
+    const named = verdict.register.definition;
+    if (named === undefined) offeredBecause.push("Its signed amendment register names no definition: it was signed before registers named one.");
+    else if (named.sha256 !== report?.definitionSha256) {
+      offeredBecause.push(`Its definition is new. The amendment register (no. ${verdict.register.number}) names the definition with SHA-256 fingerprint ${named.sha256}.`);
+    }
+    const differs = baseText ? checkBaseTextNamed(verdict.register, "es", baseText.file, baseText.sha256) : undefined;
     if (differs !== undefined) offeredBecause.push(`Its base text is new. ${differs}`);
   }
+  if (offeredBecause.length === 0) offeredBecause.push("Its definition and base text are the ones its signed amendment register names. Its register can be signed again here.");
 
   const counts = new Map<string, { body: string; count: number }>();
   for (const { body } of report?.crossReferences?.outside ?? []) {
@@ -113,7 +129,46 @@ async function registerAsSigned(libraryDir: string, trial: TrialBuild, baseText:
   const register = registerToSign(read.draft, trial.shortName, { language, file: baseText.file, sha256: baseText.sha256, addresses, source }, calendarDate(new Date()));
   // The register command refuses a register whose identity history the provisions found do not follow.
   const history = readThroughHistory(register, language, addresses, source);
-  return { kind: "to sign", register, language, ...(history.kind === "problem" ? { problem: history.problem } : {}) };
+  return { kind: "to sign", register, language, fingerprint: shownFingerprintOf(register), ...(history.kind === "problem" ? { problem: history.problem } : {}) };
+}
+
+/** What the review page showed and sends back when the lawyer signs: the two fingerprints, and the register's. */
+export interface ShownForSigning {
+  definition: string;
+  pdf: string;
+  register: string;
+}
+
+/**
+ * The register to sign on the review page (issue #90), with the definition's
+ * fingerprint in it; or why nothing may be signed. The trial build is run
+ * again now: the register is signed only if the definition and base text it
+ * read still have the fingerprints the page showed, and it passed. What is
+ * signed names the fingerprints of exactly the bytes that trial build read,
+ * whatever is on disk by the time the signature is written. Whether the page
+ * check has finished, and every flagged page is compared, is the caller's to
+ * check: it holds the page checks.
+ */
+export async function registerToSignFromReview(
+  libraryDir: string,
+  shortName: string,
+  shown: ShownForSigning,
+): Promise<{ kind: "to sign"; register: RegisterContents; isPdf: boolean } | { kind: "not offered" } | { kind: "refused"; why: string }> {
+  const read = await readForDefinitionReview(libraryDir, shortName);
+  if (read.kind === "not offered") return read;
+  const { review } = read;
+  // A failed trial build may not have read the base text, so it is named first: nothing is signed either way.
+  if (!review.trial.passed) return { kind: "refused", why: "The trial build failed, so the register cannot be signed. Correct the definition, then open the review page again." };
+  if (review.definitionSha256 === undefined || review.baseText === undefined || review.definitionSha256 !== shown.definition || review.baseText.sha256 !== shown.pdf) {
+    return { kind: "refused", why: "The definition or the base text has changed since the review page showed it. Open the review page again and review it before signing." };
+  }
+  const toSign = review.register;
+  if (toSign.kind === "problem") return { kind: "refused", why: toSign.problem };
+  if (toSign.problem !== undefined) return { kind: "refused", why: toSign.problem };
+  if (toSign.fingerprint !== shown.register) {
+    return { kind: "refused", why: "The amendment register has changed since the review page showed it. Open the review page again and read it before signing." };
+  }
+  return { kind: "to sign", register: { ...toSign.register, definition: { file: DEFINITION_FILE, sha256: review.definitionSha256 } }, isPdf: review.baseText.isPdf };
 }
 
 /**

@@ -122,6 +122,24 @@ export class PageChecks {
     return { kind: "marked" };
   }
 
+  /**
+   * Why the register cannot yet be signed over the base PDF with that
+   * fingerprint (issue #90), or undefined once its page check has finished and
+   * every flagged page is marked as compared.
+   */
+  refusalToSign(shortName: string, sha256: string): string | undefined {
+    const check = this.#checks.get(shortName);
+    if (!check || check.sha256 !== sha256) {
+      return "The page check of that base PDF is not held: the base PDF has changed, or the tool was started again. Open the review page again.";
+    }
+    const { state } = check;
+    if (state.kind === "running") return "The page check is still running. Sign once it has finished and every flagged page is compared.";
+    if (state.kind === "cannot run") return `The page check could not run, so the register cannot be signed. ${state.problem}`;
+    const left = state.flagged.filter(({ page }) => !check.compared.has(page)).map(({ page }) => page);
+    if (left.length === 0) return undefined;
+    return `${left.length === 1 ? `Flagged page ${left[0]} is` : `Flagged pages ${left.join(", ")} are`} still to be compared. Compare each with its reading and mark it before signing.`;
+  }
+
   async #begin(shortName: string, check: Check, pdf: Buffer): Promise<void> {
     const problem = await tesseractProblem();
     if (problem !== undefined) {
