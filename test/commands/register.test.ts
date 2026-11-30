@@ -11,17 +11,15 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { TEST_PASSPHRASE, signWithTestPassphrase } from "../fixtures/passphrase.ts";
-import { readVerificationKey } from "../../src/library/keys.ts";
-import { checkRegister, signRegister } from "../../src/library/register.ts";
+import { TEST_PASSPHRASE, signWithTestPassphrase, signWithoutDefinition } from "../fixtures/passphrase.ts";
 import { runPassphraseCommand } from "./passphrase-command.ts";
 
 const REGISTER = (library: string) => join(library, "registers", "huertos.json");
 
-// The fixture's provisions, from its text, each from the fixture's compilation.
 // sha256sum of the fixture's huertos definition.json, which its register names.
 const HUERTOS_DEFINITION = "61a626c740371ce9b27c8b6656be72926b62b10f65141b6cbafde82ce9b5cb03";
 
+// The fixture's provisions, from its text, each from the fixture's compilation.
 const HUERTOS_IDENTITIES = ["1", "2", "3", "4", "4-A", "5", "6"].map((n) => `huertos ${n} from compilacion-2025`);
 
 test("a new register is not created at the terminal: it is refused, naming the review page, and nothing is written", async () => {
@@ -209,7 +207,7 @@ test("a register file edited to name a changed definition's fingerprint is not s
 
 test("a register whose last signing names no definition is not signed at the terminal", async () => {
   const library = await copyOfFixture();
-  await signWithoutDefinition(library);
+  await signWithoutDefinition(library, "huertos");
 
   await assertRefused(library, /The last signed register \(no\. 3\) names no definition, so definition\.json is new to it\./);
 });
@@ -228,11 +226,3 @@ test("a newly signed base text under an unchanged definition is not signed at th
   );
 });
 
-/** Signs huertos's register again with the test passphrase as it was before registers named a definition: the same, without one. */
-async function signWithoutDefinition(library: string): Promise<void> {
-  const verdict = await checkRegister(await readVerificationKey(library), library, "huertos");
-  assert.equal(verdict.kind, "verified");
-  if (verdict.kind !== "verified") return;
-  const { definition: _named, ...without } = verdict.register;
-  assert.equal((await signRegister(library, without, TEST_PASSPHRASE)).kind, "signed");
-}

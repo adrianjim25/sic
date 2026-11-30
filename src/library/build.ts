@@ -337,6 +337,7 @@ export async function buildLibrary(
       continue;
     }
     const definition = read.definition;
+    // Named apart: the step below declares a "read" of its own in the same block.
     const definitionFile = read.file;
     const definitionSha256 = read.sha256;
     definitionFingerprints.set(folder, definitionSha256);

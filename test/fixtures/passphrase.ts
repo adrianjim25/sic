@@ -61,6 +61,18 @@ export async function signDefinitionWithTestPassphrase(libraryDir: string, short
 }
 
 /**
+ * Signs a body of law's register again with the test passphrase as a register
+ * was signed before registers named a definition: the same, without one.
+ */
+export async function signWithoutDefinition(libraryDir: string, shortName: string): Promise<void> {
+  const verdict = await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
+  if (verdict.kind !== "verified") throw new Error(`the test found no verified register of ${shortName}: ${verdict.problem}`);
+  const { definition: _named, ...without } = verdict.register;
+  const signed = await signRegister(libraryDir, without, TEST_PASSPHRASE);
+  assert.equal(signed.kind, "signed", `the test could not sign the register of ${shortName}: ${signed.kind === "refused" ? signed.reason : ""}`);
+}
+
+/**
  * Signs a base text a test has changed, and gives its body of law a new
  * register over it, as the lawyer would after replacing a base text. A
  * changed base text may hold other provisions, so the old identity history

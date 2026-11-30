@@ -11,10 +11,8 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { readVerificationKey } from "../../src/library/keys.ts";
-import { checkRegister, signRegister } from "../../src/library/register.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
+import { TEST_PASSPHRASE, signWithoutDefinition } from "../fixtures/passphrase.ts";
 import { visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -80,11 +78,7 @@ test("a definition edited after the register was signed serves no text, and the 
 test("a register that names no definition serves no text, and the tool says why and where to sign again", async (t) => {
   // As a register signed before registers named a definition: the same register, signed without one.
   const library = await copyOfFixture();
-  const verdict = await checkRegister(await readVerificationKey(library), library, "huertos");
-  assert.equal(verdict.kind, "verified");
-  if (verdict.kind !== "verified") return;
-  const { definition: _named, ...without } = verdict.register;
-  assert.equal((await signRegister(library, without, TEST_PASSPHRASE)).kind, "signed");
+  await signWithoutDefinition(library, "huertos");
   const why =
     "The amendment register (no. 3, signed on 2026-11-28) names no definition, so it does not cover definition.json, which says how the base text is split. The lawyer reviews the definition and signs the register again on its review page, /definition-review/huertos in the Reader.";
 

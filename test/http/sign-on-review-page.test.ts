@@ -13,12 +13,10 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { drawnPdf, type DrawnLine } from "../fixtures/drawn-pdf.ts";
-import { signRegisterWithTestPassphrase, signWithTestPassphrase, TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
+import { signRegisterWithTestPassphrase, signWithTestPassphrase, TEST_PASSPHRASE, signWithoutDefinition } from "../fixtures/passphrase.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
 import { changeDefinition, copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { readVerificationKey } from "../../src/library/keys.ts";
-import { checkRegister, signRegister } from "../../src/library/register.ts";
 import { visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -280,11 +278,7 @@ test("the passphrase appears in no file, log or answer", async (t) => {
 test("a register signed before registers named a definition can be signed again on the review page, and opening the page changes nothing", async (t) => {
   // Such a register serves no text until signed again (issue #92; test/http/definition-signed.test.ts).
   const library = await copyOfFixture();
-  const verdict = await checkRegister(await readVerificationKey(library), library, "huertos");
-  assert.equal(verdict.kind, "verified");
-  if (verdict.kind !== "verified") return;
-  const { definition: _named, ...without } = verdict.register;
-  assert.equal((await signRegister(library, without, TEST_PASSPHRASE)).kind, "signed");
+  await signWithoutDefinition(library, "huertos");
   const before = await readFile(join(library, "registers", "huertos.json"), "utf8");
   const tool = await startTool(library);
   t.after(() => tool.stop());

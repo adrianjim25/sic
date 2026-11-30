@@ -167,7 +167,7 @@ export async function checkRegister(key: VerificationKeyOutcome, libraryDir: str
   if (!verifyStatement(key.key, statement(signed.register), signed.signature)) {
     return {
       kind: "problem",
-      problem: `The amendment register (${file}) was not signed with the lawyer's passphrase: its signature does not verify against the verification key. If the lawyer changed it, they sign it again with: ${signCommandFor(shortName)}`,
+      problem: `The amendment register (${file}) was not signed with the lawyer's passphrase: its signature does not verify against the verification key. If the lawyer added a law, they sign it again with: ${signCommandFor(shortName)}; otherwise on the definition's review page, ${reviewPageFor(shortName)} in the Reader.`,
     };
   }
   if (signed.register.bodyOfLaw !== shortName) {
