@@ -226,6 +226,8 @@ export interface RegisterDraft {
   number?: number;
   /** The identity history on disk, kept for good once written. */
   identities?: string[];
+  /** The definition the register on disk names, as one signed on the review page does (issue #90). */
+  definition?: { file: string; sha256: string };
 }
 
 /** The register's file as it stands, to be signed: no file is a register with no laws yet. */
@@ -238,6 +240,10 @@ export async function readRegisterDraft(libraryDir: string, shortName: string): 
   const laws = parseLaws(value.laws ?? []);
   if (typeof laws === "string") return { kind: "problem", problem: `${named(shortName)}: ${laws}` };
   const draft: RegisterDraft = { laws };
+  if (value.definition !== undefined) {
+    if (!isFileFingerprint(value.definition)) return { kind: "problem", problem: `${named(shortName)}: "definition" does not name the definition by its file and SHA-256 fingerprint.` };
+    draft.definition = { file: value.definition.file, sha256: value.definition.sha256 };
+  }
   if (value.number !== undefined) {
     if (!isCount(value.number)) return { kind: "problem", problem: `${named(shortName)}: "number" is not a whole number of 1 or more.` };
     draft.number = value.number;

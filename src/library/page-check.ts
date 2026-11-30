@@ -71,6 +71,9 @@ export const NO_TESSERACT =
 export const NO_SPANISH_DATA =
   'The page check needs Tesseract\'s Spanish data, which was not found: Tesseract lists no "spa" language. Install it: on Arch, tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr-spa. Then open this page again.';
 
+/** Why a mark or a signing names a page check that is not held. */
+const NOT_HELD = "The page check of that base PDF is not held: the base PDF has changed, or the tool was started again. Open the review page again.";
+
 /** One body of law's check, for one base PDF. */
 interface Check {
   sha256: string;
@@ -114,7 +117,7 @@ export class PageChecks {
   markCompared(shortName: string, sha256: string, page: number): { kind: "marked" } | { kind: "refused"; why: string } {
     const check = this.#checks.get(shortName);
     if (!check || check.sha256 !== sha256) {
-      return { kind: "refused", why: "The page check of that base PDF is not held: the base PDF has changed, or the tool was started again. Open the review page again." };
+      return { kind: "refused", why: NOT_HELD };
     }
     if (check.state.kind !== "finished") return { kind: "refused", why: "The page check has not finished, so no page can be marked yet." };
     if (!check.state.flagged.some((flagged) => flagged.page === page)) return { kind: "refused", why: `Page ${page} is not a page the page check flagged.` };
@@ -130,7 +133,7 @@ export class PageChecks {
   refusalToSign(shortName: string, sha256: string): string | undefined {
     const check = this.#checks.get(shortName);
     if (!check || check.sha256 !== sha256) {
-      return "The page check of that base PDF is not held: the base PDF has changed, or the tool was started again. Open the review page again.";
+      return NOT_HELD;
     }
     const { state } = check;
     if (state.kind === "running") return "The page check is still running. Sign once it has finished and every flagged page is compared.";

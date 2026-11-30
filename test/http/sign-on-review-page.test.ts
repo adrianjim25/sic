@@ -285,7 +285,8 @@ test("a register signed before registers named a definition still serves its bod
   // Opening its review page signs nothing and changes nothing.
   await fetch(new URL("/definition-review/huertos", tool.url));
 
-  assert.match(await (await fetch(new URL("/", tool.url))).text(), /class="provision/);
+  // The fixture's huertos 1, as its texto.txt has it.
+  assert.match(visibleText(await (await fetch(new URL("/", tool.url))).text()), /Esta Ley se conocerá como la Ley de Huertos Comunitarios de Villa Inventada\./);
   assert.match(visibleText(await (await fetch(new URL("/definition-review/huertos", tool.url))).text()), /Its signed amendment register names no definition: it was signed before registers named one\./);
   assert.equal(await readFile(join(library, "registers", "huertos.json"), "utf8"), before);
 });

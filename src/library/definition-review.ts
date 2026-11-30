@@ -90,9 +90,13 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
       offeredBecause.push(`Its definition is new. The amendment register (no. ${verdict.register.number}) names the definition with SHA-256 fingerprint ${named.sha256}.`);
     }
     const differs = baseText ? checkBaseTextNamed(verdict.register, "es", baseText.file, baseText.sha256) : undefined;
+    if (!baseText) offeredBecause.push("Its base text could not be read, so it was not compared with the one its signed amendment register names.");
     if (differs !== undefined) offeredBecause.push(`Its base text is new. ${differs}`);
+    // Said only once both were compared: a trial build that could not read them compared nothing.
+    if (offeredBecause.length === 0 && baseText && report?.definitionSha256 !== undefined) {
+      offeredBecause.push("Its definition and base text are the ones its signed amendment register names. Its register can be signed again here.");
+    }
   }
-  if (offeredBecause.length === 0) offeredBecause.push("Its definition and base text are the ones its signed amendment register names. Its register can be signed again here.");
 
   const counts = new Map<string, { body: string; count: number }>();
   for (const { body } of report?.crossReferences?.outside ?? []) {
@@ -135,7 +139,7 @@ async function registerAsSigned(libraryDir: string, trial: TrialBuild, baseText:
 /** What the review page showed and sends back when the lawyer signs: the two fingerprints, and the register's. */
 export interface ShownForSigning {
   definition: string;
-  pdf: string;
+  baseText: string;
   register: string;
 }
 
@@ -159,7 +163,7 @@ export async function registerToSignFromReview(
   const { review } = read;
   // A failed trial build may not have read the base text, so it is named first: nothing is signed either way.
   if (!review.trial.passed) return { kind: "refused", why: "The trial build failed, so the register cannot be signed. Correct the definition, then open the review page again." };
-  if (review.definitionSha256 === undefined || review.baseText === undefined || review.definitionSha256 !== shown.definition || review.baseText.sha256 !== shown.pdf) {
+  if (review.definitionSha256 === undefined || review.baseText === undefined || review.definitionSha256 !== shown.definition || review.baseText.sha256 !== shown.baseText) {
     return { kind: "refused", why: "The definition or the base text has changed since the review page showed it. Open the review page again and review it before signing." };
   }
   const toSign = review.register;

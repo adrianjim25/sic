@@ -511,7 +511,10 @@ function withIdentities(body: BuiltBodyOfLaw, identities: string[]): BuiltBodyOf
 export async function readBodyOfLawForRegister(
   libraryDir: string,
   shortName: string,
-): Promise<{ kind: "read"; title: string; language: "es"; file: string; sha256: string; source: string; addresses: string[] } | { kind: "problem"; problem: string }> {
+): Promise<
+  | { kind: "read"; title: string; language: "es"; file: string; sha256: string; source: string; addresses: string[]; definitionSha256: string }
+  | { kind: "problem"; problem: string }
+> {
   const dir = join(libraryDir, BODIES_FOLDER, shortName);
   const read = await readDefinition(dir);
   if (read.kind === "refused") return { kind: "problem", problem: `No body of law ${shortName} could be loaded from ${BODIES_FOLDER}/${shortName}: ${read.problem}` };
@@ -521,7 +524,7 @@ export async function readBodyOfLawForRegister(
     const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
     // The mechanical check is left to the build, which runs it at every start.
     const { body } = inTime(DEFAULT_TIME_LIMIT_MS, "splitting its base text", () => splitBodyOfLaw(definition, baseText.text));
-    return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.signed.sha256, source: definition.baseText.source, addresses: addressesOf(body) };
+    return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.signed.sha256, source: definition.baseText.source, addresses: addressesOf(body), definitionSha256: read.sha256 };
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
     return { kind: "problem", problem: error.message };

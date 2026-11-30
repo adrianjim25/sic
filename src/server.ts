@@ -454,16 +454,16 @@ export async function serve(
       }
       const form = await formOf(request);
       if (form === undefined) return refuse(413, "The signing sent more than the review page's form holds.");
-      const shown = { definition: form.get("definition") ?? "", pdf: form.get("pdf") ?? "", register: form.get("register") ?? "" };
+      const shown = { definition: form.get("definition") ?? "", baseText: form.get("pdf") ?? "", register: form.get("register") ?? "" };
       // A page check held for the base PDF shown is asked first, as it answers at once; the trial build takes longer.
-      const checkHeld = pageChecks.stateOf(shortName, shown.pdf) !== undefined;
-      const early = checkHeld ? pageChecks.refusalToSign(shortName, shown.pdf) : undefined;
+      const checkHeld = pageChecks.stateOf(shortName, shown.baseText) !== undefined;
+      const early = checkHeld ? pageChecks.refusalToSign(shortName, shown.baseText) : undefined;
       if (early !== undefined) return refuse(409, early);
       const read = await registerToSignFromReview(libraryDir, shortName, shown);
       if (read.kind === "not offered") return send(response, 404, "text/plain; charset=utf-8", "No definition of that body of law is offered for review. Nothing was signed.\n");
       if (read.kind === "refused") return refuse(409, read.why);
       // A base text that is not a PDF has no pages to check.
-      const notChecked = read.isPdf ? pageChecks.refusalToSign(shortName, shown.pdf) : undefined;
+      const notChecked = read.isPdf ? pageChecks.refusalToSign(shortName, shown.baseText) : undefined;
       if (notChecked !== undefined) return refuse(409, notChecked);
       const passphrase = form.get("passphrase") ?? "";
       if (passphrase === "") return refuse(400, "No passphrase was typed.");
