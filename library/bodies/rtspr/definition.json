@@ -50,7 +50,9 @@
   "structure": [],
   "ruleGroups": false,
   "paragraphs": {
-    "startsAt": "blank line"
+    "startsAt": "blank line",
+    "headingNamesRunOn": true,
+    "note": "The names of Reglas 14, 20 and 22 run onto a second line, with the text after a blank line (pp. 29, 43, 50)."
   },
   "sentenceEnd": "[.:;][”\"’)\\]]*(?:\\d{1,2})?$",
   "incisos": {
