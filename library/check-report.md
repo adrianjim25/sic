@@ -121,6 +121,32 @@ Coloured in the words, each with its definition taken from the provision that de
 - "estudio de título reciente", defined in rpc 58.3(c)(2), for inciso (c)(2) of rpc 58.3 only
 - "Entregar una copia", defined in rpc 67.2, for rpc 67.2 only
 
+### Governed terms
+
+Coloured in the words as an agent's reading, each with the provision or rule group an agent reads as governing it:
+
+- "sentencia sumaria", governed by rpc 36
+- "sentencia declaratoria", governed by rpc 59
+- "requerimiento de admisiones", governed by rpc 33
+- "injunction preliminar", governed by rpc 57.2
+- "nuevo juicio", governed by rpc 48
+- "reconvención", governed by rpc 11
+- "demanda contra coparte", governed by rpc 11
+- "demanda contra tercero", governed by rpc 12
+- "oferta de sentencia", governed by rpc 35
+- "conferencia con antelación al juicio", governed by rpc 37.5
+- "orden de calendarización", governed by rpc 37.3
+- "anotación de rebeldía", governed by rpc 45
+- "rebeldía", governed by rpc 45
+- "exequátur", governed by rpc 55
+- "mandamus", governed by rpc 54
+- "expropiación forzosa", governed by rpc 58
+- "pleito de clase", governed by rpc 20
+- "prohibición de enajenar", governed by rpc 56
+- "reconsideración", governed by rpc 47
+- "certiorari", governed by rpc 52
+- "descubrimiento de prueba", governed by rpc 23
+
 ### The agent's reading
 
 reading.json, written by Claude Code on 2026-12-02. No signature covers it: every item is checked against the text at each build.
@@ -137,6 +163,27 @@ Each term kept, with the number of provisions that use it:
 - "comisionado": 1
 - "estudio de título reciente": 1
 - "Entregar una copia": 1
+- "sentencia sumaria": 7
+- "sentencia declaratoria": 2
+- "requerimiento de admisiones": 3
+- "injunction preliminar": 6
+- "nuevo juicio": 8
+- "reconvención": 15
+- "demanda contra coparte": 7
+- "demanda contra tercero": 5
+- "oferta de sentencia": 1
+- "conferencia con antelación al juicio": 6
+- "orden de calendarización": 3
+- "anotación de rebeldía": 2
+- "rebeldía": 16
+- "exequátur": 1
+- "mandamus": 2
+- "expropiación forzosa": 3
+- "pleito de clase": 6
+- "prohibición de enajenar": 2
+- "reconsideración": 3
+- "certiorari": 8
+- "descubrimiento de prueba": 12
 
 Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:
 

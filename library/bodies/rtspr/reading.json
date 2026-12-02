@@ -21,6 +21,17 @@
       "note": "\"El término “ponencia” incluye sentencias, opiniones, votos particulares o explicativos…\", at the end of Regla 5. The text sets no scope, so the narrower is taken; no other regla uses the word."
     }
   ],
+  "governedTerms": [
+    {"term": "Secretaría del Tribunal Supremo", "forms": ["Secretaría del Tribunal Supremo"], "governedBy": ["9"], "note": "The office. \"Secretaria del Tribunal Supremo\", without the accent, is the officer, another word."},
+    {"term": "recurso gubernativo", "forms": ["recurso gubernativo", "recursos gubernativos", "Recursos gubernativos", "Recurso Gubernativo"], "governedBy": ["27"]},
+    {"term": "orden provisional en auxilio de jurisdicción", "forms": ["orden provisional en auxilio de jurisdicción"], "governedBy": ["28"]},
+    {"term": "certificación intrajurisdiccional", "forms": ["certificación intrajurisdiccional", "certificaciones intrajurisdiccionales"], "governedBy": ["23"]},
+    {"term": "certificación interjurisdiccional", "forms": ["certificación interjurisdiccional"], "governedBy": ["25"]},
+    {"term": "vista oral", "forms": ["vista oral", "vistas orales", "Vistas orales"], "governedBy": ["41"]},
+    {"term": "amicus curiae", "forms": ["amicus curiae"], "governedBy": ["43"]},
+    {"term": "moción de reconsideración", "forms": ["moción de reconsideración", "mociones de reconsideración", "Mociones de reconsideración"], "governedBy": ["45"]},
+    {"term": "orden para mostrar causa", "forms": ["orden para mostrar causa", "Órdenes para mostrar causa"], "governedBy": ["46"]}
+  ],
   "notDefinitions": [
     {
       "provision": "12",

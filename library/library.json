@@ -154,6 +154,304 @@
           "appliesIn": "defining provision"
         }
       ],
+      "governedTerms": [
+        {
+          "term": "sentencia sumaria",
+          "forms": [
+            "sentencia sumaria"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "36",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "sentencia declaratoria",
+          "forms": [
+            "sentencia declaratoria",
+            "Sentencias declaratorias"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "59",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "requerimiento de admisiones",
+          "forms": [
+            "requerimiento de admisiones",
+            "Requerimiento de admisiones",
+            "requerimientos de admisiones",
+            "requerimiento de admisión",
+            "Requerimiento de admisión"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "33",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "injunction preliminar",
+          "forms": [
+            "injunction preliminar",
+            "Injunction preliminar"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "57.2",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "nuevo juicio",
+          "forms": [
+            "nuevo juicio",
+            "Nuevo juicio"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "48",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "reconvención",
+          "forms": [
+            "reconvención",
+            "Reconvención",
+            "reconvenciones",
+            "Reconvenciones"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "11",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "demanda contra coparte",
+          "forms": [
+            "demanda contra coparte",
+            "Demanda contra coparte",
+            "demandas contra coparte"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "11",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "demanda contra tercero",
+          "forms": [
+            "demanda contra tercero",
+            "demandas contra tercero"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "12",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "oferta de sentencia",
+          "forms": [
+            "oferta de sentencia",
+            "Oferta de sentencia"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "35",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "conferencia con antelación al juicio",
+          "forms": [
+            "conferencia con antelación al juicio",
+            "Conferencia con antelación al juicio"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "37.5",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "orden de calendarización",
+          "forms": [
+            "orden de calendarización",
+            "Orden de calendarización"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "37.3",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "anotación de rebeldía",
+          "forms": [
+            "anotación de rebeldía",
+            "anotaciones de rebeldía"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "45",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "rebeldía",
+          "forms": [
+            "rebeldía"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "45",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "exequátur",
+          "forms": [
+            "exequátur",
+            "Exequátur"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "55",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "mandamus",
+          "forms": [
+            "mandamus",
+            "Mandamus"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "54",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "expropiación forzosa",
+          "forms": [
+            "expropiación forzosa",
+            "Expropiación forzosa"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "58",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "pleito de clase",
+          "forms": [
+            "pleito de clase",
+            "pleitos de clase",
+            "Pleitos de clase"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "20",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "prohibición de enajenar",
+          "forms": [
+            "prohibición de enajenar"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "56",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "reconsideración",
+          "forms": [
+            "reconsideración",
+            "Reconsideración"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "47",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "certiorari",
+          "forms": [
+            "certiorari"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "52",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "term": "descubrimiento de prueba",
+          "forms": [
+            "descubrimiento de prueba"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "23",
+              "source": "compilacion-2023"
+            }
+          ]
+        }
+      ],
       "ruleGroups": [
         {
           "address": {

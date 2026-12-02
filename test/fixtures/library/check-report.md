@@ -58,6 +58,10 @@ Coloured in the words, each with its definition taken from the provision that de
 
 - "huerto", defined in huertos 3, for the whole body of law
 
+### Governed terms
+
+The agent's reading lists none.
+
 ### The agent's reading
 
 reading.json, written by Claude Code on 2026-12-02. No signature covers it: every item is checked against the text at each build.
@@ -127,6 +131,10 @@ Second cites named that no provision in the Library carries in a declared writte
 Coloured in the words, each with its definition taken from the provision that defines it:
 
 - "parcela", defined in riego 3, for riego 3 only
+
+### Governed terms
+
+The agent's reading lists none.
 
 ### The agent's reading
 

@@ -37,6 +37,7 @@
           "appliesIn": "body of law"
         }
       ],
+      "governedTerms": [],
       "ruleGroups": [],
       "provisions": [
         {
@@ -340,6 +341,7 @@
           "appliesIn": "defining provision"
         }
       ],
+      "governedTerms": [],
       "ruleGroups": [
         {
           "address": {

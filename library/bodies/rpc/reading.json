@@ -77,6 +77,29 @@
       "note": "\"Entregar una copia conforme a esta regla significa ponerla en manos del abogado o abogada o de la parte…\""
     }
   ],
+  "governedTerms": [
+    {"term": "sentencia sumaria", "forms": ["sentencia sumaria"], "governedBy": ["36"], "note": "Regla 36 (\"Sentencia dictada sumariamente\") governs the motion; Reglas 10.2, 10.3, 39.1, 42.2 and 70 name it."},
+    {"term": "sentencia declaratoria", "forms": ["sentencia declaratoria", "Sentencias declaratorias"], "governedBy": ["59"]},
+    {"term": "requerimiento de admisiones", "forms": ["requerimiento de admisiones", "Requerimiento de admisiones", "requerimientos de admisiones", "requerimiento de admisión", "Requerimiento de admisión"], "governedBy": ["33"]},
+    {"term": "injunction preliminar", "forms": ["injunction preliminar", "Injunction preliminar"], "governedBy": ["57.2"]},
+    {"term": "nuevo juicio", "forms": ["nuevo juicio", "Nuevo juicio"], "governedBy": ["48"]},
+    {"term": "reconvención", "forms": ["reconvención", "Reconvención", "reconvenciones", "Reconvenciones"], "governedBy": ["11"], "note": "\"reconvencionista\" is another word and is not a form."},
+    {"term": "demanda contra coparte", "forms": ["demanda contra coparte", "Demanda contra coparte", "demandas contra coparte"], "governedBy": ["11"]},
+    {"term": "demanda contra tercero", "forms": ["demanda contra tercero", "demandas contra tercero"], "governedBy": ["12"]},
+    {"term": "oferta de sentencia", "forms": ["oferta de sentencia", "Oferta de sentencia"], "governedBy": ["35"]},
+    {"term": "conferencia con antelación al juicio", "forms": ["conferencia con antelación al juicio", "Conferencia con antelación al juicio"], "governedBy": ["37.5"]},
+    {"term": "orden de calendarización", "forms": ["orden de calendarización", "Orden de calendarización"], "governedBy": ["37.3"]},
+    {"term": "anotación de rebeldía", "forms": ["anotación de rebeldía", "anotaciones de rebeldía"], "governedBy": ["45"]},
+    {"term": "rebeldía", "forms": ["rebeldía"], "governedBy": ["45"]},
+    {"term": "exequátur", "forms": ["exequátur", "Exequátur"], "governedBy": ["55"]},
+    {"term": "mandamus", "forms": ["mandamus", "Mandamus"], "governedBy": ["54"]},
+    {"term": "expropiación forzosa", "forms": ["expropiación forzosa", "Expropiación forzosa"], "governedBy": ["58"]},
+    {"term": "pleito de clase", "forms": ["pleito de clase", "pleitos de clase", "Pleitos de clase"], "governedBy": ["20"]},
+    {"term": "prohibición de enajenar", "forms": ["prohibición de enajenar"], "governedBy": ["56"]},
+    {"term": "reconsideración", "forms": ["reconsideración", "Reconsideración"], "governedBy": ["47"]},
+    {"term": "certiorari", "forms": ["certiorari"], "governedBy": ["52"]},
+    {"term": "descubrimiento de prueba", "forms": ["descubrimiento de prueba"], "governedBy": ["23"]}
+  ],
   "notDefinitions": [
     {
       "provision": "8.1",

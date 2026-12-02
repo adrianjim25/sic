@@ -53,7 +53,7 @@ import type {
   FootnoteMarker,
   StructureLevel,
 } from "./definition.ts";
-import type { AgentsReading, DefinedTermRule, NotADefinition } from "./defined-terms.ts";
+import type { AgentsReading, DefinedTermRule, GovernedTermRule, NotADefinition } from "./defined-terms.ts";
 import { isCalendarDate } from "./calendar.ts";
 import { LANGUAGES } from "./register.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
@@ -414,13 +414,15 @@ function readingOf(value: unknown): AgentsReading {
   // As for an amendment record: the lawyer reads these words on a page and in the check report.
   const unshowable = unshowableIn(value);
   if (unshowable !== undefined) throw new Refusal(`it holds ${UNSHOWABLE_SAYS} (${unshowable}).`);
-  const r = objectOf(value, "", ["writtenBy", "writtenOn", "definedTerms", "notDefinitions"]);
+  const r = objectOf(value, "", ["writtenBy", "writtenOn", "definedTerms", "governedTerms", "notDefinitions"]);
   const writtenOn = required(r, "writtenOn", "");
   if (!isCalendarDate(writtenOn)) throw new Refusal(`"writtenOn" must be a day written as 2026-12-02.`);
   return {
     writtenBy: lineOf(required(r, "writtenBy", ""), "writtenBy"),
     writtenOn,
     definedTerms: listField(r, "definedTerms", "", definedTermOf),
+    // A reading written before governed terms (issue #161) has none.
+    governedTerms: r.governedTerms === undefined ? [] : listField(r, "governedTerms", "", governedTermOf),
     notDefinitions: listField(r, "notDefinitions", "", notADefinitionOf),
   };
 }
@@ -437,6 +439,13 @@ function definedTermOf(value: unknown, path: string): DefinedTermRule {
     throw new Refusal(`"${fieldPath(path, "definedIn")}" names no inciso, as "34.2(b)" does, though the term applies in its defining inciso.`);
   }
   return rule;
+}
+
+function governedTermOf(value: unknown, path: string): GovernedTermRule {
+  const t = objectOf(value, path, ["term", "forms", "governedBy"]);
+  const governedBy = listField(t, "governedBy", path, lineOf);
+  if (governedBy.length === 0) throw new Refusal(`"${fieldPath(path, "governedBy")}" must name at least one provision or rule group.`);
+  return { term: lineOf(required(t, "term", path), fieldPath(path, "term")), forms: listField(t, "forms", path, lineOf), governedBy };
 }
 
 function notADefinitionOf(value: unknown, path: string): NotADefinition {
