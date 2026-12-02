@@ -1,6 +1,6 @@
 Ley de Huertos Comunitarios de Villa Inventada (huertos)
 
-Every heading the Library build found in texto.txt, in order, with the pages each came from.
+Every heading the Library build found in texto.txt, in order, with the pages each came from, or that a later law added it.
 Review it once against the headings of the PDF.
 
 Headings found:
