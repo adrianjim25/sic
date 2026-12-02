@@ -8,7 +8,7 @@
     "- every page from page 5 ends with its printed number (1 to 76) on a line of its own;",
     "- the Court's footnotes (numbered 1 to 26) are printed at the foot of the pages they are on, below the text and above the page number; their markers are glued to the word before them (\"recomendar1\", \"amicus curiae23*\");",
     "- a Regla amended since 2011 has \"*\" after its heading's name and ends with the Court's bracketed note \"[*Según enmendada por …]\" (in Regla 14, \"[*La Regla 14 (d) fue enmendada …]\").",
-    "Known limits (no field of a definition describes them): the footnote markers glued to words and headings stay in the text, and the \"*\" after a heading's name stays in the name.",
+    "footnoteMarkers: every footnote marker glued to a word or a heading's name, the Court's \"*\" after an amended Regla's name included, is listed by page, so the build drops it. Known limit: footnote 12 on page 41 is printed after a space (\"veinticinco (25) 12 páginas\"), so it is not glued to a word, no field describes it, and it stays in the text.",
     "sentenceEnd: a sentence ends with \".\", \":\" or \";\", perhaps followed by a closing quote or bracket, or by a footnote's marker."
   ],
   "patternPieces": {
@@ -178,6 +178,193 @@
     }
   ],
   "spacingFixes": [],
+  "footnoteMarkers": [
+    {
+      "page": 5,
+      "printed": "Tribunal*",
+      "marker": "*"
+    },
+    {
+      "page": 6,
+      "printed": "recomendar1",
+      "marker": "1"
+    },
+    {
+      "page": 7,
+      "printed": "consecutivamente.2",
+      "marker": "2"
+    },
+    {
+      "page": 7,
+      "printed": "este.3",
+      "marker": "3"
+    },
+    {
+      "page": 7,
+      "printed": "notificadas.4",
+      "marker": "4"
+    },
+    {
+      "page": 8,
+      "printed": "méritos*",
+      "marker": "*"
+    },
+    {
+      "page": 9,
+      "printed": "mayoría.5",
+      "marker": "5"
+    },
+    {
+      "page": 9,
+      "printed": "este.6",
+      "marker": "6"
+    },
+    {
+      "page": 10,
+      "printed": "nombramiento.7",
+      "marker": "7"
+    },
+    {
+      "page": 11,
+      "printed": "término.8",
+      "marker": "8"
+    },
+    {
+      "page": 11,
+      "printed": "horas.9",
+      "marker": "9"
+    },
+    {
+      "page": 13,
+      "printed": "sala.10",
+      "marker": "10"
+    },
+    {
+      "page": 14,
+      "printed": "(5)11",
+      "marker": "11"
+    },
+    {
+      "page": 14,
+      "printed": "Supremo*",
+      "marker": "*"
+    },
+    {
+      "page": 20,
+      "printed": "abogacía*",
+      "marker": "*"
+    },
+    {
+      "page": 27,
+      "printed": "notariado*",
+      "marker": "*"
+    },
+    {
+      "page": 29,
+      "printed": "notarias*",
+      "marker": "*"
+    },
+    {
+      "page": 41,
+      "printed": "Reglamento.13",
+      "marker": "13"
+    },
+    {
+      "page": 42,
+      "printed": "apelación.14",
+      "marker": "14"
+    },
+    {
+      "page": 48,
+      "printed": "certiorari.15",
+      "marker": "15"
+    },
+    {
+      "page": 49,
+      "printed": "“certiorari”16",
+      "marker": "16"
+    },
+    {
+      "page": 50,
+      "printed": "contenido.17",
+      "marker": "17"
+    },
+    {
+      "page": 56,
+      "printed": "necesario.18",
+      "marker": "18"
+    },
+    {
+      "page": 56,
+      "printed": "interjurisdiccional*",
+      "marker": "*"
+    },
+    {
+      "page": 57,
+      "printed": "certificación.19",
+      "marker": "19"
+    },
+    {
+      "page": 64,
+      "printed": "Alegatos*",
+      "marker": "*"
+    },
+    {
+      "page": 68,
+      "printed": "Notificaciones*",
+      "marker": "*"
+    },
+    {
+      "page": 68,
+      "printed": "electrónico.20",
+      "marker": "20"
+    },
+    {
+      "page": 69,
+      "printed": "copias*",
+      "marker": "*"
+    },
+    {
+      "page": 70,
+      "printed": ".docx″.21",
+      "marker": "21"
+    },
+    {
+      "page": 71,
+      "printed": "orales*",
+      "marker": "*"
+    },
+    {
+      "page": 73,
+      "printed": "posible.22",
+      "marker": "22"
+    },
+    {
+      "page": 74,
+      "printed": "curiae23*",
+      "marker": "23*"
+    },
+    {
+      "page": 74,
+      "printed": "curiae.24",
+      "marker": "24"
+    },
+    {
+      "page": 78,
+      "printed": "término.25",
+      "marker": "25"
+    },
+    {
+      "page": 79,
+      "printed": "Especial26",
+      "marker": "26"
+    },
+    {
+      "page": 80,
+      "printed": "anuales*",
+      "marker": "*"
+    }
+  ],
   "crossReferences": {
     "note": [
       "Each example is copied from the Reglamento's text; its note names the Regla it is in.",
