@@ -854,7 +854,7 @@ function describeTextStatus(status: TextStatus) {
     source: handApplied === undefined ? source.compilation : `${handApplied.law}, applied by hand`,
     ...(handApplied === undefined
       ? {}
-      : { handApplied: { law: handApplied.law, pdf: handApplied.pdf, transcribedBy: handApplied.transcribedBy, approvedOn: handApplied.approvedOn, replaces: source.compilation } }),
+      : { handApplied: { law: handApplied.law, pdf: handApplied.pdf, transcribedBy: handApplied.transcribedBy, approvedOn: handApplied.approvedOn, ...(status.addedBy === undefined ? { replaces: source.compilation } : { addedBy: status.addedBy }) } }),
     publisher: source.publisher,
     publisherSaysHowCurrent: source.upToDate,
     official: describeOfficial(source.official),

@@ -283,7 +283,7 @@ function walk(
       if (check && !itsOwn) return `${law.law} names ${touch.identity} as ${touch.addressAtTheTime}, which is not that provision's address.`;
       if (touch.operation === "renumber") {
         if (moves.has(touch.identity)) return `${law.law} renumbers ${touch.identity} twice.`;
-        if (touch.after !== undefined && (touch.after === touch.identity || !known(touch.after))) {
+        if (touch.after !== undefined && (touch.after === touch.identity || !addresses.has(touch.after))) {
           return `${law.law} places ${touch.identity} after ${touch.after}, which is not another provision in the identity history.`;
         }
         if (!new RegExp(`^${escapeRegExp(register.bodyOfLaw)} \\S+$`).test(touch.becomes)) {

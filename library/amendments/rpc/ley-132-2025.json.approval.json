@@ -4,17 +4,17 @@
       "law": "Ley 132-2025",
       "identity": "the renumbering",
       "language": "es",
-      "fingerprint": "49d6e811959ff3920d8785abf6a24e7570babc6618634275cdbb39936f67eb50",
-      "approvedOn": "2026-11-28",
-      "signature": "8swvuW2ePN4AHcPF0Rq4xFMJeRvzSOknoKT9KoxdZ3l3EFWst4VhI6HysL8+51oB05u08l55WHiczpr335tHCg=="
+      "fingerprint": "08a66b4d6870f86cfeb12b33be3d8b556f8722faee886a4082de7c93c6f08b4e",
+      "approvedOn": "2026-12-02",
+      "signature": "n47q0XAS//MX2+EntgRdacpx7Un4DCzbz8qsqiLIp2ec/tJ1zX262EnBFgGTexDbHhgMMEOhi9Fil2L74GiKDQ=="
     },
     {
       "law": "Ley 132-2025",
       "identity": "rpc 57.5 from ley-132-2025",
       "language": "es",
-      "fingerprint": "0d8ec380c192aa02f0fc46e87fe70a51d37bfca71073a97bf164e625e8230306",
-      "approvedOn": "2026-11-28",
-      "signature": "77vazu23AKI6RoXN2sXI3wN7h14fBhx5d+Ss2ZfBBqXYvgeiFZeUIIixIQWl4YurECVniLe8TZ9zRl3hVbTrAQ=="
+      "fingerprint": "84fdc3d9bbf36c058ffe4980e0f8cf366011047c6c71ab7f8bff28d805b01e0a",
+      "approvedOn": "2026-12-02",
+      "signature": "LNsaC5JfKVKtMPWjCkfjs15PpbLQm1lh+lVwAY0xvuWTpre+yO/IyBp7U/3WozkDBXNtfDbQ01Kgl2TOwKDiCA=="
     }
   ]
 }
