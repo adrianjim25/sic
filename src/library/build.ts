@@ -941,7 +941,7 @@ function splitBodyOfLaw(
     // Where blank lines separate paragraphs, a line that opens with the label
     // next after one already read in the provision, right after a line that
     // ends a sentence, opens an inciso with no blank line before it. A
-    // reference wrapped on to a line's start, "…la Regla" and "(c) de…",
+    // reference wrapped on to a line's start, "…under the rule" and "(c) of…",
     // follows no sentence's end.
     const incisos = layout ? false : definition.incisos;
     const label = incisos ? labelOf(incisos, line.words) : undefined;
