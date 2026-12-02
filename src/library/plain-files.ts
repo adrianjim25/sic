@@ -23,6 +23,7 @@
 // and an additions change never takes the suggestions file's lock, so two
 // such changes never wait on each other.
 
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { link, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
@@ -154,7 +155,11 @@ export class PlainFiles<T> {
       await mkdir(this.dir, { recursive: true });
       const release = await lock(this.pathOf(shortName));
       if (!release) {
-        return refused(503, `Another copy of the tool has been changing the ${this.kind.calledInMessages} for ${shortName} for too long. Try again. Nothing was changed.`);
+        // A lock whose owner cannot be checked, such as one an older version left as a bare pid, is never taken over, so the lawyer is told how to clear it.
+        return refused(
+          503,
+          `Another copy of the tool has been changing the ${this.kind.calledInMessages} for ${shortName} for too long. Try again. Nothing was changed. If no other copy of the tool is running, the lock was left by one that stopped: delete ${this.pathOf(shortName)}.lock and try again.`,
+        );
       }
       try {
         const made = await this.changeLocked(shortName, apply);
@@ -330,9 +335,8 @@ const LONGEST_WAIT_FOR_LOCK_MS = 10_000;
 async function lock(path: string): Promise<(() => Promise<void>) | undefined> {
   const lockPath = `${path}.lock`;
   const owner = JSON.stringify(await thisProcess());
-  const written = `${lockPath}.${process.pid}.taking`;
-  // Made new, so a link someone put at that name is never followed: whatever it points to is left as it was.
-  await rm(written, { force: true });
+  // Named afresh each time, as a copy in another pid namespace may have this pid, and made new, so a link is never followed.
+  const written = `${lockPath}.${randomUUID()}.taking`;
   await writeFile(written, owner, { flag: "wx" });
   try {
     const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;

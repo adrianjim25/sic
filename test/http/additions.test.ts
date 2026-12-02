@@ -498,16 +498,37 @@ test("a lock held by a copy of the tool in another pid namespace is waited on, n
   assert.equal((await submitting).status, 303, "and is made once that copy lets the lock go");
 });
 
-test("a link put at the name a lock is written under before it is taken is not followed", async (t) => {
+test("a copy of the tool in another pid namespace with the same pid does not disturb this one's taking of a lock", async (t) => {
   const library = await copyOfFixture();
   const tool = await startTool(library);
   t.after(() => tool.stop());
+  // What such a copy, with this pid, would have written as it takes the lock, or a link put there: either is left alone.
+  await mkdir(join(library, "additions"), { recursive: true });
+  const theirs = join(library, "additions", `huertos.json.lock.${tool.pid}.taking`);
   const elsewhere = join(library, "not-a-lock.txt");
   await writeFile(elsewhere, "Not the tool's.\n");
-  await mkdir(join(library, "additions"), { recursive: true });
-  await symlink(elsewhere, join(library, "additions", `huertos.json.lock.${tool.pid}.taking`));
+  await symlink(elsewhere, theirs);
 
   const response = await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "add-also-read"), { to: "5", reason: "Los permisos." });
   assert.equal(response.status, 303);
-  assert.equal(await readFile(elsewhere, "utf8"), "Not the tool's.\n", "what the link points to is left as it was");
+  assert.equal(await readFile(theirs, "utf8"), "Not the tool's.\n", "the other copy's file is still there, and what it points to is as it was");
+});
+
+test("a lock an older version left, naming only a pid, is not taken over, and the lawyer is told how to clear it", async (t) => {
+  const library = await copyOfFixture();
+  // Such a lock cannot say which pid namespace it came from, so even a pid that has ended here proves nothing.
+  const ended = spawn(process.execPath, ["-e", ""]);
+  await new Promise((resolve) => ended.once("exit", resolve));
+  await mkdir(join(library, "additions"));
+  const lockPath = join(library, "additions", "huertos.json.lock");
+  await writeFile(lockPath, String(ended.pid));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const form = formOn(cardOf(await readerPage(tool), "huertos 6"), "add-also-read");
+  const refused = await submit(tool, form, { to: "5", reason: "Los permisos." });
+  assert.equal(refused.status, 503);
+  assert.ok(visibleText(await refused.text()).includes(`If no other copy of the tool is running, the lock was left by one that stopped: delete ${lockPath} and try again.`));
+  await rm(lockPath);
+  assert.equal((await submit(tool, form, { to: "5", reason: "Los permisos." })).status, 303, "once it is deleted, the change is made");
 });
