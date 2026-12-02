@@ -285,12 +285,13 @@ test("\"de este inciso\" names an inciso inside the one that holds the words, an
 
 test("an inciso labelled with a capital or a letter past z is read as one, and a number the text runs on names no provision", async () => {
   const library = await copyOfFixture();
-  await rewrite(library, "riego", "definition.json", (d) => d.replace('"sequences": ["a", "1"]', '"sequences": ["a", "1", { "labels": ["A", "B", "Ñ"] }]'));
+  await rewrite(library, "riego", "definition.json", (d) => d.replace('"sequences": ["a", "1"]', '"sequences": ["a", "1", { "labels": ["A", "B", "Ñ", "O"] }]'));
   const norma6 = [
     "Norma 6. Parcelas escolares.",
     "(A) Las escuelas solicitan parcela por escrito.",
     "(B) Las parcelas se asignan antes de marzo.",
     "(Ñ) Lo dispuesto en el inciso anterior no aplica a la Norma 2.5-A, a la Norma 2.5A ni a la Norma 2.5.1, pero sí a la Norma 2.5.",
+    "(O) Tampoco aplica al inciso (a) de la Norma 2.5-A, al inciso (a) de la Norma 2.5A ni al inciso (a) de la Norma 2.5.1.",
   ].join("\n\n");
   await rewrite(library, "riego", "texto.txt", (t) => `${t.trimEnd()}\n\n${norma6}\n`);
   await signChangedBaseText(library, "riego", join(library, "bodies", "riego", "texto.txt"));

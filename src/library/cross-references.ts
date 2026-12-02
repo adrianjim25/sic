@@ -573,10 +573,10 @@ export function linkCrossReferences(
           const at = { paragraph, start: match.start, end: match.end };
           const base = { words: match.words, at, pattern: match.pattern.name };
           const setAsideNamed = named === undefined ? undefined : names.setAside(named);
-          // Words that end on a number the text runs on, as "2.5" of "2.5-A", "2.5A" or "2.5.1", name another number.
-          const last = reading.pieces.at(-1);
-          const ending = last && (last.to ?? last.from);
-          if (ending?.number !== undefined && ending.labels.length === 0 && ending.end === match.end && numberRunsOn(text.slice(match.end)) !== undefined) continue;
+          // Numbers the text runs on, as "2.5" of "2.5-A", "2.5A" or "2.5.1", name another number, with or without incisos before them.
+          const numbers = match.groups.numbers;
+          const numbersEnd = numbers && numbers.start + numbers.text.length;
+          if (numbersEnd !== undefined && /[\p{L}\p{N}]$/u.test(numbers?.text ?? "") && numberRunsOn(text.slice(numbersEnd)) !== undefined) continue;
 
           let reference: CrossReference | undefined;
           if (match.pattern.reads === "second cite") {
