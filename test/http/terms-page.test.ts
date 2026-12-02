@@ -16,6 +16,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
 import { unescapeHtml, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -107,6 +108,25 @@ test("an unaccounted defining sentence is shown with a link to its provision", a
   const unaccounted = /<ul class="unaccounted">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
   assert.match(unaccounted, /<a href="\/#huertos-3">Artículo 3<\/a>/);
   assert.match(visibleText(unaccounted), /Para fines de esta Ley, “huerto” significa un terreno público/);
+});
+
+test("an unaccounted sentence from words a law superseded carries that provision's superseded notice", async (t) => {
+  const library = await libraryWith((reading) => ({ ...reading, definedTerms: [] }));
+  // A law replaces Artículo 3, and its change is not approved: its words are not current.
+  const file = join(library, "registers", "huertos.json");
+  const register = JSON.parse(await readFile(file, "utf8"));
+  register.laws.push({
+    law: "Ley 9-2026",
+    link: "https://leyes.villa-inventada.example/ley-9-2026",
+    includedInBaseText: { es: false },
+    touches: [{ operation: "replace", identity: "huertos 3 from compilacion-2025", addressAtTheTime: "huertos 3" }],
+  });
+  await writeFile(file, JSON.stringify(register, null, 2));
+  await signRegisterWithTestPassphrase(library, "huertos");
+  const tool = await started(library, t);
+  const unaccounted = /<ul class="unaccounted">([\s\S]*?)<\/ul>/.exec(await termsPage(tool, "huertos"))?.[1] ?? "";
+  assert.match(visibleText(unaccounted), /“huerto” significa un terreno público/);
+  assert.match(unaccounted, /<p class="superseded"[^>]*>Superseded\. [\s\S]*Ley 9-2026/);
 });
 
 test("a body of law the Library does not hold has no terms page", async (t) => {

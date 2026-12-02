@@ -271,7 +271,8 @@ ${usedIn(term)}</li>`;
     .map((c) => `<li><a href="${escapeHtml(conceptHref(shortName, c))}">${escapeHtml(c.name)}</a> <span class="description">${escapeHtml(c.description)}</span></li>`);
   const unaccounted = (report.reading?.unaccounted ?? []).map(({ provision, words }) => {
     const n = numbered.find((x) => formatAddress(x.address) === provision);
-    return `<li>${n ? link(n) : escapeHtml(provision)} <q>${escapeHtml(words)}</q></li>`;
+    // The sentence is the provision's words, so their superseded notice goes with them, as on its card.
+    return `<li>${n ? link(n) : escapeHtml(provision)} <q>${escapeHtml(words)}</q>${n ? (notices.get(formatIdentity(n.identity)) ?? "") : ""}</li>`;
   });
 
   const reading = report.reading;
