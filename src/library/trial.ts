@@ -23,6 +23,7 @@ import { join } from "node:path";
 import type { BaseTextReport, BuiltBodyOfLaw, LibraryBuild, NumberedText, PlaceInText } from "./build.ts";
 import { addressesOf, BODIES_FOLDER, BuildError, buildLibrary } from "./build.ts";
 import { formatAddress } from "./address.ts";
+import { isShortName } from "./review.ts";
 import type { CrossReference, Target } from "./cross-references.ts";
 import { formatBaseTextReport, formatProvisionList } from "./outputs.ts";
 
@@ -46,13 +47,8 @@ export interface TrialBuild {
   body?: BuiltBodyOfLaw;
 }
 
-/** Whether a name can be a body of law's short name: it names a folder in bodies/ and the trial's report, so it is never a path. */
-export function isShortName(name: string): boolean {
-  return /^[\p{L}\p{N}_-]+$/u.test(name);
-}
-
 export function notAShortName(name: string): string {
-  return `"${name}" is not a body of law's short name: a short name is letters, digits, "-" and "_", never a path.`;
+  return `"${name}" is not a body of law's short name: a short name is lowercase letters, digits and "-", starts with a letter or digit, is at most 100 characters, and is never a path.`;
 }
 
 /** Runs the trial build of one body of law in a library folder. It writes nothing. */

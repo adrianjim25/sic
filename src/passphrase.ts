@@ -24,6 +24,8 @@ import { readBodyOfLawForRegister } from "./library/build.ts";
 import { describeLaw, lastSignedRegister, readThroughHistory, readRegisterDraft, registerToSign, reviewPageFor, signRegister } from "./library/register.ts";
 import { readVerificationKey, setUpKeys, SHORTEST_PASSPHRASE, KEY_FILE } from "./library/keys.ts";
 import { calendarDate } from "./library/calendar.ts";
+import { isShortName } from "./library/review.ts";
+import { notAShortName } from "./library/trial.ts";
 import { approveRecord, readAmendmentRecord, scanFingerprintOf } from "./library/amendments.ts";
 import { visible } from "./library/showable.ts";
 
@@ -98,7 +100,7 @@ async function signFile(input: PassphraseInput, file: string, libraryDir: string
  * passphrase is asked for.
  */
 async function signRegisterOf(input: PassphraseInput, shortName: string, libraryDir: string): Promise<number> {
-  if (!/^[a-z0-9-]+$/.test(shortName)) return usage(`not a body of law's short name: ${shortName}`);
+  if (!isShortName(shortName)) return usage(notAShortName(shortName));
   const body = await readBodyOfLawForRegister(libraryDir, shortName);
   if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
   const read = await readRegisterDraft(libraryDir, shortName, body.language);

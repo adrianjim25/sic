@@ -43,7 +43,7 @@ import { fetchOpinion } from "./library/opinions.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
-import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
+import { isShortName, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
 import { basePdfPage, bodiesToReview, readForDefinitionReview, registerToSignFromReview, verifiedBasePdf } from "./library/definition-review.ts";
 import { signRegister } from "./library/register.ts";
@@ -81,6 +81,7 @@ const STYLESHEET = new URL("./reader/reader.css", import.meta.url);
 const SCRIPT = new URL("./reader/reader.js", import.meta.url);
 /** The module the Reader's script loads to decide which card the side panel shows (issue #26). */
 const SIDE_PANEL_SCRIPT = new URL("./reader/side-panel.js", import.meta.url);
+const REGISTERS_SEEN_SCRIPT = new URL("./reader/registers-seen.js", import.meta.url);
 
 export interface ServingTool {
   server: Server;
@@ -133,6 +134,7 @@ export async function serve(
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
   const sidePanelScript = await readFile(SIDE_PANEL_SCRIPT, "utf8");
+  const registersSeenScript = await readFile(REGISTERS_SEEN_SCRIPT, "utf8");
   const answerAgentRequest = agentAccess(build, watch, additions, suggestions);
   const numbering = numberingFingerprintOf(build);
   // The page check of each body of law under review, and the lawyer's marks, for as long as the tool runs (issue #89).
@@ -149,82 +151,19 @@ export async function serve(
     }
     const target = targetOf(request.url);
     const approving = target === undefined ? undefined : /^\/review\/([^/]+)\/([^/]+)\/approve$/.exec(target.pathname);
-    if (approving) {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void approve(request, response, { shortName: approving[1], name: approving[2] });
-      return;
-    }
+    if (approving) return onlyByPost(request, response, () => approve(request, response, { shortName: approving[1], name: approving[2] }));
     const markingPage = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/page-check\/compared$/.exec(target.pathname);
-    if (markingPage) {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void markPageCompared(request, response, markingPage[1]);
-      return;
-    }
+    if (markingPage) return onlyByPost(request, response, () => markPageCompared(request, response, markingPage[1]));
     const signing = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/sign$/.exec(target.pathname);
-    if (signing) {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void signOnReviewPage(request, response, signing[1]);
-      return;
-    }
+    if (signing) return onlyByPost(request, response, () => signOnReviewPage(request, response, signing[1]));
     const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add)$/.exec(target.pathname);
-    if (adding) {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void writeAddition(request, response, adding[1]);
-      return;
-    }
-    if (target?.pathname === "/suggestions/open") {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void openSuggestion(request, response);
-      return;
-    }
-    if (target?.pathname === "/suggestions/accept") {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void acceptSuggestion(request, response);
-      return;
-    }
-    if (target?.pathname === "/suggestions/dismiss") {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void dismissSuggestion(request, response);
-      return;
-    }
+    if (adding) return onlyByPost(request, response, () => writeAddition(request, response, adding[1]));
+    if (target?.pathname === "/suggestions/open") return onlyByPost(request, response, () => openSuggestion(request, response));
+    if (target?.pathname === "/suggestions/accept") return onlyByPost(request, response, () => acceptSuggestion(request, response));
+    if (target?.pathname === "/suggestions/dismiss") return onlyByPost(request, response, () => dismissSuggestion(request, response));
     const decidingLink = target === undefined ? undefined : /^\/suggestions\/also-read\/(accept|dismiss)$/.exec(target.pathname);
-    if (decidingLink) {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void decideSuggestedAlsoRead(request, response, decidingLink[1] === "accept" ? ACCEPTING : DISMISSING);
-      return;
-    }
-    if (target?.pathname === "/watch/check") {
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "POST" }).end();
-        return;
-      }
-      void checkNow(request, response);
-      return;
-    }
+    if (decidingLink) return onlyByPost(request, response, () => decideSuggestedAlsoRead(request, response, decidingLink[1] === "accept" ? ACCEPTING : DISMISSING));
+    if (target?.pathname === "/watch/check") return onlyByPost(request, response, () => checkNow(request, response));
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { allow: "GET, HEAD" }).end();
       return;
@@ -300,6 +239,8 @@ export async function serve(
       send(response, 200, "text/javascript; charset=utf-8", script);
     } else if (path === "/side-panel.js") {
       send(response, 200, "text/javascript; charset=utf-8", sidePanelScript);
+    } else if (path === "/registers-seen.js") {
+      send(response, 200, "text/javascript; charset=utf-8", registersSeenScript);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
     }
@@ -411,16 +352,8 @@ export async function serve(
    */
   const markPageCompared = async (request: IncomingMessage, response: ServerResponse, shortName: string) => {
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. No page was marked.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return send(response, 415, "text/plain; charset=utf-8", "The mark did not come from the review page's form. No page was marked.\n");
-      }
-      const form = await formOf(request);
-      if (form === undefined) return send(response, 413, "text/plain; charset=utf-8", "The mark sent more than the review page's form holds. No page was marked.\n");
+      const form = await readerFormOf(request, response, { what: "mark", from: "the review page's form", nothing: "No page was marked." }, (status, message) => send(response, status, "text/plain; charset=utf-8", `${message}\n`));
+      if (form === undefined) return;
       const page = Number(form.get("page") ?? "");
       const outcome = Number.isInteger(page) ? pageChecks.markCompared(shortName, form.get("pdf") ?? "", page) : { kind: "refused" as const, why: "The form named no page." };
       if (outcome.kind === "refused") return send(response, 409, "text/plain; charset=utf-8", `${outcome.why} No page was marked.\n`);
@@ -444,16 +377,8 @@ export async function serve(
   const signOnReviewPage = async (request: IncomingMessage, response: ServerResponse, shortName: string) => {
     const refuse = (status: number, message: string) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message: `${message} Nothing was signed.` }, registers));
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was signed.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return refuse(415, "The signing did not come from the review page's form.");
-      }
-      const form = await formOf(request);
-      if (form === undefined) return refuse(413, "The signing sent more than the review page's form holds.");
+      const form = await readerFormOf(request, response, { what: "signing", from: "the review page's form", nothing: "Nothing was signed." }, (status, message) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message }, registers)));
+      if (form === undefined) return;
       const shown = { definition: form.get("definition") ?? "", baseText: form.get("pdf") ?? "", register: form.get("register") ?? "" };
       // A page check held for the base PDF shown is asked first, as it answers at once; the trial build takes longer.
       const checkHeld = pageChecks.stateOf(shortName, shown.baseText) !== undefined;
@@ -488,20 +413,9 @@ export async function serve(
     const refuse = (status: number, message: string, law?: string) =>
       send(response, status, "text/html; charset=utf-8", renderApprovalAnswer({ ...named, law }, { approved: false, message }, registers));
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was approved.\n");
-      }
-      if (!isPathPart(named.shortName) || !isPathPart(named.name)) {
-        request.resume();
-        return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return refuse(415, "The approval did not come from the review page's form. Nothing was approved.");
-      }
-      const body = await formOf(request);
-      if (body === undefined) return refuse(413, "The approval sent more than the review page's form holds. Nothing was approved.");
+      const body = await readerFormOf(request, response, { what: "approval", from: "the review page's form", nothing: "Nothing was approved." }, refuse);
+      if (body === undefined) return;
+      if (!isShortName(named.shortName) || !isShortName(named.name)) return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
       const review = await readForReview(libraryDir, named);
       if (review.kind === "not found") return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
       if (review.kind === "problem") return refuse(409, `The amendment record could not be read: ${review.problem} Nothing was approved.`);
@@ -546,16 +460,8 @@ export async function serve(
     const refuse = (status: number, message: string, back?: Held) =>
       send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, cardAt(back), registers, draft));
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was changed.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return refuse(415, "The change did not come from a form on the Reader's page. Nothing was changed.");
-      }
-      const form = await formOf(request);
-      if (form === undefined) return refuse(413, "The change sent more than a form on the Reader's page holds. Nothing was changed.");
+      const form = await readerFormOf(request, response, { what: "change", from: "a form on the Reader's page", nothing: "Nothing was changed." }, refuse);
+      if (form === undefined) return;
       if (what === "note/add" || what === "note/edit") draft = form.get("text") ?? undefined;
       const from = heldWithIdentity(build, form.get(what.startsWith("also-read/") ? "from" : "identity") ?? "");
       if (!from) return refuse(404, "The provision the form was on is not in the Library. Nothing was changed.");
@@ -652,16 +558,8 @@ export async function serve(
   const openSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
     const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was fetched.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return refuse(415, "The request did not come from a form on the Reader's page. Nothing was fetched.");
-      }
-      const form = await formOf(request);
-      if (form === undefined) return refuse(413, "The request sent more than a form on the Reader's page holds. Nothing was fetched.");
+      const form = await readerFormOf(request, response, { what: "request", from: "a form on the Reader's page", nothing: "Nothing was fetched." }, refuse);
+      if (form === undefined) return;
       const on = heldWithIdentity(build, form.get("identity") ?? "");
       if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was fetched.");
       const identity = formatIdentity(on.numbered.identity);
@@ -731,16 +629,8 @@ export async function serve(
   const acceptSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
     const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was accepted.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return refuse(415, "The request to accept did not come from a form on the Reader's page. Nothing was accepted.");
-      }
-      const form = await formOf(request);
-      if (form === undefined) return refuse(413, "The request to accept sent more than a form on the Reader's page holds. Nothing was accepted.");
+      const form = await readerFormOf(request, response, { what: "request to accept", from: "a form on the Reader's page", nothing: "Nothing was accepted." }, refuse);
+      if (form === undefined) return;
       const on = heldWithIdentity(build, form.get("identity") ?? "");
       if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was accepted.");
       const shortName = on.body.shortName;
@@ -803,16 +693,8 @@ export async function serve(
   const dismissSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
     const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was changed.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return refuse(415, "The dismissal did not come from a button on the Reader's page. Nothing was changed.");
-      }
-      const form = await formOf(request);
-      if (form === undefined) return refuse(413, "The dismissal sent more than a button on the Reader's page holds. Nothing was changed.");
+      const form = await readerFormOf(request, response, { what: "dismissal", from: "a button on the Reader's page", nothing: "Nothing was changed." }, refuse);
+      if (form === undefined) return;
       const on = heldWithIdentity(build, form.get("identity") ?? "");
       if (!on) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was changed.");
       const change = await suggestions.dismissCase(on.body.shortName, formatIdentity(on.numbered.identity), form.get("citation") ?? "", today());
@@ -874,16 +756,8 @@ export async function serve(
   const decideSuggestedAlsoRead = async (request: IncomingMessage, response: ServerResponse, decision: LinkDecision) => {
     const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
     try {
-      if (!fromTheReader(request)) {
-        request.resume();
-        return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was changed.\n");
-      }
-      if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
-        request.resume();
-        return refuse(415, `The ${decision.called} did not come from a button on the Reader's page. Nothing was changed.`);
-      }
-      const form = await formOf(request);
-      if (form === undefined) return refuse(413, `The ${decision.called} sent more than a button on the Reader's page holds. Nothing was changed.`);
+      const form = await readerFormOf(request, response, { what: decision.called, from: "a button on the Reader's page", nothing: "Nothing was changed." }, refuse);
+      if (form === undefined) return;
       const from = heldWithIdentity(build, form.get("from") ?? "");
       if (!from) return refuse(404, "The provision the suggestion was on is not in the Library. Nothing was changed.");
       const fromIdentity = formatIdentity(from.numbered.identity);
@@ -1173,6 +1047,42 @@ async function formOf(request: IncomingMessage): Promise<URLSearchParams | undef
     if (length <= LONGEST_FORM) chunks.push(bytes);
   }
   return length > LONGEST_FORM ? undefined : new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+}
+
+/**
+ * The form a writing request sent, or undefined once its refusal is sent. It is refused, and its body left unread,
+ * unless it comes from the Reader's own pages (403, in plain text) as a form (415); a form longer than the Reader's
+ * pages send is refused too (413). Each refusal says "The <what> did not come from <from>." or "The <what> sent more
+ * than <from> holds.", then what was not done.
+ */
+async function readerFormOf(
+  request: IncomingMessage,
+  response: ServerResponse,
+  { what, from, nothing }: { what: string; from: string; nothing: string },
+  refuse: (status: number, message: string) => void,
+): Promise<URLSearchParams | undefined> {
+  if (!fromTheReader(request)) {
+    request.resume();
+    send(response, 403, "text/plain; charset=utf-8", `Writing is refused unless it comes from the Reader's own pages. ${nothing}\n`);
+    return undefined;
+  }
+  if ((request.headers["content-type"] ?? "").split(";")[0].trim() !== "application/x-www-form-urlencoded") {
+    request.resume();
+    refuse(415, `The ${what} did not come from ${from}. ${nothing}`);
+    return undefined;
+  }
+  const form = await formOf(request);
+  if (form === undefined) refuse(413, `The ${what} sent more than ${from} holds. ${nothing}`);
+  return form;
+}
+
+/** Runs a handler of a request that writes, which is refused unless it is a POST. */
+function onlyByPost(request: IncomingMessage, response: ServerResponse, handle: () => Promise<unknown>): void {
+  if (request.method !== "POST") {
+    response.writeHead(405, { allow: "POST" }).end();
+    return;
+  }
+  void handle();
 }
 
 /** What a request asks for, or undefined when its target is not a path at all. */
