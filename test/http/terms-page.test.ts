@@ -149,17 +149,52 @@ test("list_terms gives the same terms, the governed ones and the concepts marked
   );
   assert.match(answer.definedTerms[0].definition[0].words, /“huerto” significa/);
   assert.match(answer.agentsReading.whose, /agent's reading.*never quote or cite it as the law/);
-  assert.deepEqual(answer.agentsReading.governedTerms, [
-    {
-      term: "Junta",
-      governedBy: [{ address: "huertos 4", title: "Creación de la Junta.", readerLink: answer.agentsReading.governedTerms[0].governedBy[0].readerLink }],
-      usedIn: ["huertos 3", "huertos 4", "huertos 5", "huertos 6"],
-    },
-  ]);
+  assert.deepEqual(
+    answer.agentsReading.governedTerms.map(({ term, governedBy, usedIn }: { term: string; governedBy: { address: string; title: string }[]; usedIn: string[] }) => ({
+      term,
+      governedBy: governedBy.map(({ address, title }) => ({ address, title })),
+      usedIn,
+    })),
+    [{ term: "Junta", governedBy: [{ address: "huertos 4", title: "Creación de la Junta." }], usedIn: ["huertos 3", "huertos 4", "huertos 5", "huertos 6"] }],
+  );
   assert.deepEqual(answer.agentsReading.concepts, [{ name: PERMISOS.name, description: PERMISOS.description, provisions: [{ address: "huertos 5", restsOn: PERMISOS.provisions[0].quote }] }]);
 
   const none = await agent.callTool({ name: "list_terms", arguments: { body_of_law: "riego" } });
   const noneAnswer = JSON.parse(String((Array.isArray(none.content) ? none.content : [])[0].text));
   assert.match(noneAnswer.statement, /has no agent's reading/);
   assert.deepEqual(noneAnswer.definedTerms, []);
+});
+
+test("list_terms gives each definition's and governing provision's text status, with a law the watch found that the register has not entered", async (t) => {
+  const library = await libraryWith(withTerms);
+  // Ley 10-2026 became law and touches Artículos 3 and 4; the register does not enter it yet.
+  const file = join(library, "watch", "huertos.json");
+  const watch = JSON.parse(await readFile(file, "utf8"));
+  watch.pendingBills.push({
+    bill: "P. de la C. 303",
+    stage: "law",
+    sentToGovernor: "2026-11-01",
+    becameLaw: { law: "Ley 10-2026", on: "2026-11-15" },
+    touches: [
+      { identity: "huertos 3 from compilacion-2025", addressAtTheTime: "huertos 3" },
+      { identity: "huertos 4 from compilacion-2025", addressAtTheTime: "huertos 4" },
+    ],
+  });
+  await writeFile(file, JSON.stringify(watch));
+  const tool = await started(library, t);
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));
+  t.after(() => agent.close());
+  const call = async (name: string, args: Record<string, string>) => {
+    const result = await agent.callTool({ name, arguments: args });
+    return JSON.parse(String((Array.isArray(result.content) ? result.content : [])[0].text));
+  };
+  const terms = await call("list_terms", { body_of_law: "huertos" });
+  const definition = terms.definedTerms[0].textStatus;
+  const governing = terms.agentsReading.governedTerms[0].governedBy[0].textStatus;
+  assert.match(JSON.stringify(definition), /Ley 10-2026/);
+  assert.match(JSON.stringify(governing), /Ley 10-2026/);
+  // The same status get_provision gives for each provision.
+  assert.deepEqual(definition, (await call("get_provision", { address: "huertos 3" })).textStatus);
+  assert.deepEqual(governing, (await call("get_provision", { address: "huertos 4" })).textStatus);
 });

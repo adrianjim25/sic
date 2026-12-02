@@ -635,10 +635,10 @@ class Answers {
         : reading?.written === undefined
           ? { statement: `${body.title} has no agent's reading, so it has no defined terms, governed terms or concepts.` }
           : {}),
-      definedTerms: body.definedTerms.flatMap((term) => this.definedTerm(body, term).map((d) => ({ ...d, usedIn: usedIn(term) }))),
+      definedTerms: body.definedTerms.flatMap((term) => this.definedTerm(body, term, true).map((d) => ({ ...d, usedIn: usedIn(term) }))),
       agentsReading: {
         whose: AGENTS_READING_SAYS,
-        governedTerms: body.governedTerms.map((term) => ({ term: term.term, governedBy: this.governing(body, term), usedIn: usedIn(term) })),
+        governedTerms: body.governedTerms.map((term) => ({ term: term.term, governedBy: this.governing(body, term, true), usedIn: usedIn(term) })),
         concepts: concepts.map((c) => ({ name: c.name, description: c.description, provisions: c.provisions.map((q) => ({ address: this.addressOf(q), restsOn: q.quote })) })),
       },
       register: this.registerLine(body),
@@ -776,8 +776,11 @@ class Answers {
     return terms.flatMap((term) => this.definedTerm(body, term));
   }
 
-  /** A defined term with its definition in the defining provision's own words, withheld with the reason when they are not current; none without a definition. */
-  private definedTerm(body: BuiltBodyOfLaw, term: DefinedTerm) {
+  /**
+   * A defined term with its definition in the defining provision's own words, withheld with the reason when they are not current; none without a definition.
+   * `withStatus` adds the defining provision's text status, for an answer that does not already give it.
+   */
+  private definedTerm(body: BuiltBodyOfLaw, term: DefinedTerm, withStatus = false) {
     const definition = definitionOf(body, term);
     if (!definition) return [];
     const { source, paragraphs } = definition;
@@ -793,6 +796,7 @@ class Answers {
           ? null
           : paragraphs.map((p) => ({ ...(p.inciso === undefined ? {} : { inciso: p.inciso }), depth: p.depth, words: p.words })),
         ...(withheld ? { wordingWithheld: withheld } : {}),
+        ...(withStatus ? { textStatus: this.textStatus(body, source) } : {}),
       },
     ];
   }
@@ -816,14 +820,14 @@ class Answers {
     };
   }
 
-  /** Each provision or rule group governing a term, with its title and Reader link. */
-  private governing(body: BuiltBodyOfLaw, term: GovernedTerm) {
+  /** Each provision or rule group governing a term, with its title and Reader link; with its text status when `withStatus` is set. */
+  private governing(body: BuiltBodyOfLaw, term: GovernedTerm, withStatus = false) {
     return term.governedBy.flatMap((identity) => {
       const governing = [...body.ruleGroups, ...body.provisions].find((n) => formatIdentity(n.identity) === formatIdentity(identity));
       if (!governing) return [];
       // A title is the provision's words too: withheld, with the reason, when they are not current.
       const withheld = this.withheld(body, governing);
-      return [{ address: formatAddress(governing.address), title: withheld ? null : governing.title, readerLink: this.linkTo(governing), ...(withheld ? { wordingWithheld: withheld } : {}) }];
+      return [{ address: formatAddress(governing.address), title: withheld ? null : governing.title, readerLink: this.linkTo(governing), ...(withheld ? { wordingWithheld: withheld } : {}), ...(withStatus ? { textStatus: this.textStatus(body, governing) } : {}) }];
     });
   }
 
