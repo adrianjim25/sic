@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import type { ProvisionIdentity } from "./address.ts";
 import { formatAddress, formatIdentity } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
+import type { GovernedTermRule } from "./defined-terms.ts";
 import { checkQuote } from "./quote.ts";
 
 /** Words quoted from one provision, which it names by its number on entry: "36.1". */
@@ -66,11 +67,14 @@ export interface ImpliedMeaning extends Quoted {
 /** The fingerprint of an item as written, its note aside: the same item written again has the same one. */
 export function fingerprintOf(kind: "concept", rule: ConceptRule): string;
 export function fingerprintOf(kind: "implied meaning", rule: ImpliedMeaningRule): string;
-export function fingerprintOf(kind: string, rule: ConceptRule | ImpliedMeaningRule): string {
+export function fingerprintOf(kind: "governed term", rule: GovernedTermRule): string;
+export function fingerprintOf(kind: string, rule: ConceptRule | ImpliedMeaningRule | GovernedTermRule): string {
   const fields =
     "name" in rule
       ? [rule.name, rule.description, rule.provisions.map((p) => [p.provision, p.quote])]
-      : [rule.words, rule.meaning, rule.provision, rule.quote, rule.appliesIn];
+      : "governedBy" in rule
+        ? [rule.term, rule.forms, rule.governedBy]
+        : [rule.words, rule.meaning, rule.provision, rule.quote, rule.appliesIn];
   return createHash("sha256").update(JSON.stringify([kind, ...fields])).digest("hex");
 }
 

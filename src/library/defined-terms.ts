@@ -20,7 +20,7 @@ import { formatAddress, formatIdentity } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText, Paragraph } from "./build.ts";
 import { BuildError } from "./build.ts";
 import { sameQuoted } from "./quote.ts";
-import type { ConceptRule, ImpliedMeaningRule } from "./inferred.ts";
+import { fingerprintOf, type ConceptRule, type ImpliedMeaningRule } from "./inferred.ts";
 import type { Language } from "./register.ts";
 
 /** Where a defined term has its meaning: everywhere in the body of law, only in the provision that defines it, or only in the inciso that defines it. */
@@ -106,6 +106,8 @@ export interface DefinedTerm {
 
 /** A governed term as the Library keeps it, once the build has found each governing provision using it. */
 export interface GovernedTerm {
+  /** What a dismissal names it by (issue #169): the same term written again has the same one. */
+  fingerprint: string;
   term: string;
   forms: string[];
   /** Each governing provision or rule group, by its identity. */
@@ -228,6 +230,7 @@ export function findGovernedTerms(body: BuiltBodyOfLaw, source: string, rules: r
   const numbered = [...body.ruleGroups, ...body.provisions];
   const report: GovernedTermsReport = { terms: [], problems: [] };
   const candidates = rules.map((rule): GovernedTerm => ({
+    fingerprint: fingerprintOf("governed term", rule),
     term: rule.term,
     forms: [...rule.forms],
     governedBy: rule.governedBy.map((n) => ({ bodyOfLaw: body.shortName, numberOnEntry: n, source })),
@@ -253,6 +256,16 @@ export function findGovernedTerms(body: BuiltBodyOfLaw, source: string, rules: r
     return true;
   });
   return { terms, report };
+}
+
+/**
+ * A body of law as the lawyer is shown it: without the governed terms the
+ * lawyer dismissed (issue #169), so no word is coloured for them and a shorter
+ * term inside their words is found as if they had never been read.
+ */
+export function withoutDismissed(body: BuiltBodyOfLaw, dismissed: (fingerprint: string) => boolean): BuiltBodyOfLaw {
+  const governedTerms = body.governedTerms.filter((t) => !dismissed(t.fingerprint));
+  return governedTerms.length === body.governedTerms.length ? body : { ...body, governedTerms };
 }
 
 /** A rule group's members as the Library holds them, in order; none for a provision. */

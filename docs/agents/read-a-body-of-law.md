@@ -61,7 +61,7 @@ Write nothing about dates, deadlines or whether a provision is in force.
 
 ### 2b. Write the governed terms
 
-A **governed term** is a phrase the body of law regulates in a provision or rule group of its own, without a sentence that says what it means: "sentencia sumaria", which Regla 36 governs. The tool colours it wherever it is printed, in a colour of its own, and its side panel names the governing provision as your reading, never as the text's. The governing provision's card lists every provision that uses it, under "Mentioned by name in".
+A **governed term** is a phrase the body of law regulates in a provision or rule group of its own, without a sentence that says what it means: "sentencia sumaria", which Regla 36 governs. The tool colours it wherever it is printed, in a colour of its own, and its side panel names the governing provision as your reading, never as the text's. The governing provision's card lists every provision that uses it, under "Mentioned by name in". The lawyer may dismiss it: written again as it was, it stays dismissed, so do not write it again.
 
 - Take a phrase only when it names the same thing wherever it appears. "Embargo" in the Rules is a provisional remedy in Regla 56 and a step of execution in Regla 51: leave it out.
 - Leave ordinary words out ("procedimiento", "notificación", "el tribunal"), however often a title uses them.
