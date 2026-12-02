@@ -24,7 +24,7 @@ import { calendarDate } from "./calendar.ts";
 import { nameKey } from "./cross-references.ts";
 import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
-import type { RegisterContents } from "./register.ts";
+import type { Language, RegisterContents } from "./register.ts";
 import { checkBaseTextNamed, checkRegister, readRegisterDraft, readThroughHistory, registerToSign, shownFingerprintOf } from "./register.ts";
 import { pagesOf } from "./review.ts";
 import { checkSignedBaseText, sha256Of } from "./signed-base-text.ts";
@@ -36,7 +36,7 @@ export type RegisterToSign =
   | {
       kind: "to sign";
       register: RegisterContents;
-      language: "es";
+      language: Language;
       /** The register as shown, without the day: the page sends it back, and a register changed since is not signed. */
       fingerprint: string;
       problem?: string;
@@ -51,7 +51,7 @@ export interface DefinitionUnderReview {
   /** The fingerprint of the definition file's bytes the trial build parsed, when it could be read. */
   definitionSha256?: string;
   /** The base text the trial build read, with the fingerprint the lawyer signed, and whether it is a PDF whose pages can be shown. */
-  baseText?: { file: string; sha256: string; signedOn: string; isPdf: boolean };
+  baseText?: { file: string; sha256: string; signedOn: string; isPdf: boolean; language: Language };
   register: RegisterToSign;
   /** The references to bodies of law the Library does not hold, counted by body of law, in the order first named. */
   outside: { body: string; count: number }[];
@@ -79,7 +79,7 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
   const trial = await trialBuild(libraryDir, shortName);
   const report = trial.report;
   const signed = report?.signed;
-  const baseText = report && signed ? { file: report.file, sha256: signed.sha256, signedOn: signed.signedOn, isPdf: report.file.toLowerCase().endsWith(".pdf") } : undefined;
+  const baseText = report && signed && report.language ? { file: report.file, sha256: signed.sha256, signedOn: signed.signedOn, isPdf: report.file.toLowerCase().endsWith(".pdf"), language: report.language } : undefined;
 
   const offeredBecause: string[] = [];
   const verdict = await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
@@ -90,7 +90,7 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
     else if (named.sha256 !== report?.definitionSha256) {
       offeredBecause.push(`Its definition is new. The amendment register (no. ${verdict.register.number}) names the definition with SHA-256 fingerprint ${named.sha256}.`);
     }
-    const differs = baseText ? checkBaseTextNamed(verdict.register, "es", baseText.file, baseText.sha256) : undefined;
+    const differs = baseText ? checkBaseTextNamed(verdict.register, baseText.language, baseText.file, baseText.sha256) : undefined;
     if (!baseText) offeredBecause.push("Its base text could not be read, so it was not compared with the one its signed amendment register names.");
     if (differs !== undefined) offeredBecause.push(`Its base text is new. ${differs}`);
     // Said only once both were compared: a trial build that could not read them compared nothing.
@@ -126,9 +126,9 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
 async function registerAsSigned(libraryDir: string, trial: TrialBuild, baseText: DefinitionUnderReview["baseText"]): Promise<RegisterToSign> {
   const body = trial.body;
   if (!body || !baseText) return { kind: "problem", problem: "The register is shown once the trial build passes: it holds the provisions the split finds." };
-  const read = await readRegisterDraft(libraryDir, trial.shortName);
-  if (read.kind === "problem") return read;
   const language = body.baseText.language;
+  const read = await readRegisterDraft(libraryDir, trial.shortName, language);
+  if (read.kind === "problem") return read;
   const addresses = addressesOf(body);
   const source = body.provisions[0]?.identity.source ?? "";
   const register = registerToSign(read.draft, trial.shortName, { language, file: baseText.file, sha256: baseText.sha256, addresses, source }, calendarDate(new Date()));

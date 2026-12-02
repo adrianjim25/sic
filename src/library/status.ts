@@ -10,11 +10,11 @@ import { formatIdentity } from "./address.ts";
 import type { AppliedOperation } from "./amendments.ts";
 import type { BuiltBodyOfLaw, NumberedText } from "./build.ts";
 import type { BaseTextSource } from "./definition.ts";
-import type { RegisterContents, Touch } from "./register.ts";
+import type { Language, RegisterContents, Touch } from "./register.ts";
 import type { BodyOfLawWatch, MeasureNotice, PendingBillFlag } from "./watch.ts";
 
 export interface TextStatus {
-  language: "es";
+  language: Language;
   /** The compilation the words come from, what its publisher says of it, and the pages they are on. */
   source: BaseTextSource & { pages: number[] };
   /** The law whose approved wording the words are, when they were applied by hand (issue #12). The source above is then the base text it replaces. */

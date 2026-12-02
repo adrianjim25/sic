@@ -238,7 +238,7 @@ function formatRegister(register: RegisterContents): string[] {
     "Laws it enters, latest last. What a law the base text does not include touches is served as superseded, or with no wording, until its operation is approved:",
     "",
     ...register.laws.map((law) => {
-      const included = LANGUAGES.map((language) => `${law.includedInBaseText[language] ? "in" : "not in"} the ${language} base text`)
+      const included = LANGUAGES.filter((language) => law.includedInBaseText[language] !== undefined).map((language) => `${law.includedInBaseText[language] ? "in" : "not in"} the ${language} base text`)
         .join(", ");
       return `- ${law.law} (${law.link}), ${included}: ${law.touches.map(describeTouch).join("; ")}`;
     }),

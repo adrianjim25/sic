@@ -178,7 +178,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
 function baseTextOf(value: unknown, path: string): BodyOfLawDefinition["baseText"] {
   const b = objectOf(value, path, ["language", "file", "source", "compilation", "publisher", "upToDate", "official"]);
   return {
-    language: choiceField(b, "language", path, ["es"] as const),
+    language: choiceField(b, "language", path, ["es", "en"] as const),
     file: textField(b, "file", path),
     source: textField(b, "source", path),
     compilation: textField(b, "compilation", path),

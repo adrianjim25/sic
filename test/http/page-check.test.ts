@@ -319,12 +319,18 @@ async function firstOnPath(program: string): Promise<string | undefined> {
   return undefined;
 }
 
-for (const { missing, tesseract, says } of [
+for (const { missing, tesseract, says, english } of [
   { missing: "Tesseract", tesseract: undefined, says: /The page check needs Tesseract, which was not found\. Install it with its Spanish data: on Arch, tesseract and tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr and tesseract-ocr-spa\./ },
   { missing: "Tesseract's Spanish data", tesseract: { languages: ["eng", "osd"] }, says: /The page check needs Tesseract's Spanish data, which was not found: .* on Arch, tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr-spa\./ },
+  // A base text whose official language is English is read with Tesseract's English data (issue #152).
+  { missing: "Tesseract's English data (for an English base text)", tesseract: { languages: ["spa", "osd"] }, english: true, says: /The page check needs Tesseract's English data, which was not found: Tesseract lists no "eng" language\. .* on Arch, tesseract-data-eng; on Debian or Ubuntu, tesseract-ocr-eng\./ },
 ]) {
   test(`with ${missing} missing, the review page says so plainly and the rest of the Reader keeps serving`, async (t) => {
-    const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+    const definition = (d: Record<string, unknown>) => {
+      headerRule(d);
+      if (english) (d.baseText as Record<string, unknown>).language = "en";
+    };
+    const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition });
     const tool = await startTool(library, { env: { PATH: await pathWithout(tesseract) } });
     t.after(() => tool.stop());
 

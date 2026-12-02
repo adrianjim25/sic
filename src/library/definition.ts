@@ -12,6 +12,8 @@
 // definition is ever run: a definition.ts in a body of law's folder is never
 // loaded (issue #86).
 
+import type { Language } from "./register.ts";
+
 /** How a heading line is printed: a word, a number, a separator, then a name. */
 export interface HeadingForm {
   /** The word that opens the heading, exactly as printed. */
@@ -169,8 +171,8 @@ export interface BodyOfLawDefinition {
   citedAs: readonly string[];
   /** The base text the build splits. */
   baseText: {
-    /** The language of this text. The Spanish is the governing text (ADR 0006). */
-    language: "es";
+    /** The language of this text: the one the body of law is officially enacted in (ADR 0006). */
+    language: Language;
     /**
      * The text's file, relative to the definition's folder. A ".pdf" file is
      * read through poppler's pdftotext with its layout kept; any other file is

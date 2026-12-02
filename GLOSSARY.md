@@ -47,7 +47,7 @@ Text of a body of law that comes before its first provision, such as an Exposici
 _Avoid_: preamble (as a general name), introduction
 
 **Governing text**:
-The language version of a body of law that prevails when versions differ. For the bodies of law held here it is the Spanish.
+The language version of a body of law that prevails when versions differ. For Puerto Rico law it is the Spanish; for a law officially enacted in English, such as a United States federal statute, it is the English, its only text (ADR 0006, addendum).
 _Avoid_: original, official version, authoritative text
 
 **Translation**:

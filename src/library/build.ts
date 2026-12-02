@@ -60,7 +60,7 @@ import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
 import { checkSignedBaseText } from "./signed-base-text.ts";
-import type { RegisterContents } from "./register.ts";
+import type { Language, RegisterContents } from "./register.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
 import { checkBaseTextNamed, checkDefinitionNamed, checkRegister, readThroughHistory } from "./register.ts";
@@ -83,7 +83,7 @@ export interface BuiltBodyOfLaw {
   /** Each written style the definition declares a second cite is accepted in, as "{title} L.P.R.A. § {section}" (issue #61). Absent when it declares none. */
   secondCiteStyles?: string[];
   /** What the base text's publisher says about it, which every provision's text status shows. */
-  baseText: { language: "es" } & BaseTextSource;
+  baseText: { language: Language } & BaseTextSource;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
   frontMatter: string[];
   /** Compiler's notes set aside by the definition's whole-line rules, one string per paragraph. They are never a provision's words. */
@@ -190,6 +190,8 @@ export interface BaseTextReport {
   signed?: SignedOn;
   /** The SHA-256 fingerprint of the definition file's bytes the build parsed, when it could be read (ADR 0007). */
   definitionSha256?: string;
+  /** The base text's language, as the definition the build parsed gives it. */
+  language?: Language;
   /** How its text was read: the poppler version and options for a PDF. */
   extraction?: string;
   /**
@@ -326,6 +328,7 @@ export async function buildLibrary(
   const definitionFiles = new Map<string, string>();
   const setAside = new Map<string, string>();
   const definitionFingerprints = new Map<string, string>();
+  const languages = new Map<string, Language>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
     // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
@@ -341,6 +344,7 @@ export async function buildLibrary(
     const definitionFile = read.file;
     const definitionSha256 = read.sha256;
     definitionFingerprints.set(folder, definitionSha256);
+    languages.set(folder, definition.baseText.language);
     let patterns: ReturnType<typeof checkPatterns>;
     try {
       patterns = inTime(timeLimitMs, "checking its definition's examples", () => checkDefinition(folder, definition));
@@ -474,6 +478,8 @@ export async function buildLibrary(
     if (definitionSetAside !== undefined) report.definitionSetAside = definitionSetAside;
     const definitionSha256 = definitionFingerprints.get(report.shortName);
     if (definitionSha256 !== undefined) report.definitionSha256 = definitionSha256;
+    const language = languages.get(report.shortName);
+    if (language !== undefined) report.language = language;
   }
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }
@@ -518,7 +524,7 @@ export async function readBodyOfLawForRegister(
   libraryDir: string,
   shortName: string,
 ): Promise<
-  | { kind: "read"; title: string; language: "es"; file: string; sha256: string; source: string; addresses: string[]; definitionSha256: string }
+  | { kind: "read"; title: string; language: Language; file: string; sha256: string; source: string; addresses: string[]; definitionSha256: string }
   | { kind: "problem"; problem: string }
 > {
   const dir = join(libraryDir, BODIES_FOLDER, shortName);

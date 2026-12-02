@@ -30,7 +30,7 @@ The passphrase is never saved anywhere. Only you can sign.
 - A computer running Linux or macOS, with a terminal.
 - [Node.js](https://nodejs.org/) version 23.6 or later.
 - **Poppler** (reads the PDFs). Arch: `poppler`. Debian/Ubuntu: `poppler-utils`. macOS: `brew install poppler`.
-- **Tesseract with Spanish** (optional; reads scanned pages for the review page). Arch: `tesseract tesseract-data-spa`. Debian/Ubuntu: `tesseract-ocr tesseract-ocr-spa`. macOS: `brew install tesseract tesseract-lang`. Without it, everything works except the page check on the review page.
+- **Tesseract with Spanish** (optional; reads scanned pages for the review page). Arch: `tesseract tesseract-data-spa`. Debian/Ubuntu: `tesseract-ocr tesseract-ocr-spa`. For a law whose official text is English, also its English data: `tesseract-data-eng` or `tesseract-ocr-eng`. macOS: `brew install tesseract tesseract-lang`. Without it, everything works except the page check on the review page.
 - Access to this GitHub repository.
 
 ## Installation
