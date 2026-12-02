@@ -9,7 +9,8 @@
 // it; the front matter; a compiler's note a whole-line rule sets aside; or a
 // compiler's note found by its marks inside a provision, kept with that
 // provision. Lines a declared exclusion takes
-// are left out of both. "The same words" means the same runs of characters
+// are left out of both, and so are the footnote markers the definition
+// declares, which must be where it says in both. "The same words" means the same runs of characters
 // between spaces, in the same order: line breaks and the double spaces of
 // justified text do not count, but a space inside a word or a word joined to
 // the next does. The one allowance: where the second reading runs words
@@ -21,7 +22,7 @@ import { unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
-import { linesOf, setAsideRules, takes } from "./lines.ts";
+import { linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
 
 /** The check's verdict; a failure says where the two first part, and, when the second reading has words there, their page and line in it. */
 export type CheckOutcome = { passed: true } | { passed: false; difference: string; at?: PlaceInText };
@@ -39,7 +40,10 @@ type Part = (typeof PARTS)[number];
 
 /** Compares one body of law's Library words with the second reading of its base text. */
 export function checkWords(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw, secondReading: string): CheckOutcome {
-  const read = wordsOfReading(definition, secondReading);
+  // The second reading must show each declared footnote marker where the split found it, or the check fails.
+  const lines = withFootnoteMarkersDropped(linesOf(secondReading), definition.footnoteMarkers ?? [], " of the second reading");
+  if ("problem" in lines) return { passed: false, difference: lines.problem };
+  const read = wordsOfReading(definition, lines.lines);
   const held = wordsOfLibrary(definition, body);
   for (const part of PARTS) {
     const difference = firstDifference(held[part], read[part]);
@@ -52,7 +56,7 @@ export function checkWords(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw
 }
 
 /** The second reading's words, each in the part a declared rule puts it in. Excluded lines are left out. */
-function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<Part, Word[]> {
+function wordsOfReading(definition: BodyOfLawDefinition, lines: Line[]): Record<Part, Word[]> {
   const words: Record<Part, Word[]> = { provisions: [], "front matter": [], "compiler's notes": [], "compiler's notes inside provisions": [] };
   // An excluded line is in no part; it is left out of both readings.
   const into: Record<SetAsideKind, Part | undefined> = {
@@ -64,7 +68,7 @@ function wordsOfReading(definition: BodyOfLawDefinition, text: string): Record<P
   const takingFrom = new Map<SetAsideRule, number>();
   // The lines no rule takes, which hold the provisions and the notes marked inside them.
   const provisionLines: Pick<Line, "page" | "lineOnPage" | "words">[] = [];
-  for (const line of linesOf(text)) {
+  for (const line of lines) {
     const taker = rules.find(({ rule }) => takes(rule, line, takingFrom));
     const part = taker ? into[taker.kind] : "provisions";
     if (part === "provisions") provisionLines.push(line);

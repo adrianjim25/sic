@@ -240,6 +240,15 @@ export interface BodyOfLawDefinition {
    * fails; the check report lists them.
    */
   spacingFixes: readonly SpacingFix[];
+  /**
+   * Footnote markers the base text prints glued to the word before them, in a
+   * heading or the text: "recomendar1", "amicus curiae23*". Each is dropped
+   * from its line, and the words around it are kept as printed. The mechanical
+   * check's second reading must show the same marker in the same place, or
+   * the check fails; the check report lists them (issue #138). Left out, there
+   * are none, and any marker stays in the words.
+   */
+  footnoteMarkers?: readonly FootnoteMarker[];
   /** How the body of law's text names other provisions (issue #14, ADR 0002). */
   crossReferences: CrossReferenceRules;
   /** The words the body of law itself gives a meaning to: a short hand-kept list (issue #26). */
@@ -399,6 +408,16 @@ export interface SpacingFix {
   printed: string;
   /** The same words with the gaps closed. It may differ from `printed` only by spaces taken out. */
   reads: string;
+}
+
+/** A footnote marker glued to the word before it: "recomendar1", whose marker is "1". */
+export interface FootnoteMarker {
+  /** The page it is on, counted from 1. */
+  page: number;
+  /** The word with the marker at its end, as the reading with the layout kept has it, perhaps with words before it. It must appear once on the page, ending a word. */
+  printed: string;
+  /** The marker: digits and the signs * † ‡ only, glued to a character that is neither a digit nor a space. */
+  marker: string;
 }
 
 /**

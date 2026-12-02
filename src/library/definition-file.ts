@@ -46,6 +46,7 @@ import type {
   SecondCiteForm,
   SetAsideRule,
   SpacingFix,
+  FootnoteMarker,
   StructureLevel,
 } from "./definition.ts";
 
@@ -145,6 +146,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     "markedCompilersNotes",
     "frontMatter",
     "spacingFixes",
+    "footnoteMarkers",
     "crossReferences",
     "definedTerms",
     "measureTitles",
@@ -169,6 +171,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     ...optional(d, "markedCompilersNotes", "", (v, path) => listOf(v, path, marksOf)),
     frontMatter: setAsideRulesOf(required(d, "frontMatter", ""), "frontMatter", pieces),
     spacingFixes: listField(d, "spacingFixes", "", spacingFixOf),
+    ...optional(d, "footnoteMarkers", "", (v, path) => listOf(v, path, footnoteMarkerOf)),
     crossReferences: crossReferencesOf(required(d, "crossReferences", ""), "crossReferences", pieces),
     definedTerms: listField(d, "definedTerms", "", definedTermOf),
     ...optional(d, "measureTitles", "", (v, path) => listOf(v, path, textOf)),
@@ -308,6 +311,15 @@ function spacingFixOf(value: unknown, path: string): SpacingFix {
     page: wholeField(f, "page", path),
     printed: textField(f, "printed", path),
     reads: textField(f, "reads", path),
+  };
+}
+
+function footnoteMarkerOf(value: unknown, path: string): FootnoteMarker {
+  const f = objectOf(value, path, ["page", "printed", "marker"]);
+  return {
+    page: wholeField(f, "page", path),
+    printed: textField(f, "printed", path),
+    marker: textField(f, "marker", path),
   };
 }
 

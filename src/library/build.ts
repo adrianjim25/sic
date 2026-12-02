@@ -40,6 +40,7 @@ import { formatAddress, formatIdentity } from "./address.ts";
 import type {
   BaseTextSource,
   BodyOfLawDefinition,
+  FootnoteMarker,
   HeadingForm,
   IncisoForm,
   IncisoSequence,
@@ -67,7 +68,7 @@ import { checkBaseTextNamed, checkDefinitionNamed, checkRegister, readThroughHis
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
-import { CompilersNoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
+import { CompilersNoteCutter, linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -206,6 +207,8 @@ export interface BaseTextReport {
   skippedLabels: { number: string; label: string; follows: string }[];
   /** Each place the definition declares a word printed with a gap inside, read whole. */
   spacingFixes: SpacingFix[];
+  /** Each footnote marker the definition declares, dropped from the word it is glued to. Absent when it declares none. */
+  footnoteMarkers?: FootnoteMarker[];
   /** Each compiler's note found by its marks, with the provision it is kept with and the page it opens on. Absent when there are none. */
   compilersNotesInText?: { markName: string; address: string; page: number; words: string }[];
   /** Each provision and rule group whose heading prints no second cite, by address, when the definition declares one. */
@@ -581,6 +584,10 @@ function checkDefinition(folder: string, definition: BodyOfLawDefinition): Retur
       throw new BuildError(`The definition of ${definition.shortName} declares a spacing fix on page ${fix.page}, but "${fix.reads}" is not "${fix.printed}" with gaps closed.`);
     }
   }
+  for (const { printed, marker } of definition.footnoteMarkers ?? []) {
+    const problem = markerFault(printed, marker);
+    if (problem) throw new BuildError(`The definition of ${definition.shortName} declares a footnote marker that cannot be dropped: ${problem}`);
+  }
   const patterns = checkPatterns(definition);
   checkDefinedTermRules(definition);
   return patterns;
@@ -627,6 +634,20 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
     else if (character !== " ") return false;
   }
   return r === reads.length;
+}
+
+/**
+ * Why a declared footnote marker could take out more than a marker, or
+ * nothing when it cannot: it is only digits and the signs * † ‡, it ends its
+ * words, and it is glued to a character that is neither a digit nor a space,
+ * so no word or number of the text can be shortened by it.
+ */
+function markerFault(printed: string, marker: string): string | undefined {
+  if (!/^[\p{N}*†‡]+$/u.test(marker)) return `"${marker}" is not a footnote marker's form: a marker is only digits and the signs * † ‡.`;
+  if (!printed.endsWith(marker)) return `"${printed}" does not end with its marker "${marker}".`;
+  const before = printed.charAt(printed.length - marker.length - 1);
+  if (before === "" || /[\p{N}\s]/u.test(before)) return `the marker "${marker}" in "${printed}" is not glued to a word: the character before it must be neither a digit nor a space.`;
+  return undefined;
 }
 
 /**
@@ -1076,13 +1097,14 @@ function splitBodyOfLaw(
       headings,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
+      ...(definition.footnoteMarkers ? { footnoteMarkers: definition.footnoteMarkers.map(({ page, printed, marker }) => ({ page, printed, marker })) } : {}),
       ...(compilersNotesInText.length > 0 ? { compilersNotesInText } : {}),
       ...(withoutSecondCite ? { withoutSecondCite } : {}),
     },
   };
 }
 
-/** The lines with each declared spacing fix made. Each fix must find its words once on its page. */
+/** The lines with each declared spacing fix made, then each declared footnote marker dropped. Each must find its words once on its page. */
 function withSpacingFixed(lines: Line[], definition: BodyOfLawDefinition): Line[] {
   const fixed = [...lines];
   for (const fix of definition.spacingFixes) {
@@ -1100,7 +1122,9 @@ function withSpacingFixed(lines: Line[], definition: BodyOfLawDefinition): Line[
     const i = found[0];
     fixed[i] = { ...fixed[i], words: fixed[i].words.replace(fix.printed, () => fix.reads) };
   }
-  return fixed;
+  const dropped = withFootnoteMarkersDropped(fixed, definition.footnoteMarkers ?? []);
+  if ("problem" in dropped) throw new BuildError(`${definition.shortName}: ${dropped.problem}`);
+  return dropped.lines;
 }
 
 /**
