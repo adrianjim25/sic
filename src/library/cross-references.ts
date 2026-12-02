@@ -573,6 +573,10 @@ export function linkCrossReferences(
           const at = { paragraph, start: match.start, end: match.end };
           const base = { words: match.words, at, pattern: match.pattern.name };
           const setAsideNamed = named === undefined ? undefined : names.setAside(named);
+          // Words that end on a number the text runs on, as "2.5" of "2.5-A", "2.5A" or "2.5.1", name another number.
+          const last = reading.pieces.at(-1);
+          const ending = last && (last.to ?? last.from);
+          if (ending?.number !== undefined && ending.labels.length === 0 && ending.end === match.end && numberRunsOn(text.slice(match.end)) !== undefined) continue;
 
           let reference: CrossReference | undefined;
           if (match.pattern.reads === "second cite") {
@@ -729,10 +733,10 @@ export function itemPattern(definition: BodyOfLawDefinition): RegExp {
   return new RegExp(`(?<number>${definition.provision.number.source})(?<labels>(?:\\s?${label})*)|(?<bare>${label}(?:\\s?${label})*)`, "gu");
 }
 
-/** An inciso label as the definition prints it, with no groups: "\(\s*[0-9a-z]+\s*\)". A body of law without incisos has a pattern that matches nothing. */
+/** An inciso label as the definition prints it, with no groups: "\(\s*[0-9\p{L}]+\s*\)", as the build accepts "(ñ)" and "(A)". A body of law without incisos has a pattern that matches nothing. */
 function labelPattern(incisos: false | IncisoForm): string {
   if (!incisos) return "(?!)";
-  return `${escapeRegExp(incisos.open)}\\s*[0-9a-z]+\\s*${escapeRegExp(incisos.close)}`;
+  return `${escapeRegExp(incisos.open)}\\s*[0-9\\p{L}]+\\s*${escapeRegExp(incisos.close)}`;
 }
 
 /** A piece as an example writes it: "52.2(e)", "(a)", "2.1 to 2.12". */

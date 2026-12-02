@@ -283,6 +283,28 @@ test("\"de este inciso\" names an inciso inside the one that holds the words, an
   assert.deepEqual(inC.targets.map((t) => [formatAddress(t.address), t.status]), [["riego 6(c)(2)", "found"]]);
 });
 
+test("an inciso labelled with a capital or a letter past z is read as one, and a number the text runs on names no provision", async () => {
+  const library = await copyOfFixture();
+  await rewrite(library, "riego", "definition.json", (d) => d.replace('"sequences": ["a", "1"]', '"sequences": ["a", "1", { "labels": ["A", "B", "Ñ"] }]'));
+  const norma6 = [
+    "Norma 6. Parcelas escolares.",
+    "(A) Las escuelas solicitan parcela por escrito.",
+    "(B) Las parcelas se asignan antes de marzo.",
+    "(Ñ) Lo dispuesto en el inciso anterior no aplica a la Norma 2.5-A, a la Norma 2.5A ni a la Norma 2.5.1, pero sí a la Norma 2.5.",
+  ].join("\n\n");
+  await rewrite(library, "riego", "texto.txt", (t) => `${t.trimEnd()}\n\n${norma6}\n`);
+  await signChangedBaseText(library, "riego", join(library, "bodies", "riego", "texto.txt"));
+  const build = await buildLibrary(library);
+  const found = references(numbered(body(build.library, "riego"), "6")).map((r) => [
+    r.words,
+    r.kind === "refers" ? r.targets.map((t) => formatAddress(t.address)) : r.kind,
+  ]);
+  assert.deepEqual(found, [
+    ["inciso anterior", ["riego 6(B)"]],
+    ["Norma 2.5", ["riego 2.5"]],
+  ]);
+});
+
 test("two bodies of law cited by the same name are both set aside, and the build completes (issue #119)", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", "definition.json", (d) => d.replace('"citedAs": ["Reglamento de Riego"]', '"citedAs": ["Ley de Huertos Comunitarios"]'));
