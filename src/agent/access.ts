@@ -779,7 +779,8 @@ class Answers {
         })
       : [];
     // A defined term inside a dismissed governed term's words is used there.
-    const terms = [...new Set([numbered, ...members].flatMap((n) => termsUsedIn(this.library.shown(body), n)))];
+    const shown = this.library.shown(body);
+    const terms = [...new Set([numbered, ...members].flatMap((n) => termsUsedIn(shown, n)))];
     return terms.flatMap((term) => this.definedTerm(body, term));
   }
 
@@ -815,8 +816,8 @@ class Answers {
    * is read from words not current, and no mention from a provision whose
    * words are not current.
    */
-  private governedReading(held: BuiltBodyOfLaw, numbered: NumberedText, superseded: boolean) {
-    const body = this.library.shown(held);
+  private governedReading(wholeBody: BuiltBodyOfLaw, numbered: NumberedText, superseded: boolean) {
+    const body = this.library.shown(wholeBody);
     const current = (n: NumberedText) => this.withheld(body, n) === undefined;
     const members = membersOf(body, numbered).filter(current);
     const terms = superseded ? [] : [...new Set([numbered, ...members].flatMap((n) => governedTermsUsedIn(body, n)))];

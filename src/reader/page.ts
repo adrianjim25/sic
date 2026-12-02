@@ -122,7 +122,7 @@ export function quoteOnPage(build: LibraryBuild, link: ProvisionLink): QuoteOnPa
  * holds the body named.
  */
 export function renderReaderPage(
-  built: LibraryBuild,
+  wholeBuild: LibraryBuild,
   watch: Watch,
   additions: Additions,
   suggestions: Suggestions,
@@ -131,7 +131,8 @@ export function renderReaderPage(
   shown?: string,
   watchRunning = false,
 ): string {
-  const build = withoutDismissedTerms(built, additions);
+  // Every view below reads the build as the lawyer is shown it.
+  const build = withoutDismissedTerms(wholeBuild, additions);
   const { library, checkReport } = build;
   const first = firstBodyOf(build);
   const shortName = reading ?? first;
@@ -236,8 +237,8 @@ export function termsHref(shortName: string): string {
  * governing provision's opening words with their superseded notice, and the
  * provisions that use it. Undefined when the Library does not hold the body.
  */
-export function renderTermsPage(built: LibraryBuild, additions: Additions, shortName: string): string | undefined {
-  const build = withoutDismissedTerms(built, additions);
+export function renderTermsPage(wholeBuild: LibraryBuild, additions: Additions, shortName: string): string | undefined {
+  const build = withoutDismissedTerms(wholeBuild, additions);
   if (!holdsBody(build, shortName)) return undefined;
   const page = (content: string) => renderPage("Terms", content, registersOf(build), "", "", mastheadOf(build, shortName));
   const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
