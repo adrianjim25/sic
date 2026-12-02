@@ -88,7 +88,8 @@ export class AmendmentWatch {
       const entry = this.watch.get(body.shortName);
       if (entry?.unreadable !== undefined) return false;
       const at = entry?.lastCheck?.at;
-      return at === undefined || now - new Date(at).getTime() > DAY_MS;
+      // abs: a last check dated in the future (a clock set wrong) must not stop the check for good.
+      return at === undefined || Math.abs(now - new Date(at).getTime()) > DAY_MS;
     });
   }
 

@@ -129,6 +129,32 @@ test("after the base text is replaced by one that contains the renumbering, a li
   assert.equal(visibleText(/<p\b[^>]*class="renumbered"[^>]*>([\s\S]*?)<\/p>/.exec(cardOf(html, "riego 4"))?.[1] ?? ""), "Formerly Norma 3: Ley 7-2026 renumbered it as Norma 4.");
 });
 
+test("a provision one law added and a later law reworded is still shown as added, in the Reader and for agents", async (t) => {
+  const library = await copyOfFixture();
+  await approveLaw7(library);
+  await enterRiegoLaw(library, "Ley 9-2026", [{ operation: "replace", identity: "riego 3 from ley-7-2026", addressAtTheTime: "riego 3" }], { link: "https://leyes.villa-inventada.example/ley-9-2026" });
+  const record = `${library}/amendments/riego/ley-7-2026.json`;
+  const law9 = JSON.parse(await readFile(record, "utf8"));
+  law9.law = "Ley 9-2026";
+  law9.operations = [{ operation: "replace", identity: "riego 3 from ley-7-2026", language: "es", transcribedBy: "typed", wording: [{ depth: 0, words: "Ninguna parcela podrá regarse entre las once de la noche y las cinco." }] }];
+  await writeFile(`${library}/amendments/riego/ley-9-2026.json`, JSON.stringify(law9, null, 2));
+  await approve(library, `${library}/amendments/riego/ley-9-2026.json`);
+  const other = await startTool(library);
+  t.after(() => other.stop());
+
+  const card = cardOf(await (await fetch(new URL("/?body=riego", other.url))).text(), "riego 3");
+  assert.ok(statusOf(card)?.detail.includes("Source Ley 9-2026, applied by hand"), statusOf(card)?.detail);
+  assert.ok(statusOf(card)?.detail.includes("Added by Ley 7-2026"), statusOf(card)?.detail);
+  assert.ok(!statusOf(card)?.detail.includes("Replaces the words of"), statusOf(card)?.detail);
+
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", other.url)));
+  t.after(() => agent.close());
+  const result = await agent.callTool({ name: "get_provision", arguments: { address: "riego 3" } });
+  const answer = JSON.parse((result.content as { type: string; text: string }[])[0]?.text ?? "") as { textStatus: { handApplied?: object } };
+  assert.deepEqual(Object.keys(answer.textStatus.handApplied ?? {}).filter((k) => k === "replaces" || k === "addedBy"), ["addedBy"]);
+});
+
 test("an agent fetching a provision gets the renumbering flag on a reference left behind, with both candidates", async (t) => {
   const agent = new Client({ name: "test-agent", version: "1.0.0" });
   await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));

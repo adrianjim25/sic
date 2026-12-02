@@ -245,6 +245,16 @@ test("opening the Reader runs the watch when the last check is more than a day o
   assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, todayHere());
 });
 
+test("opening the Reader runs the watch when the last check is dated more than a day in the future", async (t) => {
+  const site = await legislatureStandIn(t, [bill300()]);
+  const future = watchFileFollowing300(-25 * HOUR) as { lastCheck: { at: string } };
+  const { tool, library } = await toolWith(t, site, future, { lastCheck: future.lastCheck });
+
+  await readerPage(tool);
+  await nextCheckIn(library, future.lastCheck.at);
+  assert.ok(site.requests.includes("/medidas/9300"), site.requests.join("\n"));
+});
+
 test("opening the Reader does not run the watch when the last check is less than a day old, and check now runs it all the same", async (t) => {
   const site = await legislatureStandIn(t, [bill300()]);
   const recent = watchFileFollowing300(23 * HOUR) as { lastCheck: { at: string } };
@@ -551,6 +561,42 @@ test("a search that sends the same full page again fails the check, instead of p
   const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
   await checkNow(tool);
   assert.match(watchLinesOf(await readerPage(tool)), /failed: the search for “Huertos Comunitarios”: page 2 of the search lists measures already listed/);
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
+});
+
+test("a search whose site lists fewer measures to a page than asked for is still read to the page that lists nothing", async (t) => {
+  const many: StandInMeasure[] = Array.from({ length: 60 }, (_, i) => ({
+    id: 9600 + i,
+    code: `PC${String(600 + i).padStart(4, "0")}`,
+    kind: "Proyecto de la Cámara",
+    title: `Para enmendar la Ley de Huertos Comunitarios de Villa Inventada, sobre el huerto número ${i + 1}.`,
+    filed: "10/01/2026",
+    events: [{ name: "Radicado", date: "10/01/2026" }],
+  }));
+  const site = await legislatureStandIn(t, many);
+  site.perPage = 25;
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  await checkNow(tool);
+  assert.ok(site.requests.some((r) => r.startsWith("/medidas?") && r.endsWith("page=4")), site.requests.join("\n"));
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, todayHere());
+  assert.ok(site.requests.includes("/medidas/9659"), "the last measure, on the third page, is read");
+});
+
+test("a later search page cut short, with no results and no count of them, fails the check instead of ending the list", async (t) => {
+  // Codex adversarial review: a page that stops after its filter form lists nothing, as the page past the last does.
+  const many: StandInMeasure[] = Array.from({ length: 60 }, (_, i) => ({
+    id: 9600 + i,
+    code: `PC${String(600 + i).padStart(4, "0")}`,
+    kind: "Proyecto de la Cámara",
+    title: `Para enmendar la Ley de Huertos Comunitarios de Villa Inventada, sobre el huerto número ${i + 1}.`,
+    filed: "10/01/2026",
+    events: [{ name: "Radicado", date: "10/01/2026" }],
+  }));
+  const site = await legislatureStandIn(t, many);
+  site.cutShort.add(2);
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  await checkNow(tool);
+  assert.match(watchLinesOf(await readerPage(tool)), /failed: the search for “Huertos Comunitarios”: page 2 of the search lists nothing, and does not say that the 50 measures already listed are all it found/);
   assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
 });
 

@@ -96,6 +96,26 @@ test("a register that names a provision the base text does not hold is refused b
   assert.equal(await readFile(REGISTER(library), "utf8"), edited);
 });
 
+test("a renumbering placed after a provision the same law adds is refused, since the build moves provisions before it adds any", async () => {
+  const library = await copyOfFixture();
+  const register = JSON.parse(await readFile(REGISTER(library), "utf8"));
+  register.laws.push({
+    law: "Ley 9-2026",
+    link: "https://leyes.villa-inventada.example/ley-9-2026",
+    includedInBaseText: { es: false },
+    touches: [
+      { operation: "add", identity: "huertos 7 from ley-9-2026", addressAtTheTime: "huertos 7", after: "huertos 6 from compilacion-2025" },
+      { operation: "renumber", identity: "huertos 1 from compilacion-2025", addressAtTheTime: "huertos 1", becomes: "huertos 8", after: "huertos 7 from ley-9-2026" },
+    ],
+  });
+  await writeFile(REGISTER(library), JSON.stringify(register, null, 2));
+
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.output, /Ley 9-2026 places huertos 1 from compilacion-2025 after huertos 7 from ley-9-2026, which is not another provision in the identity history\. Nothing was signed\./);
+});
+
 test("a law whose address is not its provision identity's own is refused before the passphrase is asked for", async () => {
   // The lawyer would read "huertos 6", while the build would mark Artículo 1.
   const library = await copyOfFixture();

@@ -234,7 +234,7 @@ export function approveCommandFor(libraryDir: string, recordPath: string): strin
 export function fingerprintOf(record: AmendmentRecord, operation: Operation): string {
   const wording = (paragraphs: Paragraph[]) =>
     paragraphs.map((p) => (p.inciso === undefined ? { depth: p.depth, words: p.words } : { inciso: p.inciso, depth: p.depth, words: p.words }));
-  const law = { bodyOfLaw: record.bodyOfLaw, law: record.law, pdf: record.pdf, scanSha256: record.scan.sha256 };
+  const law = { bodyOfLaw: record.bodyOfLaw, law: record.law, lawApprovedOn: record.lawApprovedOn, effectiveDate: record.effectiveDate, pdf: record.pdf, scanSha256: record.scan.sha256 };
   const how = { language: operation.language, transcribedBy: operation.transcribedBy };
   let form: object;
   switch (operation.operation) {
@@ -661,7 +661,7 @@ class BodyBeingAmended {
     const added: NumberedText = {
       address: { bodyOfLaw: this.shortName, number: identity.numberOnEntry },
       identity,
-      title: operation.title,
+      title: operation.title.normalize("NFC"),
       structure: after.structure.map((unit) => ({ ...unit })),
       // No page of the base text holds it.
       pages: [],
@@ -704,7 +704,8 @@ interface SetAside {
 
 /** A paragraph as the Library holds it: line breaks and runs of spaces are not significant there. */
 function asServed(p: Paragraph): Paragraph {
-  const words = p.words.replace(/\s+/g, " ").trim();
+  // NFC, as quote.ts normalizes a quotation: hand-typed accents may be decomposed.
+  const words = p.words.replace(/\s+/g, " ").trim().normalize("NFC");
   return p.inciso === undefined ? { depth: p.depth, words } : { inciso: p.inciso, depth: p.depth, words };
 }
 
