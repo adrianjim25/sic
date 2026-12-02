@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
-import { readFile, readlink, rm, writeFile, mkdir } from "node:fs/promises";
+import { readFile, readlink, rm, symlink, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -496,4 +496,18 @@ test("a lock held by a copy of the tool in another pid namespace is waited on, n
   assert.equal(settled, "waiting", "the change waits for the other copy");
   await rm(lockPath);
   assert.equal((await submitting).status, 303, "and is made once that copy lets the lock go");
+});
+
+test("a link put at the name a lock is written under before it is taken is not followed", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const elsewhere = join(library, "not-a-lock.txt");
+  await writeFile(elsewhere, "Not the tool's.\n");
+  await mkdir(join(library, "additions"), { recursive: true });
+  await symlink(elsewhere, join(library, "additions", `huertos.json.lock.${tool.pid}.taking`));
+
+  const response = await submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "add-also-read"), { to: "5", reason: "Los permisos." });
+  assert.equal(response.status, 303);
+  assert.equal(await readFile(elsewhere, "utf8"), "Not the tool's.\n", "what the link points to is left as it was");
 });

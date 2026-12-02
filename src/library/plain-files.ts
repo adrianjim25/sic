@@ -195,16 +195,27 @@ export class PlainFiles<T> {
     // Written whole and then moved into place, so the file is never left half written.
     const temporary = `${path}.${process.pid}.writing`;
     const text = this.kind.layOut(file);
-    // A file over the limit would be refused when read back (readText), so it is never written.
-    if (Buffer.byteLength(text) > LARGEST_PLAIN_FILE) {
-      return refused(413, `The ${this.kind.calledInMessages} for ${shortName} would grow larger than ${LARGEST_PLAIN_FILE / 1024 / 1024} MB, the most a plain file of the tool may hold. Nothing was changed.`);
-    }
+    const tooLarge = this.tooLarge(shortName, text);
+    if (tooLarge) return tooLarge;
     await writeFile(temporary, text);
     await rename(temporary, path);
     // Held only once it is written, so a change that fails to be written is never shown.
     this.take(shortName, { file, seen: textSeen(text) });
     this.version++;
     return { kind: "made" };
+  }
+
+  /**
+   * The refusal of a file over the limit, which would be refused when read
+   * back (readText), so it is never written; undefined when it fits. A change
+   * that writes another file before this one (a suggestion accepted as an
+   * addition) asks first, with the file as it will be, so it never writes
+   * the other and then finds this one cannot be written.
+   */
+  tooLarge(shortName: string, file: T | string): Change | undefined {
+    const text = typeof file === "string" ? file : this.kind.layOut(file);
+    if (Buffer.byteLength(text) <= LARGEST_PLAIN_FILE) return undefined;
+    return refused(413, `The ${this.kind.calledInMessages} for ${shortName} would grow larger than ${LARGEST_PLAIN_FILE / 1024 / 1024} MB, the most a plain file of the tool may hold. Nothing was changed.`);
   }
 
   /** Holds a file as it was read: its contents, or, when it could not be read, why, with nothing from it held. */
@@ -320,7 +331,9 @@ async function lock(path: string): Promise<(() => Promise<void>) | undefined> {
   const lockPath = `${path}.lock`;
   const owner = JSON.stringify(await thisProcess());
   const written = `${lockPath}.${process.pid}.taking`;
-  await writeFile(written, owner);
+  // Made new, so a link someone put at that name is never followed: whatever it points to is left as it was.
+  await rm(written, { force: true });
+  await writeFile(written, owner, { flag: "wx" });
   try {
     const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;
     while (Date.now() < deadline) {
