@@ -938,6 +938,23 @@ function splitBodyOfLaw(
       continue;
     }
     runOn = undefined;
+    // Where blank lines separate paragraphs, a line that opens with the label
+    // next after one already read in the provision, right after a line that
+    // ends a sentence, opens an inciso with no blank line before it. A
+    // reference wrapped on to a line's start, "…la Regla" and "(c) de…",
+    // follows no sentence's end.
+    const incisos = layout ? false : definition.incisos;
+    const label = incisos ? labelOf(incisos, line.words) : undefined;
+    const opensNextInciso =
+      incisos !== false &&
+      label !== undefined &&
+      previous !== undefined &&
+      endsSentence(definition, previous) &&
+      (current?.paragraphs.some(({ lines }) => {
+        const before = lines.length > 0 ? labelOf(incisos, lines[0]) : undefined;
+        return before !== undefined && [...label.positions].some(([sequence, position]) => before.positions.get(sequence) === position - 1);
+      }) ??
+        false);
     previous = line.words;
     previousWasHeading = false;
 
@@ -955,7 +972,7 @@ function splitBodyOfLaw(
     // definition declares the abbreviation, and "Incluye:" followed by "(1)"
     // opens a nested one.
     const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
-    const starts = opensInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
+    const starts = opensInciso || opensNextInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
     if (starts || !last) {
       const first = { where: where(line), at: placeOf(line) };
       current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}), first });
@@ -1194,7 +1211,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
 
 /** The inciso label that opens a paragraph, with its place in each sequence it could belong to. */
 function labelOf(form: IncisoForm, words: string): { text: string; positions: Map<IncisoSequence, number> } | undefined {
-  const match = new RegExp(`^${escapeRegExp(form.open)}\\s*([0-9\\p{Ll}]+)\\s*${escapeRegExp(form.close)}`, "u").exec(words);
+  const match = new RegExp(`^${escapeRegExp(form.open)}\\s*([0-9\\p{L}]+)\\s*${escapeRegExp(form.close)}`, "u").exec(words);
   const token = match?.[1];
   if (token === undefined) return undefined;
   const positions = new Map<IncisoSequence, number>();
