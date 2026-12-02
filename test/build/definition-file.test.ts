@@ -79,6 +79,10 @@ test("a definition with a value of the wrong kind is refused, with the field nam
   );
   assert.match(await withHuertosRefused((d) => (d.citedAs = "Ley de Huertos Comunitarios")), /"citedAs" must be a list/u);
   assert.match(await withHuertosRefused((d) => (d.paragraphs = { startsAt: "sangría" })), /"paragraphs\.startsAt" must be one of "blank line", "indent"/u);
+  assert.match(
+    await withHuertosRefused((d) => (d.paragraphs = { startsAt: "blank line", headingNamesRunOn: "sí" })),
+    /"paragraphs\.headingNamesRunOn" must be true or false, but it is the text "sí"\./u,
+  );
   assert.match(await withHuertosRefused((d) => delete d.sentenceEnd), /"sentenceEnd" is missing\./u);
 });
 
