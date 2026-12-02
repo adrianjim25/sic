@@ -788,6 +788,11 @@ function splitBodyOfLaw(
   // The last line of words kept, and whether it belonged to a heading.
   let previous: string | undefined;
   let previousWasHeading = false;
+  // In a text whose paragraphs are separated by blank lines: the page of the last line of words kept,
+  // and whether blank lines came after it.
+  let previousPage = 0;
+  let blankBefore = false;
+  const headingNamesRunOn = definition.paragraphs.startsAt === "blank line" && definition.paragraphs.headingNamesRunOn === true;
 
   const cutter = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
   // The notes in the line just read. Each goes with the provision that line
@@ -837,12 +842,24 @@ function splitBodyOfLaw(
       // A blank line does not end the wait for a heading's cite: a page break leaves blank lines.
       // In a PDF's layout, blank lines also come from page breaks, which do
       // not end a paragraph or a sentence.
-      if (!layout) {
+      if (!layout) blankBefore = true;
+      continue;
+    }
+    if (blankBefore) {
+      blankBefore = false;
+      // Blank lines around a page's foot, such as its footnotes and number, do not end a
+      // paragraph whose last line ends no sentence: it goes on at the top of the next page,
+      // unless that page opens with an inciso's label or a heading.
+      const opensWithLabel = definition.incisos !== false && labelOf(definition.incisos, line.words) !== undefined;
+      const opensWithHeading = [provisionHeading, ...levelHeadings].some((pattern) => readHeading(pattern, line.words) !== undefined);
+      const goesOnOverPage =
+        previous !== undefined && line.page !== previousPage && !endsSentence(definition, previous) && !opensWithLabel && !opensWithHeading;
+      if (!goesOnOverPage) {
         previous = undefined;
         current?.paragraphs.push({ indent: 0, lines: [] });
       }
-      continue;
     }
+    previousPage = line.page;
 
     // A second cite may break across a heading's line and the next, or wrap whole on to the next.
     const headed = citeMayRunOn;
@@ -912,7 +929,7 @@ function splitBodyOfLaw(
     const opensInciso = hangingLabel && mayBeHeading;
     // A heading's name runs on where the line is not where a paragraph begins.
     const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
-    if (runOn && layout && !beginsParagraph && !opensInciso) {
+    if (runOn && (layout ? !beginsParagraph : headingNamesRunOn) && !opensInciso) {
       runOn(line.words);
       // The wait for a cite is worked out again from the whole title so far:
       // words that ran on may follow what looked like a cite, or open one.
@@ -944,7 +961,10 @@ function splitBodyOfLaw(
       current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}), first });
     } else {
       // A paragraph a blank line opened has its first line now.
-      if (last.lines.length === 0) last.first = { where: where(line), at: placeOf(line) };
+      if (last.lines.length === 0) {
+        last.first = { where: where(line), at: placeOf(line) };
+        last.indent = line.indent;
+      }
       last.lines.push(line.words);
     }
   }
@@ -1116,7 +1136,11 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
   for (const [index, { indent, words, label, first }] of read.entries()) {
 
     // How far the original indents the paragraph, in steps beyond a paragraph's first line.
-    const depth = layout ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep)) : 0;
+    // Without layout rules there are no steps: a paragraph without a label stands as deep as
+    // the innermost open inciso it is indented as far as (an inciso, as deep as it is nested).
+    const indentDepth = layout
+      ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep))
+      : Math.max(0, open.findLastIndex((inciso) => inciso.indent <= indent));
     if (!label) {
       // A paragraph without a label, printed no deeper than an inciso, closes
       // it when its sequence does not go on: nothing after the paragraph sits
@@ -1125,7 +1149,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
       if (layout) {
         for (const inciso of open) if (inciso.indent >= indent - tolerance && !goesOn(index, inciso)) inciso.closed = true;
       }
-      paragraphs.push({ depth, words });
+      paragraphs.push({ depth: indentDepth, words });
       continue;
     }
 
@@ -1163,7 +1187,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
     open.length = level + 1;
     const position = label.positions.get(open[level].sequence) ?? 0;
     open[level] = { ...open[level], position, label: label.text, indent, closed: false };
-    paragraphs.push({ inciso: open.map((o) => o.label).join(""), depth, words });
+    paragraphs.push({ inciso: open.map((o) => o.label).join(""), depth: layout ? indentDepth : level, words });
   }
   return paragraphs;
 }
