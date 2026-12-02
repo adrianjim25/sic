@@ -50,6 +50,8 @@ export interface LegislatureStandIn {
   wrongPages: Map<number, StandInMeasure>;
   /** While true, its search sends the first page whatever page is asked for, as a site that ignores the page asked for, or a stale cache, would. */
   ignoresPage: boolean;
+  /** When set, its search lists this many measures to a page whatever per_page asks for, as a site that ignores per_page would. */
+  perPage?: number;
   /** Measures whose page it writes as the measure stands when asked for, but sends only once the promise settles, as a slow site would, by measure id. */
   slowPages: Map<number, Promise<void>>;
 }
@@ -65,11 +67,11 @@ export async function legislatureStandIn(t: TestContext, measures: StandInMeasur
     if (target.pathname === "/medidas") {
       const phrase = folded(target.searchParams.get("frase_titulo") ?? "");
       const page = site.ignoresPage ? 1 : Number(target.searchParams.get("page") ?? "1");
-      const perPage = Number(target.searchParams.get("per_page") ?? "10");
+      const perPage = site.perPage ?? Number(target.searchParams.get("per_page") ?? "10");
       // SUTRA matches the phrase loosely; the stand-in matches any one of its words, so it also lists measures the watch must pass over.
       const words = phrase.split(" ").filter((w) => w.length > 3);
       const found = site.measures.filter((m) => words.some((w) => folded(m.title).includes(w)));
-      return html(searchPage(found.slice((page - 1) * perPage, page * perPage), site.linkAttributes, site.linkAddresses));
+      return html(searchPage(found.slice((page - 1) * perPage, page * perPage), site.linkAttributes, site.linkAddresses, page > 1));
     }
     const measure = /^\/medidas\/(\d+)$/.exec(target.pathname);
     const held = measure && (site.wrongPages.get(Number(measure[1])) ?? site.measures.find((m) => m.id === Number(measure[1])));
@@ -100,11 +102,12 @@ const HEAD = `<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><title
 const FOOT = `<footer class="hidden bg-zinc-100 mt-2 sm:block"><p>Sistema Único de Trámite Legislativo</p><p>Oficina de Servicios Legislativos de Puerto Rico</p></footer></body></html>`;
 
 /** SUTRA's search page, with its filter form and the measures found streamed in below it. */
-function searchPage(found: StandInMeasure[], linkAttributes: Map<number, string>, linkAddresses: Map<number, string>): string {
+function searchPage(found: StandInMeasure[], linkAttributes: Map<number, string>, linkAddresses: Map<number, string>, pastTheFirst: boolean): string {
   const form = `<form><input name="frase_titulo" type="text"/><input name="num_medida" type="text"/><select name="per_page"><option>10</option><option>50</option></select><button type="button">Buscar </button></form>`;
   const results =
     found.length === 0
-      ? `<div class="text-center">No se encontró información</div>`
+      ? // As SUTRA does (checked on 2026-12-02), a page past the last lists nothing and does not say so.
+        pastTheFirst ? "" : `<div class="text-center">No se encontró información</div>`
       : found
           .map(
             (m) =>

@@ -10,7 +10,8 @@
 // - the search by a phrase in a measure's title, /medidas?frase_titulo=…,
 //   which lists each measure found as a link to its page, /medidas/<id>, with
 //   its number ("PC0300"), the date it was filed and its title, fifty to a
-//   page, or says "No se encontró información";
+//   page, or says "No se encontró información"; a page past the last lists
+//   nothing and does not say so (checked on 2026-12-02);
 // - a measure's page, /medidas/<id>, headed with its kind and number,
 //   "Proyecto de la Cámara (PC0300)", and listing its events in order, each a
 //   name and a date: "Enviado a la Gobernadora", "Ley 132-2025", "Veto de
@@ -32,9 +33,9 @@ export const LEGISLATURE_STAND_IN_VARIABLE = "LEX_WORKBENCH_LEGISLATURE_STAND_IN
 /** The legislature's site. */
 export const LEGISLATURE = "https://sutra.oslpr.org";
 
-/** How many measures the search lists on one page, at most. */
+/** How many measures the search is asked to list on one page. */
 const PER_PAGE = 50;
-/** The most pages of one search the watch reads. A phrase that finds more is too loose to watch with. */
+/** The most pages of one search the watch reads, the empty one that ends it included. A phrase that finds more is too loose to watch with. */
 const MOST_PAGES = 20;
 /** The longest page the watch reads. SUTRA's search pages run to about two megabytes. */
 const LARGEST_PAGE = 16 * 1024 * 1024;
@@ -86,7 +87,7 @@ export class Legislature {
       const query = new URLSearchParams({ frase_titulo: phrase, per_page: String(PER_PAGE), page: String(page) });
       const read = await this.readPage(`/medidas?${query.toString()}`);
       if (read.kind === "failed") return { kind: "failed", reason: `the search for “${phrase}”: ${read.reason}` };
-      const listed = parseSearchPage(read.value);
+      const listed = parseSearchPage(read.value, page > 1);
       if (typeof listed === "string") return { kind: "failed", reason: `the search for “${phrase}”: ${listed}` };
       // SUTRA gives no count of what it found. A page that repeats a measure already listed may be the same page
       // sent again, by a site that ignores the page asked for or by a stale cache, and the rest would go unseen.
@@ -94,9 +95,10 @@ export class Legislature {
         return { kind: "failed", reason: `the search for “${phrase}”: page ${page} of the search lists measures already listed, so the site may not be sending the pages asked for, and the list was not read to the end.` };
       }
       for (const measure of listed) found.set(measure.page, measure);
-      if (listed.length < PER_PAGE) return { kind: "read", value: [...found.values()] };
+      // Only a page that lists nothing ends the list: a short page may be a site that ignores per_page.
+      if (listed.length === 0) return { kind: "read", value: [...found.values()] };
     }
-    return { kind: "failed", reason: `the search for “${phrase}” listed more than ${MOST_PAGES * PER_PAGE} measures, so it was not read to the end.` };
+    return { kind: "failed", reason: `the search for “${phrase}” ran to more than ${MOST_PAGES} pages, so it was not read to the end.` };
   }
 
   /** Where the measure on this page stands. */
@@ -137,7 +139,7 @@ export class Legislature {
 }
 
 /** The measures a search page lists, or why it cannot be read. */
-function parseSearchPage(html: string): FoundMeasure[] | string {
+function parseSearchPage(html: string, pastTheFirst: boolean): FoundMeasure[] | string {
   if (!/\bname="frase_titulo"/.test(html)) return "the page is not the legislature's search.";
   // Each result is one link to its measure's page, and holds nothing else of another result: it ends where the link ends.
   const results = [...html.matchAll(/<a\b[^>]*?\shref="\/medidas\/([1-9]\d{0,9})"[^>]*>([\s\S]*?)<\/a>/g)];
@@ -145,7 +147,7 @@ function parseSearchPage(html: string): FoundMeasure[] | string {
   const linked = html.match(/\bhref\s*=\s*["']?[^"'\s>]*\/medidas\/\d/g)?.length ?? 0;
   if (linked !== results.length) return `the search page links to ${linked} measures' pages, and only ${results.length} of the links are results the watch can read.`;
   if (results.length === 0) {
-    return /No se encontr(?:ó|&#243;|o) informaci(?:ó|&#243;|o)n/.test(html) ? [] : "the search page lists no measure and does not say that none was found.";
+    return pastTheFirst || /No se encontr(?:ó|&#243;|o) informaci(?:ó|&#243;|o)n/.test(html) ? [] : "the search page lists no measure and does not say that none was found.";
   }
   const found: FoundMeasure[] = [];
   for (const [, id, entry] of results) {
