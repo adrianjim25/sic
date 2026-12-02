@@ -234,7 +234,7 @@ export function approveCommandFor(libraryDir: string, recordPath: string): strin
 export function fingerprintOf(record: AmendmentRecord, operation: Operation): string {
   const wording = (paragraphs: Paragraph[]) =>
     paragraphs.map((p) => (p.inciso === undefined ? { depth: p.depth, words: p.words } : { inciso: p.inciso, depth: p.depth, words: p.words }));
-  const law = { bodyOfLaw: record.bodyOfLaw, law: record.law, pdf: record.pdf, scanSha256: record.scan.sha256 };
+  const law = { bodyOfLaw: record.bodyOfLaw, law: record.law, lawApprovedOn: record.lawApprovedOn, effectiveDate: record.effectiveDate, pdf: record.pdf, scanSha256: record.scan.sha256 };
   const how = { language: operation.language, transcribedBy: operation.transcribedBy };
   let form: object;
   switch (operation.operation) {

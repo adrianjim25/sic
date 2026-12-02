@@ -106,6 +106,21 @@ test("an edit that changes only the spacing of a draft's wording also withdraws 
   assert.match(problems(build).join("\n"), /matches no operation in amendments\/huertos\/ley-3-2026\.json as it now stands/);
 });
 
+for (const field of ["effectiveDate", "lawApprovedOn"]) {
+  test(`changing the record's ${field} after it was approved also withdraws its approval`, async () => {
+    const library = await copyOfFixture();
+    const record = await approveLaw3(library);
+    const edited = await readJson(record);
+    edited[field] = field === "lawApprovedOn" ? "2026-01-02" : "Esta Ley comenzará a regir el 1 de enero de 2027.";
+    await writeJson(record, edited);
+
+    const build = await buildLibrary(library);
+
+    assert.deepEqual(wordsOf(build, "6"), [COMPILATION_WORDING]);
+    assert.match(problems(build).join("\n"), /matches no operation in amendments\/huertos\/ley-3-2026\.json as it now stands/);
+  });
+}
+
 test("an approval entry that cannot be read as one is reported as such, not as a forgery", async () => {
   const library = await copyOfFixture();
   const record = await approveLaw3(library);
