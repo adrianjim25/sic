@@ -18,19 +18,19 @@ Laws it enters, latest last. What a law the base text does not include touches i
 
 Operations applied by hand, each approved by the lawyer against the law's scan. The mechanical check does not cover them:
 
-- Ley 132-2025 renumbers rpc 57.5 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
-- Ley 132-2025 renumbers rpc 57.6 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
-- Ley 132-2025 renumbers rpc 57.7 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
-- Ley 132-2025 adds rpc 57.5 from ley-132-2025 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
-- Ley 22-2026 replaces the wording of rpc 9.3 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152812/0022c0171.pdf
-- Ley 94-2026 adds rpc 55.7 from ley-94-2026 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/159403/Ley%2094-2026.pdf
-- Ley 172-2026 replaces the wording of rpc 23.1 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/152439/Ley%20172-2026.pdf
-- Ley 178-2026 replaces the wording of rpc 25.2 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
-- Ley 178-2026 replaces the wording of rpc 40.6 from compilacion-2023 (es), model draft, approved on 2026-11-28; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
+- Ley 132-2025 renumbers rpc 57.5 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 132-2025 renumbers rpc 57.6 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 132-2025 renumbers rpc 57.7 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 132-2025 adds rpc 57.5 from ley-132-2025 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/152814/Ley%20132-2025.pdf
+- Ley 22-2026 replaces the wording of rpc 9.3 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/152812/0022c0171.pdf
+- Ley 94-2026 adds rpc 55.7 from ley-94-2026 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/159403/Ley%2094-2026.pdf
+- Ley 172-2026 replaces the wording of rpc 23.1 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/152439/Ley%20172-2026.pdf
+- Ley 178-2026 replaces the wording of rpc 25.2 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
+- Ley 178-2026 replaces the wording of rpc 40.6 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
 
 Read with: poppler pdftotext 26.10.0, -layout -enc UTF-8
 
-Mechanical check: passed on 2026-11-29, against poppler pdftotext 26.10.0, -raw -remove-hyphens none -enc UTF-8.
+Mechanical check: passed on 2026-12-02, against poppler pdftotext 26.10.0, -raw -remove-hyphens none -enc UTF-8.
 
 Lines set aside by the definition's declared rules, never part of a provision:
 
@@ -113,3 +113,7 @@ Coloured in the words, each with its definition taken from the provision that de
 - "sentencia", defined in rpc 42.1, for the whole body of law
 - "resolución", defined in rpc 42.1, for the whole body of law
 - "fondos sobrantes", defined in rpc 20.6, for rpc 20.6 only
+
+## rtspr: reglamento-del-tribunal-supremo-2011.es.pdf
+
+**Not built.** No text of rtspr is in the Library: reglamento-del-tribunal-supremo-2011.es.pdf has no signed fingerprint (reglamento-del-tribunal-supremo-2011.es.pdf.signature.json). The lawyer signs it with: npm run passphrase -- sign <path to reglamento-del-tribunal-supremo-2011.es.pdf>

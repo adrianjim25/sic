@@ -4,17 +4,17 @@
       "law": "Ley 178-2026",
       "identity": "rpc 25.2 from compilacion-2023",
       "language": "es",
-      "fingerprint": "8c930ddd4c2adc9db6d39e12833582fe1fa4b6437da498fcf2f5054d36c623dd",
-      "approvedOn": "2026-11-28",
-      "signature": "UfXDfocgLOCTknv0p6WJgUHvH/ebWH+Ns0hK30N2vQYJiHGvhHltG6zYa8gmuV3tmvNZK+kCz/VgIzECeYWlAA=="
+      "fingerprint": "cb766a9748e073de58a48b29d59ec94b29fbb8c0e9a17e54880de08d698cf724",
+      "approvedOn": "2026-12-02",
+      "signature": "XiySpfidBNtJAtNZiwrb8nfrY1Kc12Deaw0pvngIYVUSAdNhnj4zp57q7Iev3fefVi55xQ6sqVtBTyeKrwivCQ=="
     },
     {
       "law": "Ley 178-2026",
       "identity": "rpc 40.6 from compilacion-2023",
       "language": "es",
-      "fingerprint": "2e0b6d7d9f457281bba6dfd2cb84549d98dd3d023e75ba41939726f4778c7baf",
-      "approvedOn": "2026-11-28",
-      "signature": "0bMPVnd9070Kpy+B7+FG1/LbOxsuGME3uyS23KRvKXq5SMczecRjjKf4dO1DZiXxydXW/J2qBpZsIoRJNkTMCw=="
+      "fingerprint": "ccf5a0d25a7ac1985fd557c80bfaa55bf10b426dd84c49f6f3378eba20a5c4eb",
+      "approvedOn": "2026-12-02",
+      "signature": "by3ssbfYiQYaFiix3xD0c/ci33W08AOTOZWfqY+wSW3yMIBf881W6H/AVlNcYiUTbm6EDQHg+7Cp8RmWeAYhBQ=="
     }
   ]
 }
