@@ -37,6 +37,8 @@
           "appliesIn": "body of law"
         }
       ],
+      "concepts": [],
+      "impliedMeanings": [],
       "ruleGroups": [],
       "provisions": [
         {
@@ -340,6 +342,8 @@
           "appliesIn": "defining provision"
         }
       ],
+      "concepts": [],
+      "impliedMeanings": [],
       "ruleGroups": [
         {
           "address": {

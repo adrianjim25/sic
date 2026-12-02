@@ -57,6 +57,9 @@ import { checkCitesOfOtherBodies, checkPatterns, definitionFaults, itemPattern, 
 import { DEFAULT_TIME_LIMIT_MS, tooSlowProblem, withinTimeLimit } from "./time-limit.ts";
 import type { AgentsReading, DefinedTerm, DefinedTermsReport, ReadingReport } from "./defined-terms.ts";
 import { checkDefinedTermRules, findDefinedTerms, sweepForDefinitions } from "./defined-terms.ts";
+import type { Concept, ImpliedMeaning } from "./inferred.ts";
+import { findInferred } from "./inferred.ts";
+import { textStatusOf, wordingNotApprovedBy } from "./status.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
@@ -91,6 +94,10 @@ export interface BuiltBodyOfLaw {
   compilersNotes: string[];
   /** The words the body of law gives a meaning to, each with the provision that defines it (issue #26). */
   definedTerms: DefinedTerm[];
+  /** The concepts of its agent's reading the text bears out (issue #163): the agent's, never the text. */
+  concepts: Concept[];
+  /** The implied meanings of its agent's reading the text bears out (issue #163): the agent's, never the text. */
+  impliedMeanings: ImpliedMeaning[];
   /** The rule groups, in the order of the text. Each one's members are among the provisions. */
   ruleGroups: RuleGroup[];
   /** Every provision, in the order of the text. */
@@ -407,7 +414,15 @@ export async function buildLibrary(
             const found = findDefinedTerms(builtBody, definition.baseText.source, from.reading?.definedTerms ?? []);
             const withTerms = { ...builtBody, definedTerms: found.terms };
             const swept = sweepForDefinitions(withTerms, definition.baseText.language, from.reading?.notDefinitions ?? []);
-            return { body: withTerms, report: found.report, reading: { ...from.report, ...swept } };
+            // An item resting on words a law amends without an approved wording is left out, as their words are not current.
+            const superseded = (n: NumberedText) => register !== undefined && wordingNotApprovedBy(textStatusOf(builtBody, n, undefined, register, amendments?.applied ?? [])) !== undefined;
+            const inferred = findInferred(builtBody, definition.baseText.source, from.reading?.concepts ?? [], from.reading?.impliedMeanings ?? [], superseded);
+            const counted = from.reading ? { inferred: { concepts: inferred.concepts.length, impliedMeanings: inferred.impliedMeanings.length }, inferredLeftOut: inferred.problems } : {};
+            return {
+              body: { ...withTerms, concepts: inferred.concepts, impliedMeanings: inferred.impliedMeanings },
+              report: found.report,
+              reading: { ...from.report, ...swept, ...counted },
+            };
           });
         let defined: ReturnType<typeof read>;
         try {
@@ -1120,6 +1135,8 @@ function splitBodyOfLaw(
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
       definedTerms: [],
+      concepts: [],
+      impliedMeanings: [],
       ruleGroups: builtGroups,
       provisions: builtProvisions,
     },

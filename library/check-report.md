@@ -138,6 +138,8 @@ Each term kept, with the number of provisions that use it:
 - "estudio de título reciente": 1
 - "Entregar una copia": 1
 
+Concepts kept: 32. Implied meanings kept: 10.
+
 Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:
 
 None.

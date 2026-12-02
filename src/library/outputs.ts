@@ -243,13 +243,15 @@ function formatDefinedTerms({ terms, problems }: NonNullable<BaseTextReport["def
 }
 
 /** What the build did with the agent's reading, and the sweep: what its list of defined terms misses (issue #160). */
-function formatReading({ written, refused, uses, problems, unaccounted }: NonNullable<BaseTextReport["reading"]>): string[] {
+function formatReading({ written, refused, uses, problems, unaccounted, inferred, inferredLeftOut = [] }: NonNullable<BaseTextReport["reading"]>): string[] {
   const out = ["### The agent's reading", ""];
   if (refused !== undefined) out.push(`**Refused.** ${visible(refused)} The body of law is served without a reading.`);
   else if (written) out.push(`${READING_FILE}, written by ${written.by} on ${written.on}. No signature covers it: every item is checked against the text at each build.`);
   else out.push(`There is no ${READING_FILE} in its folder.`);
   if (uses.length > 0) out.push("", "Each term kept, with the number of provisions that use it:", "", ...uses.map(({ term, provisions }) => `- "${term}": ${provisions}`));
   if (problems.length > 0) out.push("", "**Left out.**", "", ...problems.map((p) => `- ${p}`));
+  if (inferred && inferred.concepts + inferred.impliedMeanings > 0) out.push("", `Concepts kept: ${inferred.concepts}. Implied meanings kept: ${inferred.impliedMeanings}.`);
+  if (inferredLeftOut.length > 0) out.push("", "**Concepts and implied meanings left out.** Each is not shown:", "", ...inferredLeftOut.map((p) => `- ${p}`));
   out.push("", "Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:", "");
   out.push(...(unaccounted.length > 0 ? unaccounted.map(({ provision, words }) => `- ${provision}: ${words}`) : ["None."]));
   return out;

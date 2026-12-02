@@ -91,8 +91,16 @@ A word or phrase that a body of law itself gives a meaning to in a sentence, suc
 _Avoid_: keyword
 
 **Agent's reading**:
-What an agent says about a body of law's text beyond its definition, kept in a file of its own (`reading.json`), checked against the text at every build and never signed. Today it holds the defined terms, and the sentences that look like a definition and define no term.
+What an agent says about a body of law's text beyond its definition, kept in a file of its own (`reading.json`), checked against the text at every build and never signed. It holds the defined terms, the sentences that look like a definition and define no term, and the concepts and implied meanings. The lawyer may dismiss a concept or an implied meaning; the dismissal is kept with the lawyer's additions.
 _Avoid_: annotations, metadata, enrichment
+
+**Concept**:
+A name an agent gives to what several provisions are about, with a one-line description in its own words and, for each provision under it, words quoted from it. It is the agent's reading, shown labelled as such, never as the text. Provisions under the same concept are how related provisions are shown.
+_Avoid_: topic, tag, category
+
+**Implied meaning**:
+A meaning an agent reads into words the text uses without defining them, resting on words quoted from one provision, and holding in that provision or in the whole body of law. It is the agent's reading, never a defined term.
+_Avoid_: interpretation, gloss
 
 **Amendment register**:
 The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it. It also keeps the history of provision identities.

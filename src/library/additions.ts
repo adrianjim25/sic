@@ -38,6 +38,9 @@ export const ADDITIONS_FOLDER = "additions";
 /** The longest reason an also-read link may have: one line. */
 export const LONGEST_REASON = 300;
 
+/** The longest description of a dismissed item: a name or words of the agent's reading, up to 300 characters, and where it was shown. */
+const LONGEST_DISMISSAL = 1_000;
+
 /** The longest note the lawyer may write on one provision. */
 export const LONGEST_NOTE = 5_000;
 
@@ -103,12 +106,24 @@ export interface SuggestedBy {
   leftAt: string;
 }
 
+/**
+ * An item of the agent's reading the lawyer dismissed (issue #163), named by
+ * its fingerprint, so the same item written again is not shown again. `what`
+ * says which item it was, for the people who read the file.
+ */
+export interface Dismissal {
+  fingerprint: string;
+  what: string;
+  on: string;
+}
+
 /** What one body of law's file holds. */
 interface AdditionsFile {
   alsoRead: AlsoReadLink[];
   notes: Note[];
   pinnedCases: PinnedCase[];
   comparedWithPage: PageComparison[];
+  dismissed: Dismissal[];
 }
 
 /** What is wrong with one body of law's additions file, for the lawyer to see. */
@@ -135,7 +150,7 @@ export class Additions {
     this.files = new PlainFiles(libraryDir, {
       folder: ADDITIONS_FOLDER,
       calledInMessages: "additions file",
-      empty: () => ({ alsoRead: [], notes: [], pinnedCases: [], comparedWithPage: [] }),
+      empty: () => ({ alsoRead: [], notes: [], pinnedCases: [], comparedWithPage: [], dismissed: [] }),
       parse: parseAdditionsFile,
       layOut: laidOut,
       problemsIn: (file, shortName) => this.unheld(file, shortName),
@@ -201,6 +216,19 @@ export class Additions {
     return this.shortNames.flatMap((shortName) =>
       (this.files.readableFor(shortName)?.pinnedCases ?? []).flatMap((pinned) => (pinned.keptCopy && this.held.get(pinned.identity) === shortName ? [pinned.keptCopy.sha256] : [])),
     );
+  }
+
+  /** Whether the lawyer dismissed the item of a body of law's agent's reading with this fingerprint. */
+  isDismissed(shortName: string, fingerprint: string): boolean {
+    return this.files.readableFor(shortName)?.dismissed.some((d) => d.fingerprint === fingerprint) ?? false;
+  }
+
+  /** Dismisses an item of the agent's reading. Dismissing it again changes nothing. */
+  dismiss(shortName: string, dismissal: Dismissal): Promise<Change> {
+    return this.files.change(shortName, (file) => {
+      if (!file.dismissed.some((d) => d.fingerprint === dismissal.fingerprint)) file.dismissed.push(dismissal);
+      return undefined;
+    });
   }
 
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
@@ -465,6 +493,8 @@ function laidOut(file: AdditionsFile): string {
       notes: file.notes,
       pinnedCases: file.pinnedCases,
       comparedWithPage: file.comparedWithPage,
+      // Written only once there is one, so a file from before dismissals reads as it did.
+      ...(file.dismissed.length > 0 ? { dismissed: file.dismissed } : {}),
     },
     null,
     2,
@@ -480,18 +510,20 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     return "it is not JSON.";
   }
   if (!isObject(value)) return "it is not a JSON object.";
-  const unknown = unknownFieldOf(value, ["about", "alsoRead", "notes", "pinnedCases", "comparedWithPage"]);
+  const unknown = unknownFieldOf(value, ["about", "alsoRead", "notes", "pinnedCases", "comparedWithPage", "dismissed"]);
   if (unknown !== undefined) return `it has a field the tool does not know: "${unknown}".`;
   const links: unknown = value.alsoRead ?? [];
   const notes: unknown = value.notes ?? [];
   const comparisons: unknown = value.comparedWithPage ?? [];
   const pinnedCases: unknown = value.pinnedCases ?? [];
+  const dismissed: unknown = value.dismissed ?? [];
   if (!Array.isArray(links)) return `"alsoRead" is not a list.`;
   if (!Array.isArray(notes)) return `"notes" is not a list.`;
   if (!Array.isArray(pinnedCases)) return `"pinnedCases" is not a list.`;
   if (!Array.isArray(comparisons)) return `"comparedWithPage" is not a list.`;
+  if (!Array.isArray(dismissed)) return `"dismissed" is not a list.`;
 
-  const file: AdditionsFile = { alsoRead: [], notes: [], pinnedCases: [], comparedWithPage: [] };
+  const file: AdditionsFile = { alsoRead: [], notes: [], pinnedCases: [], comparedWithPage: [], dismissed: [] };
   for (const [i, link] of links.entries()) {
     const from = isObject(link) ? attachedOf(link.from) : undefined;
     const to = isObject(link) ? attachedOf(link.to) : undefined;
@@ -533,6 +565,14 @@ function parseAdditionsFile(text: string): AdditionsFile | string {
     const unknown = unknownFieldOf(comparison, ["identity", "addressAtTheTime", "on", "wordingFingerprint"]);
     if (unknown !== undefined) return `entry ${i + 1} in "comparedWithPage" has a field the tool does not know: "${unknown}".`;
     file.comparedWithPage.push({ ...attached, on: comparison.on, wordingFingerprint: comparison.wordingFingerprint });
+  }
+  for (const [i, d] of dismissed.entries()) {
+    if (!isObject(d) || !isFingerprint(d.fingerprint) || typeof d.what !== "string" || !isLine(d.what, LONGEST_DISMISSAL) || !isCalendarDate(d.on)) {
+      return `entry ${i + 1} in "dismissed" does not have the "fingerprint" of the item dismissed, a "what" of one line and a date "on" written as 2026-11-28.`;
+    }
+    const unknown = unknownFieldOf(d, ["fingerprint", "what", "on"]);
+    if (unknown !== undefined) return `entry ${i + 1} in "dismissed" has a field the tool does not know: "${unknown}".`;
+    file.dismissed.push({ fingerprint: d.fingerprint, what: d.what, on: d.on });
   }
   return file;
 }
