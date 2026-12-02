@@ -416,7 +416,7 @@ export interface FootnoteMarker {
   page: number;
   /** The word with the marker at its end, as the reading with the layout kept has it, perhaps with words before it. It must appear once on the page, ending a word. */
   printed: string;
-  /** The marker: digits and the signs * † ‡ only, glued to a character that is neither a digit nor a space. */
+  /** The marker: digits and the signs * † ‡ only, glued to a character that is neither a digit nor a space, and not inside a number such as "52.2". */
   marker: string;
 }
 

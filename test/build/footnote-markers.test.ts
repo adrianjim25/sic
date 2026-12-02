@@ -72,13 +72,14 @@ test("a declared marker that is found on no line of its page, or more than once,
   assert.match(inside.checkReport.bodiesOfLaw[0].problem ?? "", /footnote marker "quórum\.1" is found on no line of page 1/);
 });
 
-test("a marker may be only digits and the signs * † ‡, glued to a word that does not end in a digit: any other refuses the definition", async () => {
+test("a marker may be only digits and the signs * † ‡, glued to a word, not inside a number: any other refuses the definition", async () => {
   for (const [markers, refusal] of [
     ['[{ "page": 1, "printed": "Tres miembros", "marker": "miembros" }]', /"miembros" is not a footnote marker's form/],
     ['[{ "page": 1, "printed": "quórum. Las", "marker": " Las" }]', /" Las" is not a footnote marker's form/],
     ['[{ "page": 1, "printed": "Artículo 6", "marker": "6" }]', /"6" in "Artículo 6" is not glued to a word/],
     ['[{ "page": 1, "printed": "Ley 52", "marker": "2" }]', /"2" in "Ley 52" is not glued to a word/],
     ['[{ "page": 1, "printed": "1", "marker": "1" }]', /"1" in "1" is not glued to a word/],
+    ['[{ "page": 1, "printed": "Regla 52.2", "marker": "2" }]', /"2" in "Regla 52\.2" is inside a number/],
     ['[{ "page": 1, "printed": "quórum", "marker": "1" }]', /"quórum" does not end with its marker "1"/],
   ] as const) {
     const library = await huertosWithMarkers(markers);

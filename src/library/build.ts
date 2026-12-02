@@ -647,6 +647,8 @@ function markerFault(printed: string, marker: string): string | undefined {
   if (!printed.endsWith(marker)) return `"${printed}" does not end with its marker "${marker}".`;
   const before = printed.charAt(printed.length - marker.length - 1);
   if (before === "" || /[\p{N}\s]/u.test(before)) return `the marker "${marker}" in "${printed}" is not glued to a word: the character before it must be neither a digit nor a space.`;
+  // "52.2" or "9:30": a point, comma or colon after a digit is inside a number.
+  if (/\p{N}[.,:]$/u.test(printed.slice(0, -marker.length))) return `the marker "${marker}" in "${printed}" is inside a number: a point, comma or colon after a digit stands before it.`;
   return undefined;
 }
 
