@@ -100,3 +100,46 @@ test("a heading at the top of a page begins its provision, though the last line 
   assert.equal(horario.title, "Horario.");
   assert.deepEqual(horario.text.map((p) => p.words), ["Las plazas cierran a la medianoche."]);
 });
+
+test("an inciso's label right after a line that ends a sentence opens it with no blank line before, when it is next after a label already read (issue #146)", async () => {
+  const [articulo] = await plazas([
+    [
+      "Artículo 1. Alcance.",
+      "",
+      "(a) Las plazas abren a las seis.",
+      "(b) Horario de las plazas",
+      "",
+      "(1) abren a las seis;",
+      "(2) cierran a la medianoche.",
+    ],
+  ]);
+  assert.deepEqual(articulo.text, [
+    { inciso: "(a)", depth: 0, words: "(a) Las plazas abren a las seis." },
+    { inciso: "(b)", depth: 0, words: "(b) Horario de las plazas" },
+    { inciso: "(b)(1)", depth: 1, words: "(1) abren a las seis;" },
+    { inciso: "(b)(2)", depth: 1, words: "(2) cierran a la medianoche." },
+  ]);
+});
+
+test("a label wrapped on to a line's start, after a line that ends no sentence or not next after a label read, stays in its paragraph", async () => {
+  const [articulo] = await plazas([
+    [
+      "Artículo 1. Alcance.",
+      "",
+      "(a) Las plazas abren según el inciso",
+      "(b) de esta regla. Véase el artículo 4.",
+      "(c) de la Ley de Plazas.",
+    ],
+  ]);
+  assert.deepEqual(articulo.text.map((p) => p.words), [
+    "(a) Las plazas abren según el inciso (b) de esta regla. Véase el artículo 4. (c) de la Ley de Plazas.",
+  ]);
+});
+
+test("labels of a declared sequence of capitals open incisos", async () => {
+  const [articulo] = await plazas(
+    [["Artículo 1. Alcance.", "", "(a) Las plazas:", "", "(A) abren a las seis;", "", "(B) cierran a la medianoche."]],
+    (d) => (d.incisos = { open: "(", close: ")", sequences: ["a", { labels: ["A", "B"] }] }),
+  );
+  assert.deepEqual(articulo.text.map((p) => p.inciso), ["(a)", "(a)(A)", "(a)(B)"]);
+});
