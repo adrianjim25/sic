@@ -5,7 +5,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 import { legislatureStandIn } from "../fixtures/legislature.ts";
@@ -26,8 +26,14 @@ test("the amendment watch reads the Rules' measure titles from their definition.
     },
   ]);
   const library = await signedCopyOfRepositoryLibrary();
-  // The watch's file in the copy is left out, so the check reads nothing but what this test is about.
+  // The watch's file in the copy is left out, and so is every other body of law (#144), so the check reads nothing but what this test is about.
   await rm(join(library, "watch", "rpc.json"));
+  for (const body of await readdir(join(library, "bodies"))) {
+    if (body === "rpc") continue;
+    await rm(join(library, "bodies", body), { recursive: true });
+    await rm(join(library, "registers", `${body}.json`), { force: true });
+    await rm(join(library, "watch", `${body}.json`), { force: true });
+  }
   const tool = await startTool(library, { env: { LEX_WORKBENCH_LEGISLATURE_STAND_IN: site.origin } });
   t.after(() => tool.stop());
 
