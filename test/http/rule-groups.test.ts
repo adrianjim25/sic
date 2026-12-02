@@ -143,8 +143,42 @@ test("in the rule group's member list, a member whose amendment is not approved 
   for (const other of entries.filter((e) => e !== third)) assert.doesNotMatch(other, /superseded/, visibleText(other));
 });
 
+test("a rule group whose own wording a known but unapproved law replaces shows the superseded notice above its words", async (t) => {
+  const amended = await startTool(await withLaw5([{ operation: "replace", identity: "riego 2 from reglamento-2025", addressAtTheTime: "riego 2" }]));
+  t.after(() => amended.stop());
+  const html = await (await fetch(new URL("/?body=riego", amended.url))).text();
+  const card = /<div\b[^>]*\bdata-rule-group="riego 2"[^>]*>([\s\S]*?)<ul\b[^>]*class="members"/.exec(html)?.[1] ?? "";
+  const notice = /<p\b[^>]*class="superseded"[^>]*>([\s\S]*?)<\/p>/.exec(card);
+  assert.ok(notice, "the group's card carries the superseded notice");
+  assert.ok(visibleText(notice[1]).startsWith("Superseded. Ley 5-2026 amends this provision, and its wording is not approved here."), visibleText(notice[1]));
+  assert.ok(notice.index < card.indexOf(GROUP_OWN_WORDS), "the notice stands above the group's words");
+});
+
+test("a provision a known but unapproved law adds after a rule group stands after the group's card, on the page and in list_provisions", async (t) => {
+  const amended = await startTool(
+    await withLaw5([{ operation: "add", identity: "riego 2-A from ley-5-2026", addressAtTheTime: "riego 2-A", after: "riego 2 from reglamento-2025" }]),
+  );
+  t.after(() => amended.stop());
+  const html = await (await fetch(new URL("/?body=riego", amended.url))).text();
+  const added = html.indexOf('data-added-address="riego 2-A"');
+  assert.ok(added > html.indexOf('data-rule-group="riego 2"'), "it is on the page, after the group's card");
+  assert.ok(added < html.indexOf('data-address="riego 2.1"'), "and before the group's first member");
+
+  const agent = await connect(amended, t);
+  const result = await agent.callTool({ name: "list_provisions", arguments: { body_of_law: "riego" } });
+  const first: unknown = Array.isArray(result.content) ? result.content[0] : undefined;
+  assert.ok(typeof first === "object" && first !== null && "text" in first && typeof first.text === "string", "the answer is text");
+  const addresses: string[] = JSON.parse(first.text).provisions.map((p: { address: string }) => p.address);
+  assert.deepEqual(addresses.slice(1, 4), ["riego 2", "riego 2-A", "riego 2.1"]);
+});
+
 /** A copy of the rule-group fixture whose register enters Ley 5-2026, which replaces Norma 2.3 and is not approved. */
 async function withNorma23Replaced(): Promise<string> {
+  return withLaw5([{ operation: "replace", identity: "riego 2.3 from reglamento-2025", addressAtTheTime: "riego 2.3" }]);
+}
+
+/** A copy of the rule-group fixture whose register enters Ley 5-2026, not approved, with the touches given. */
+async function withLaw5(touches: object[]): Promise<string> {
   const library = await copyOfFixtureWithRuleGroupReferences();
   const file = join(library, "registers", "riego.json");
   const register = JSON.parse(await readFile(file, "utf8"));
@@ -152,7 +186,7 @@ async function withNorma23Replaced(): Promise<string> {
     law: "Ley 5-2026",
     link: "https://leyes.villa-inventada.example/ley-5-2026",
     includedInBaseText: { es: false },
-    touches: [{ operation: "replace", identity: "riego 2.3 from reglamento-2025", addressAtTheTime: "riego 2.3" }],
+    touches,
   });
   await writeFile(file, JSON.stringify(register, null, 2));
   await signRegisterWithTestPassphrase(library, "riego");
