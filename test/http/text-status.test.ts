@@ -151,7 +151,7 @@ test("a link to a provision the Library does not hold says so, a link with only 
 
 test("copy text yields the provision's words with its address and text status", () => {
   const card = cardOf(page, "huertos 4-A");
-  assert.match(card, /<button\b[^>]*class="copy-text"[^>]*>Copy text<\/button>/);
+  assert.match(card, /<button\b[^>]*class="copy-text"[^>]*><svg\b[\s\S]*?<\/svg><span class="tool-label">Copy text<\/span><\/button>/);
   const copied = /<template\b[^>]*class="copy-text-content"[^>]*>([\s\S]*?)<\/template>/.exec(card)?.[1];
   assert.ok(copied !== undefined, "the card holds the text that copy text copies");
   assert.equal(

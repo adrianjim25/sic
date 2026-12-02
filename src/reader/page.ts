@@ -612,9 +612,11 @@ function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, m
   return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
 ${renderHeading(body, group)}${renumbered}
 ${links.renderReferredToBy(group)}
+<div class="additions">
 ${links.renderAlsoRead(group)}
 ${links.renderNote(group)}
 ${links.renderPinnedCases(group)}
+</div>
 ${links.renderSuggestions(group)}
 ${links.noticeOf(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}${notes === "" ? "" : `\n${notes}`}
 <p class="label">Members</p>
@@ -660,9 +662,20 @@ function renderParagraphs(numbered: NumberedText, links?: Links): string {
         ids.add(id);
       }
       const words = links ? links.markQuoted(numbered, index, links.renderWords(numbered, index, p)) : escapeHtml(p.words);
-      return `<p class="depth-${Math.min(p.depth, MAX_DEPTH)}"${attributes}>${words}</p>`;
+      return `<p class="depth-${Math.min(p.depth, MAX_DEPTH)}"${attributes}>${hangLabel(p.inciso, words)}</p>`;
     })
     .join("\n");
+}
+
+/**
+ * An inciso's own label, such as "(a)", set apart in a span so the stylesheet can hang it in a column to the
+ * left of the words. The words are unchanged: the span holds exactly the label they start with, or there is none.
+ */
+function hangLabel(inciso: string | undefined, words: string): string {
+  const label = inciso === undefined ? undefined : /\([^()]+\)$/.exec(inciso)?.[0];
+  if (label === undefined) return words;
+  const escaped = escapeHtml(label);
+  return words.startsWith(`${escaped} `) ? `<span class="inciso">${escaped}</span>${words.slice(escaped.length)}` : words;
 }
 
 // The stylesheet indents up to this many steps; anything deeper shows at the deepest.
@@ -728,21 +741,25 @@ function renderCard(
 ): string {
   const paragraphs = renderParagraphs(provision, links);
   const renumbered = moved.length > 0 ? `${renderRenumbered(body, moved, register)}\n` : "";
-  return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
+  const mark = markOf(status);
+  const statusMark = renderStatus(status, formatAddress(provision.address), formatIdentity(provision.identity));
+  const band = mark === "clear" ? "" : `<div class="status-band">\n${statusMark}\n</div>\n`;
+  return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-mark="${mark}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
 <header class="card-head">
 ${renderHeading(body, provision)}${renderSecondCite(body, provision)}
 <div class="card-tools">
-${renderStatus(status, formatAddress(provision.address), formatIdentity(provision.identity))}
-<a class="copy-link" href="${escapeHtml(provisionLink(provision.identity, provision.address))}" title="Copy a link that opens this provision, even after a renumbering">Copy link</a>
-<button type="button" class="copy-text" title="Copy the words, with the address and the text status">Copy text</button>
+${mark === "clear" ? `${statusMark}\n` : ""}<a class="copy-link" href="${escapeHtml(provisionLink(provision.identity, provision.address))}" title="Copy a link that opens this provision, even after a renumbering">${ICON.link}<span class="tool-label">Copy link</span></a>
+<button type="button" class="copy-text" title="Copy the words, with the address and the text status">${ICON.copy}<span class="tool-label">Copy text</span></button>
 ${renderCourtListenerLink(body, provision)}
 </div>
 </header>
-${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
+${band}${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
 ${links.renderReferredToBy(provision)}
+<div class="additions">
 ${links.renderAlsoRead(provision)}
 ${links.renderNote(provision)}
 ${links.renderPinnedCases(provision)}
+</div>
 ${links.renderSuggestions(provision)}
 ${links.noticeOf(provision)}
 ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
@@ -767,7 +784,18 @@ function renderCourtListenerLink(body: BuiltBodyOfLaw, provision: Provision): st
   const search = new URL("https://www.courtlistener.com/");
   search.searchParams.set("q", `"${body.provisionWord} ${provision.address.number}" ${body.title}`);
   search.searchParams.set("type", "o");
-  return `<a class="courtlistener" href="${escapeHtml(search.href)}" target="_blank" rel="noopener noreferrer" title="Opens CourtListener's own search for opinions, in your browser. The tool sends nothing.">Search CourtListener</a>`;
+  return `<a class="courtlistener" href="${escapeHtml(search.href)}" target="_blank" rel="noopener noreferrer" title="Opens CourtListener's own search for opinions, in your browser. The tool sends nothing.">${ICON.search}<span class="tool-label">Search CourtListener</span></a>`;
+}
+
+/** The card tools' line icons (Lucide, 16px, 1.5 stroke), drawn in the text's colour. */
+const ICON = {
+  link: icon('<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+  copy: icon('<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
+  search: icon('<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>'),
+};
+
+function icon(paths: string): string {
+  return `<svg class="icon" aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`;
 }
 
 /**
@@ -863,7 +891,7 @@ function renderNotices(notices: MeasureNotice[]): string {
     const filed = notice.filedOn === undefined ? "" : `, filed on <time datetime="${escapeHtml(notice.filedOn)}">${escapeHtml(notice.filedOn)}</time>`;
     return `<li data-bill="${escapeHtml(notice.bill)}"><a class="measure" href="${escapeHtml(notice.page)}" rel="noreferrer">${escapeHtml(notice.bill)}</a>${filed}; ${escapeHtml(describeStage(notice))}. <q class="measure-title">${escapeHtml(notice.title)}</q></li>`;
   });
-  return `<details class="watch-notices" open>
+  return `<details class="watch-notices">
 <summary>New measures whose title names this body of law (${notices.length})</summary>
 <p>The amendment watch found these on the legislature's site. It does not know which provisions they touch.</p>
 <ul>
@@ -931,7 +959,7 @@ function renderStatus(status: TextStatus, address: string, identity: string): st
       ? date
       : `<span class="earlier-words">not these words. You compared earlier words on ${date}; the words have changed since.</span>`;
   return `<details class="status" data-status="${mark}">
-<summary class="status-mark">${escapeHtml(MARK_LABEL[mark])}</summary>
+<summary class="status-mark" title="${escapeHtml(MARK_LABEL[mark])}"><span class="tool-label">${escapeHtml(MARK_LABEL[mark])}</span></summary>
 <div class="status-panel">
 <div class="compared lawyers-own" data-whose="lawyer">Compared with its page by you: ${compared}
 <form class="record-comparison" method="post" action="/additions/compared"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="wordingFingerprint" value="${escapeHtml(status.wordingFingerprint)}"><button type="submit" title="Records today's date as the day you compared these words with their PDF page">I compared it with its page today</button></form>
