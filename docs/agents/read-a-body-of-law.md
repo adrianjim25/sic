@@ -1,8 +1,8 @@
 # Reading a body of law
 
-This is the one recipe an agent (Claude Code or Codex) follows to write the **agent's reading** of a body of law the Library holds: what the text says beyond its words: its defined terms, and the concepts and implied meanings an agent reads in it. Claude Code reaches it through the `read-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
+This is the one recipe an agent (Claude Code or Codex) follows to write the **agent's reading** of a body of law the Library holds: what the text says beyond its words: its defined terms and governed terms, and the concepts and implied meanings an agent reads in it. Claude Code reaches it through the `read-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
 
-Read first: `GLOSSARY.md` (agent's reading, defined term, concept, implied meaning), ADR 0002 (no model writes primary-source text) and ADR 0008 (agents do everything around the text). `library/bodies/rpc/reading.json` is the worked example; copy its shape, never its terms.
+Read first: `GLOSSARY.md` (agent's reading, defined term, governed term, governing provision, mention, concept, implied meaning), ADR 0002 (no model writes primary-source text) and ADR 0008 (agents do everything around the text). `library/bodies/rpc/reading.json` is the worked example; copy its shape, never its terms.
 
 Running it again on a body of law already read is this same recipe from its first step.
 
@@ -51,12 +51,28 @@ A **defined term** is a word or phrase the text gives a meaning to in a sentence
   - `definedIn`: the defining provision's number ("42.1"). Where one inciso defines the term, add its full label ("34.2(b)", "58.3(c)(2)").
   - `appliesIn`: where the text says the meaning holds. `"body of law"` ("según se usa en estas reglas"), `"defining provision"` ("para propósitos de esta Regla") or `"defining inciso"` ("para los propósitos de este inciso"), which needs an inciso in `definedIn`. When the text does not say, or you are not sure, choose the narrower: a term is never coloured more widely than the text says.
   - `note`, optional: the words of the text that make it a definition and set its scope, for the people who read the file.
+- `governedTerms`, optional: one entry per governed term (step 2b).
 - `notDefinitions`: sentences that look like a definition and define no term (step 4). It may be empty (`[]`).
 - `concepts` and `impliedMeanings`, optional: step 3.
 
 Any object may carry a `note`. Your own words (`writtenBy`, each `reason`, a concept's `name` and `description`, an implied meaning's `words` and `meaning`) are one line of at most 300 characters.
 
 Write nothing about dates, deadlines or whether a provision is in force.
+
+### 2b. Write the governed terms
+
+A **governed term** is a phrase the body of law regulates in a provision or rule group of its own, without a sentence that says what it means: "sentencia sumaria", which Regla 36 governs. The tool colours it wherever it is printed, in a colour of its own, and its side panel names the governing provision as your reading, never as the text's. The governing provision's card lists every provision that uses it, under "Mentioned by name in".
+
+- Take a phrase only when it names the same thing wherever it appears. "Embargo" in the Rules is a provisional remedy in Regla 56 and a step of execution in Regla 51: leave it out.
+- Leave ordinary words out ("procedimiento", "notificación", "el tribunal"), however often a title uses them.
+- The trial build's report lists, under "Titles other provisions use", each title whose words other provisions use, with counts. It is a starting list, never a rule: read each, and declare none you would not declare without it.
+
+Each entry holds:
+
+- `term`: the phrase as the text prints it. It must be one of its `forms`.
+- `forms`: every form the text prints, exactly as printed, as for a defined term. No form may also be a form of another term of either kind. Where a governed term holds a defined one ("sentencia sumaria" holds "sentencia"), the longer is coloured, and the panel still gives the defined term's definition.
+- `governedBy`: the number of each provision or rule group that governs it (`["36"]`). Its title or words, or a rule group's members' words, must use one of the forms.
+- `note`, optional: why you read that provision as governing it.
 
 ### 3. Write the concepts and implied meanings
 
@@ -86,10 +102,10 @@ When a law changes a provision's words, items quoting the old words are left out
 npm run trial -- <short name>
 ```
 
-In the report, under "The agent's reading" and "Defined terms", read:
+In the report, under "The agent's reading", "Defined terms" and "Governed terms", read:
 
 - **Each term kept**, with the number of provisions that use it. A count far larger than you expect means a form is an ordinary word; a count of 1 for a term that applies to the body of law means a form is missing.
-- **Each item left out**, with the reason: a provision that does not exist, an inciso the provision does not have, a defining provision whose words do not use the term. Correct each.
+- **Each item left out**, with the reason: a provision that does not exist, an inciso the provision does not have, a defining or governing provision whose words do not use the term. Correct each.
 - **Concepts and implied meanings kept, and each one left out**, with the reason: a provision that does not exist, or a quote that is not in its words. Correct each.
 - **Sentences that look like definitions and are not declared.** The tool searches the text for the strong defining phrases of its language ("significa", "se denomina", "el término “", "la palabra", "la frase", "según se usa"; in English "means", "shall mean", "the term “", "as used in"). Each sentence listed is one of two things:
   - a definition you missed: declare its term;
@@ -106,6 +122,7 @@ Run it again until nothing is left out and the list of sentences says `None.` On
 Commit only `reading.json`, on your own branch cut from a fresh `origin/main`, and open a pull request. Say in it and to the lawyer:
 
 - how many defined terms the reading declares, and each one's provision and scope;
+- each governed term, with its governing provision, and any phrase you left out because it names different things in different places;
 - each sentence you explained as not a definition, with your reason, and any sentence still listed;
 - how many concepts and implied meanings it holds;
 - any scope you were unsure of, and any meaning the text gives that the file cannot describe.

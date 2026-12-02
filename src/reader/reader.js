@@ -275,7 +275,7 @@ roomForPanel.addEventListener("change", placeSoon);
 placePanel();
 
 document.addEventListener("click", (event) => {
-  const term = event.target instanceof Element ? event.target.closest(".text .defined-term, h3 .defined-term") : null;
+  const term = event.target instanceof Element ? event.target.closest(".text .defined-term, h3 .defined-term, .text .governed-term, h3 .governed-term") : null;
   const card = term?.closest("article.provision, div.rule-group");
   if (!term || !card) return;
   // The panel shows the clicked card, even if the reading line is on another.
@@ -284,7 +284,7 @@ document.addEventListener("click", (event) => {
     follow(card);
   }
   const panel = sidePanel && !sidePanel.hidden ? sidePanel : card.querySelector(":scope > aside.side-panel");
-  const definition = [...(panel?.querySelectorAll("details.definition") ?? [])].find((d) => d.dataset.term === term.dataset.term);
+  const definition = [...(panel?.querySelectorAll(term.classList.contains("governed-term") ? "details.governed" : "details.definition") ?? [])].find((d) => d.dataset.term === term.dataset.term);
   if (!definition) return;
   definition.open = true;
   definition.scrollIntoView({ block: "nearest" });

@@ -48,7 +48,7 @@ import type { RegisterContents } from "../library/register.ts";
 import { addedNotApprovedOf, flagOf, numberingFingerprintOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
 import { checkQuote, type QuotedPlace } from "../library/quote.ts";
-import { definitionOf, describeWhereItApplies, termPlacesIn, termPlacesInTitle, termsUsedIn, type DefinedTerm } from "../library/defined-terms.ts";
+import { definitionOf, describeWhereItApplies, governedTermsUsedIn, isGoverned, membersOf, mentionsOf, termPlacesIn, termPlacesInTitle, termsUsedIn, type DefinedTerm, type GovernedTerm } from "../library/defined-terms.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import { inferredOn, type Concept, type Quoted } from "../library/inferred.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
@@ -660,7 +660,7 @@ function renderRuleGroup(body: BuiltBodyOfLaw, group: RuleGroup, links: Links, m
   const flags = links.renderLeftBehind(group);
   return `<div class="rule-group" id="${escapeHtml(idOf(group.address))}" data-rule-group="${escapeHtml(formatAddress(group.address))}">
 ${renderHeading(body, group)}${renumbered}
-${links.renderReferredToBy(group)}
+${links.renderReferredToBy(group)}${links.renderMentions(group)}
 <div class="additions">
 ${links.renderAlsoRead(group)}
 ${links.renderNote(group)}
@@ -804,7 +804,7 @@ ${renderCourtListenerLink(body, provision)}
 </div>
 </header>
 ${band}${renumbered}<template class="copy-text-content">${escapeHtml(copyText(body, provision, status))}</template>
-${links.renderReferredToBy(provision)}
+${links.renderReferredToBy(provision)}${links.renderMentions(provision)}
 <div class="additions">
 ${links.renderAlsoRead(provision)}
 ${links.renderNote(provision)}
@@ -1487,6 +1487,10 @@ ${items.join("\n")}
     const sections: string[] = [];
     const definitions = held ? termsUsedIn(held.body, numbered).map((term) => this.renderDefinition(held.body, numbered, term)) : [];
     if (definitions.length > 0) sections.push(`<div class="definitions">\n<div class="label">Defined terms</div>\n${definitions.join("\n")}\n</div>`);
+    const governed = held ? governedTermsUsedIn(held.body, numbered).map((term) => this.renderGoverned(numbered, term)) : [];
+    if (governed.length > 0) {
+      sections.push(`<div class="governed-terms" data-whose="agent">\n<div class="label">Governed terms <span class="whose">an agent's reading, not the text</span></div>\n${governed.join("\n")}\n</div>`);
+    }
     const identity = formatIdentity(numbered.identity);
     const reasons = this.additions.alsoReadFrom(identity).map((link) => {
       const target = this.byIdentity.get(link.to.identity);
@@ -1545,6 +1549,56 @@ ${this.noticeOf(source)}<div class="definition-words">
 ${words}
 </div>
 </details>`;
+  }
+
+  /**
+   * One governed term (issue #161), collapsed: the term, which provision
+   * governs it as an agent reads it, and each governing provision's title and
+   * opening words from the Library, with a link to it.
+   */
+  private renderGoverned(numbered: NumberedText, term: GovernedTerm): string {
+    const governing = term.governedBy.flatMap((identity) => {
+      const held = this.byIdentity.get(formatIdentity(identity));
+      return held ? [held] : [];
+    });
+    const by = governing
+      .map(({ body, numbered: g }) => (formatIdentity(g.identity) === formatIdentity(numbered.identity) ? escapeHtml(this.nameOf(body, g.address)) : this.linkToCard(body, g.address)))
+      .join(" and ");
+    const words = governing
+      .map(({ body, numbered: g }) => {
+        // A rule group with no words of its own opens with its first member's, which carry that member's notice too.
+        const from = g.text.length > 0 ? g : membersOf(body, g)[0];
+        const first = from?.text[0];
+        const fromNotice = from && from !== g ? this.noticeOf(from) : "";
+        return `<div class="governing-words"><span class="governing-title">${escapeHtml(g.title)}</span>${first ? ` ${escapeHtml(openingWords(first.words))}` : ""}</div>${this.noticeOf(g)}${fromNotice}`;
+      })
+      .join("\n");
+    return `<details class="governed" data-term="${escapeHtml(term.term)}">
+<summary><span class="term">${escapeHtml(term.term)}</span> <span class="governed-by">governed by ${by}, as an agent reads it</span></summary>
+${words}
+</details>`;
+  }
+
+  /**
+   * "Mentioned by name in" on a governing provision's card (issue #161): each
+   * provision whose words use a term it governs, as an agent's reading says.
+   * It is kept apart from "Referred to by", which is for provisions that name
+   * its number.
+   */
+  renderMentions(numbered: NumberedText): string {
+    const held = this.byIdentity.get(formatIdentity(numbered.identity));
+    if (!held) return "";
+    const items = mentionsOf(held.body, numbered)
+      .filter((m) => m.provisions.length > 0)
+      .map(({ term, provisions }) => `<li><q>${escapeHtml(term.term)}</q>: ${provisions.map((p) => this.linkToCard(held.body, p.address)).join(", ")}</li>`);
+    if (items.length === 0) return "";
+    return `
+<div class="mentioned-in" data-whose="agent">
+<span class="label">Mentioned by name in</span> <span class="whose">an agent's reading, not the text</span>
+<ul>
+${items.join("\n")}
+</ul>
+</div>`;
   }
 
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
@@ -1823,8 +1877,18 @@ ${renderParagraphs(numbered)}
  * words, so copied text and quote highlighting see the provision's own words;
  * its definition is in the side panel.
  */
-function renderTerm({ term }: DefinedTerm, words: string): string {
+function renderTerm(found: DefinedTerm | GovernedTerm, words: string): string {
+  const { term } = found;
+  if (isGoverned(found)) {
+    return `<span class="governed-term" data-term="${escapeHtml(term)}" title="${escapeHtml(`A governed term, as an agent reads it: “${term}”. The provision that governs it is in the side panel.`)}">${escapeHtml(words)}</span>`;
+  }
   return `<span class="defined-term" data-term="${escapeHtml(term)}" title="${escapeHtml(`A defined term: “${term}”. Its definition is in the side panel.`)}">${escapeHtml(words)}</span>`;
+}
+
+/** A paragraph's first words, cut at a word with "…" when it runs on. */
+function openingWords(words: string): string {
+  const cut = words.split(/\s+/u);
+  return cut.length <= 30 ? words : `${cut.slice(0, 30).join(" ")}…`;
 }
 
 /** The id of the popover that peeks at an address's words. */

@@ -37,6 +37,7 @@
           "appliesIn": "body of law"
         }
       ],
+      "governedTerms": [],
       "concepts": [],
       "impliedMeanings": [],
       "ruleGroups": [],
@@ -342,6 +343,7 @@
           "appliesIn": "defining provision"
         }
       ],
+      "governedTerms": [],
       "concepts": [],
       "impliedMeanings": [],
       "ruleGroups": [

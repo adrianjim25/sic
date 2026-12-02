@@ -91,7 +91,7 @@ A word or phrase that a body of law itself gives a meaning to in a sentence, suc
 _Avoid_: keyword
 
 **Agent's reading**:
-What an agent says about a body of law's text beyond its definition, kept in a file of its own (`reading.json`), checked against the text at every build and never signed. It holds the defined terms, the sentences that look like a definition and define no term, and the concepts and implied meanings. The lawyer may dismiss a concept or an implied meaning; the dismissal is kept with the lawyer's additions.
+What an agent says about a body of law's text beyond its definition, kept in a file of its own (`reading.json`), checked against the text at every build and never signed. It holds the defined terms, the governed terms, the sentences that look like a definition and define no term, and the concepts and implied meanings. The lawyer may dismiss a concept or an implied meaning; the dismissal is kept with the lawyer's additions.
 _Avoid_: annotations, metadata, enrichment
 
 **Concept**:
@@ -101,6 +101,17 @@ _Avoid_: topic, tag, category
 **Implied meaning**:
 A meaning an agent reads into words the text uses without defining them, resting on words quoted from one provision, and holding in that provision or in the whole body of law. It is the agent's reading, never a defined term.
 _Avoid_: interpretation, gloss
+
+**Governed term**:
+A phrase a body of law regulates in a provision or rule group of its own without defining it in a sentence, such as "sentencia sumaria", which Regla 36 governs. Which provision governs it is an agent's reading, so it is shown in its own colour and never as the text's.
+_Avoid_: defined term (it has no definition), keyword
+
+**Governing provision**:
+The provision or rule group an agent's reading says governs a governed term. Its title or words, or a rule group's members' words, must use the term.
+
+**Mention**:
+A place where a provision's words use a governed term. A governing provision's card lists them under "Mentioned by name in".
+_Avoid_: cross-reference, which names a number
 
 **Amendment register**:
 The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it. It also keeps the history of provision identities.

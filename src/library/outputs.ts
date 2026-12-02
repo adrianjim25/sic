@@ -220,6 +220,7 @@ export function formatBaseTextReport(report: BaseTextReport): string[] {
   }
   if (report.crossReferences) out.push("", ...formatCrossReferences(report.crossReferences));
   if (report.definedTerms) out.push("", ...formatDefinedTerms(report.definedTerms));
+  if (report.governedTerms) out.push("", ...formatGovernedTerms(report.governedTerms));
   if (report.reading) out.push("", ...formatReading(report.reading));
   return out;
 }
@@ -233,6 +234,24 @@ function formatDefinedTerms({ terms, problems }: NonNullable<BaseTextReport["def
       "Coloured in the words, each with its definition taken from the provision that defines it:",
       "",
       ...terms.map(({ term, definedIn, inciso, appliesIn }) => `- "${term}", defined in ${definedIn}${inciso ?? ""}, ${describeWhereItApplies({ appliesIn, inciso }, definedIn)}`),
+    );
+  }
+  if (problems.length > 0) {
+    if (terms.length > 0) out.push("");
+    out.push("**Not served.** Terms in the list the build could not use:", "", ...problems.map((p) => `- ${p}`));
+  }
+  return out;
+}
+
+/** The governed terms kept from the agent's reading, and any left out and why (issue #161). */
+function formatGovernedTerms({ terms, problems }: NonNullable<BaseTextReport["governedTerms"]>): string[] {
+  const out = ["### Governed terms", ""];
+  if (terms.length === 0 && problems.length === 0) return [...out, "The agent's reading lists none."];
+  if (terms.length > 0) {
+    out.push(
+      "Coloured in the words as an agent's reading, each with the provision or rule group an agent reads as governing it:",
+      "",
+      ...terms.map(({ term, governedBy }) => `- "${term}", governed by ${governedBy.join(" and ")}`),
     );
   }
   if (problems.length > 0) {

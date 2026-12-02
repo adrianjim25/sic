@@ -55,8 +55,8 @@ import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
 import { checkCitesOfOtherBodies, checkPatterns, definitionFaults, itemPattern, linkCrossReferences } from "./cross-references.ts";
 import { DEFAULT_TIME_LIMIT_MS, tooSlowProblem, withinTimeLimit } from "./time-limit.ts";
-import type { AgentsReading, DefinedTerm, DefinedTermsReport, ReadingReport } from "./defined-terms.ts";
-import { checkDefinedTermRules, findDefinedTerms, sweepForDefinitions } from "./defined-terms.ts";
+import type { AgentsReading, DefinedTerm, DefinedTermsReport, GovernedTerm, GovernedTermsReport, ReadingReport } from "./defined-terms.ts";
+import { checkDefinedTermRules, findDefinedTerms, findGovernedTerms, sweepForDefinitions } from "./defined-terms.ts";
 import type { Concept, ImpliedMeaning } from "./inferred.ts";
 import { findInferred } from "./inferred.ts";
 import { textStatusOf, wordingNotApprovedBy } from "./status.ts";
@@ -94,6 +94,8 @@ export interface BuiltBodyOfLaw {
   compilersNotes: string[];
   /** The words the body of law gives a meaning to, each with the provision that defines it (issue #26). */
   definedTerms: DefinedTerm[];
+  /** The phrases an agent's reading says a provision or rule group governs, each found using it (issue #161). */
+  governedTerms: GovernedTerm[];
   /** The concepts of its agent's reading the text bears out (issue #163): the agent's, never the text. */
   concepts: Concept[];
   /** The implied meanings of its agent's reading the text bears out (issue #163): the agent's, never the text. */
@@ -236,6 +238,8 @@ export interface BaseTextReport {
   amendments?: AmendmentsReport;
   /** The defined terms kept, and any left out of the list and why, when its text is served. */
   definedTerms?: DefinedTermsReport;
+  /** The governed terms kept, and any left out of the list and why, when its text is served (issue #161). */
+  governedTerms?: GovernedTermsReport;
   /** What the build did with the agent's reading, and what its list of defined terms misses, when its text is served. */
   reading?: ReadingReport;
 }
@@ -412,7 +416,8 @@ export async function buildLibrary(
         const read = (from: typeof reading) =>
           inTime(timeLimitMs, "finding its defined terms", () => {
             const found = findDefinedTerms(builtBody, definition.baseText.source, from.reading?.definedTerms ?? []);
-            const withTerms = { ...builtBody, definedTerms: found.terms };
+            const governed = findGovernedTerms(builtBody, definition.baseText.source, from.reading?.governedTerms ?? []);
+            const withTerms = { ...builtBody, definedTerms: found.terms, governedTerms: governed.terms };
             const swept = sweepForDefinitions(withTerms, definition.baseText.language, from.reading?.notDefinitions ?? []);
             // An item resting on words a law amends without an approved wording is left out, as their words are not current.
             const superseded = (n: NumberedText) => register !== undefined && wordingNotApprovedBy(textStatusOf(builtBody, n, undefined, register, amendments?.applied ?? [])) !== undefined;
@@ -421,6 +426,7 @@ export async function buildLibrary(
             return {
               body: { ...withTerms, concepts: inferred.concepts, impliedMeanings: inferred.impliedMeanings },
               report: found.report,
+              governed: governed.report,
               reading: { ...from.report, ...swept, ...counted },
             };
           });
@@ -438,6 +444,7 @@ export async function buildLibrary(
           ...howRead,
           ...(register ? { register, amendments } : {}),
           definedTerms: defined.report,
+          governedTerms: defined.governed,
           reading: defined.reading,
           crossReferences: patterns,
           ...(baseText.pdf ? { pdf: baseText.pdf } : {}),
@@ -633,7 +640,7 @@ async function readingIn(dir: string, shortName: string): Promise<{ reading?: Ag
   if (read.kind === "none") return { report: {} };
   if (read.kind === "refused") return { report: { refused: read.problem } };
   try {
-    checkDefinedTermRules(shortName, read.reading.definedTerms);
+    checkDefinedTermRules(shortName, read.reading.definedTerms, read.reading.governedTerms);
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
     return { report: { refused: error.message } };
@@ -1135,6 +1142,7 @@ function splitBodyOfLaw(
       frontMatter: frontMatter.paragraphs,
       compilersNotes: compilersNotes.paragraphs,
       definedTerms: [],
+      governedTerms: [],
       concepts: [],
       impliedMeanings: [],
       ruleGroups: builtGroups,

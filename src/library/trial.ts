@@ -27,6 +27,7 @@ import { formatAddress } from "./address.ts";
 import { isShortName } from "./review.ts";
 import type { CrossReference, Target } from "./cross-references.ts";
 import { formatBaseTextReport, formatProvisionList } from "./outputs.ts";
+import { titlesUsedElsewhere } from "./defined-terms.ts";
 
 /** The folder inside a library folder that holds the trial build's reports. */
 export const TRIAL_FOLDER = "trial";
@@ -107,6 +108,17 @@ export function formatTrialReport(trial: TrialBuild): string {
       `Each place the text of ${shortName} names something, found by its definition's patterns against the bodies of law the Library serves and ${shortName} itself:`,
       "",
       ...(found.length > 0 ? found : ["None."]),
+    );
+  }
+  if (body) {
+    const titles = titlesUsedElsewhere(body);
+    out.push(
+      "",
+      "## Titles other provisions use",
+      "",
+      "A starting list for governed terms: each provision's and rule group's title whose words other provisions use, capitals aside, with the number of those provisions. It is a hint, never a rule: most are ordinary words, and none need be declared.",
+      "",
+      ...(titles.length > 0 ? titles.map(({ address, title, provisions }) => `- ${address} "${title}": ${provisions}`) : ["None."]),
     );
   }
   if (report) out.push("", "## The build's report", "", ...formatBaseTextReport(report).map((line) => (line.startsWith("#") ? `#${line}` : line)));

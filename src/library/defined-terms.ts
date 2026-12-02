@@ -61,6 +61,21 @@ export interface NotADefinition {
   reason: string;
 }
 
+/**
+ * A governed term (issue #161), as the agent's reading gives it: a phrase the
+ * body of law regulates in a provision or rule group of its own without
+ * defining it in a sentence. Which provision governs it is the agent's
+ * judgment, never the text's.
+ */
+export interface GovernedTermRule {
+  /** The phrase: "sentencia sumaria". It must be one of its forms. */
+  term: string;
+  /** Every form coloured where it appears, exactly as printed, found as whole words as a defined term's are. */
+  forms: readonly string[];
+  /** Each governing provision or rule group, by its number on entry: ["36"]. Its title or words must use the term. */
+  governedBy: readonly string[];
+}
+
 /** The agent's reading of one body of law (GLOSSARY.md), as reading.json gives it. */
 export interface AgentsReading {
   /** The agent that wrote it: "Claude Code". */
@@ -68,6 +83,7 @@ export interface AgentsReading {
   /** The day it was written: "2026-12-02". */
   writtenOn: string;
   definedTerms: readonly DefinedTermRule[];
+  governedTerms: readonly GovernedTermRule[];
   notDefinitions: readonly NotADefinition[];
   /** The concepts it places provisions under (issue #163). The file may leave them out. */
   concepts: readonly ConceptRule[];
@@ -88,11 +104,27 @@ export interface DefinedTerm {
   appliesIn: WhereItApplies;
 }
 
+/** A governed term as the Library keeps it, once the build has found each governing provision using it. */
+export interface GovernedTerm {
+  term: string;
+  forms: string[];
+  /** Each governing provision or rule group, by its identity. */
+  governedBy: ProvisionIdentity[];
+}
+
 /** What the build did with a body of law's list of defined terms, for the check report. */
 export interface DefinedTermsReport {
   /** Each term kept, with where it is defined and where it applies. */
   terms: { term: string; definedIn: string; inciso?: string; appliesIn: WhereItApplies }[];
   /** Each term left out, and why. A term left out is not coloured and has no definition. */
+  problems: string[];
+}
+
+/** What the build did with a body of law's list of governed terms, for the check report (issue #161). */
+export interface GovernedTermsReport {
+  /** Each term kept, with the address of each governing provision. */
+  terms: { term: string; governedBy: string[] }[];
+  /** Each term left out, and why. A term left out is not coloured. */
   problems: string[];
 }
 
@@ -114,29 +146,34 @@ export interface ReadingReport {
   unaccounted: { provision: string; words: string }[];
 }
 
-/** A place in a provision's words where a form of a defined term appears: [start, end) in the paragraph's words. */
+/** A place in a provision's words where a form of a defined or governed term appears: [start, end) in the paragraph's words. */
 export interface TermPlace {
-  term: DefinedTerm;
+  term: DefinedTerm | GovernedTerm;
   paragraph: number;
   start: number;
   end: number;
 }
 
+export function isGoverned(term: DefinedTerm | GovernedTerm): term is GovernedTerm {
+  return "governedBy" in term;
+}
+
 /**
- * Checks the shape of a reading's list, which needs no text: each term is one
- * of its own forms, and no form belongs to two terms. A wrong list refuses the
- * reading, and its body of law is served without one.
+ * Checks the shape of a reading's lists, which needs no text: each term is one
+ * of its own forms, and no form belongs to two terms of either kind. A wrong
+ * list refuses the reading, and its body of law is served without one.
  */
-export function checkDefinedTermRules(shortName: string, rules: readonly DefinedTermRule[]): void {
-  const owner = new Map<string, string>();
-  for (const rule of rules) {
-    const problem = (what: string) => new BuildError(`The reading of ${shortName}, defined term "${rule.term}": ${what}`);
+export function checkDefinedTermRules(shortName: string, rules: readonly DefinedTermRule[], governed: readonly GovernedTermRule[] = []): void {
+  const owner = new Map<string, { term: string; kind: string }>();
+  for (const rule of [...rules, ...governed]) {
+    const kind = "governedBy" in rule ? "governed term" : "defined term";
+    const problem = (what: string) => new BuildError(`The reading of ${shortName}, ${kind} "${rule.term}": ${what}`);
     if (!rule.forms.includes(rule.term)) throw problem("the term must be one of its forms.");
     for (const form of rule.forms) {
       if (form.trim() === "" || form !== form.trim()) throw problem(`the form "${form}" is empty or has spaces at its ends.`);
       const other = owner.get(form);
-      if (other !== undefined) throw problem(`the form "${form}" is also a form of "${other}".`);
-      owner.set(form, rule.term);
+      if (other !== undefined) throw problem(`the form "${form}" is also a form of "${other.term}"${other.kind === kind ? "" : `, a ${other.kind}`}.`);
+      owner.set(form, { term: rule.term, kind });
     }
   }
 }
@@ -182,6 +219,83 @@ export function findDefinedTerms(body: BuiltBodyOfLaw, source: string, rules: re
 }
 
 /**
+ * The governed terms of a built body of law, from its agent's reading. A term
+ * is kept only when every provision or rule group the reading says governs it
+ * is in the body of law and its title or words (a rule group's members'
+ * included) use the term; any other is left out and reported.
+ */
+export function findGovernedTerms(body: BuiltBodyOfLaw, source: string, rules: readonly GovernedTermRule[]): { terms: GovernedTerm[]; report: GovernedTermsReport } {
+  const numbered = [...body.ruleGroups, ...body.provisions];
+  const report: GovernedTermsReport = { terms: [], problems: [] };
+  const candidates = rules.map((rule): GovernedTerm => ({
+    term: rule.term,
+    forms: [...rule.forms],
+    governedBy: rule.governedBy.map((n) => ({ bodyOfLaw: body.shortName, numberOnEntry: n, source })),
+  }));
+  // A use is what the finder finds, every term of the list in it: one printed only inside a longer term is not a use.
+  const withAll: BuiltBodyOfLaw = { ...body, governedTerms: candidates };
+  const terms = candidates.filter((candidate) => {
+    const { term, governedBy } = candidate;
+    const addresses: string[] = [];
+    for (const identity of governedBy) {
+      const governing = numbered.find((n) => sameIdentity(n.identity, identity));
+      if (!governing) {
+        report.problems.push(`"${term}" is not served: no provision or rule group entered the Library as ${formatIdentity(identity)}.`);
+        return false;
+      }
+      if (![governing, ...membersOf(body, governing)].some((n) => governedTermsUsedIn(withAll, n).includes(candidate))) {
+        report.problems.push(`"${term}" is not served: the title and words of ${formatAddress(governing.address)}, which the list says governs it, do not use it.`);
+        return false;
+      }
+      addresses.push(formatAddress(governing.address));
+    }
+    report.terms.push({ term, governedBy: addresses });
+    return true;
+  });
+  return { terms, report };
+}
+
+/** A rule group's members as the Library holds them, in order; none for a provision. */
+export function membersOf(body: BuiltBodyOfLaw, numbered: NumberedText): NumberedText[] {
+  const group = body.ruleGroups.find((g) => g === numbered);
+  if (!group) return [];
+  const members = new Set(group.members);
+  return body.provisions.filter((p) => members.has(p.address.number));
+}
+
+/** A governing provision's mentions (issue #161): for each term it governs, every provision outside it (and outside its members) that uses the term, in the order of the text. */
+export function mentionsOf(body: BuiltBodyOfLaw, governing: NumberedText): { term: GovernedTerm; provisions: NumberedText[] }[] {
+  return body.governedTerms
+    .filter((term) => term.governedBy.some((identity) => sameIdentity(identity, governing.identity)))
+    .map((term) => {
+      const inside = new Set(term.governedBy.flatMap((identity) => {
+        const g = [...body.ruleGroups, ...body.provisions].find((n) => sameIdentity(n.identity, identity));
+        return g ? [g, ...membersOf(body, g)] : [];
+      }));
+      return { term, provisions: body.provisions.filter((p) => !inside.has(p) && governedTermsUsedIn(body, p).includes(term)) };
+    });
+}
+
+/**
+ * A starting list for governed terms (issue #161), for the trial build's
+ * report: each provision's and rule group's title whose words other
+ * provisions' titles or words use, capitals aside, with the number of those
+ * provisions, the most used first. It is a hint, never a rule.
+ */
+export function titlesUsedElsewhere(body: BuiltBodyOfLaw): { address: string; title: string; provisions: number }[] {
+  return [...body.ruleGroups, ...body.provisions]
+    .flatMap((numbered) => {
+      const title = numbered.title.replace(/[\s.:;,]+$/u, "").trim();
+      if (title === "") return [];
+      const pattern = new RegExp(patternOf([spaced(title)]).source, "iu");
+      const own = new Set([numbered, ...membersOf(body, numbered)]);
+      const provisions = body.provisions.filter((p) => !own.has(p) && [p.title, ...p.text.map((t) => t.words)].some((words) => pattern.test(words))).length;
+      return provisions === 0 ? [] : [{ address: formatAddress(numbered.address), title, provisions }];
+    })
+    .sort((a, b) => b.provisions - a.provisions);
+}
+
+/**
  * The strong defining phrases of each base-text language (issue #160). They
  * belong to the language, never to one body of law. Weak ones ("incluye", "se
  * considerará") are left out: they match dozens of sentences that define
@@ -207,8 +321,8 @@ const BETWEEN_SENTENCES = /(?<=\.["”»]?)\s+(?=["“«¿¡(]?\p{Lu})/u;
  */
 export function sweepForDefinitions(body: BuiltBodyOfLaw, language: Language, notDefinitions: readonly NotADefinition[]): Pick<ReadingReport, "uses" | "problems" | "unaccounted"> {
   const numbered = [...body.ruleGroups, ...body.provisions];
-  const usedBy = body.provisions.flatMap((p) => termsUsedIn(body, p));
-  const uses = body.definedTerms.map((term) => ({ term: term.term, provisions: usedBy.filter((t) => t === term).length }));
+  const usedBy = body.provisions.flatMap((p) => [...termsUsedIn(body, p), ...governedTermsUsedIn(body, p)]);
+  const uses = [...body.definedTerms, ...body.governedTerms].map((term) => ({ term: term.term, provisions: usedBy.filter((t) => t === term).length }));
   const used = new Set<NotADefinition>();
   const unaccounted: ReadingReport["unaccounted"] = [];
   for (const n of numbered) {
@@ -229,22 +343,40 @@ export function sweepForDefinitions(body: BuiltBodyOfLaw, language: Language, no
 
 /**
  * Every place a provision's or rule group's words use a defined term that has
- * its meaning there, in the order of the text. Places never overlap: where two
- * forms could start together the longer is taken.
+ * its meaning there, or a governed term, in the order of the text. Places
+ * never overlap: where two forms of either kind could start together the
+ * longer is taken.
  */
 export function termPlacesIn(body: BuiltBodyOfLaw, numbered: NumberedText): TermPlace[] {
   const find = finderFor(body, numbered);
   return numbered.text.flatMap((paragraph, index) => find(paragraph.words, index).map((place) => ({ ...place, paragraph: index })));
 }
 
-/** Every place a provision's or rule group's title uses a defined term that has its meaning there. The title is the text's too. */
+/** Every place a provision's or rule group's title uses a defined term that has its meaning there, or a governed term. The title is the text's too. */
 export function termPlacesInTitle(body: BuiltBodyOfLaw, numbered: NumberedText): Omit<TermPlace, "paragraph">[] {
   return finderFor(body, numbered)(numbered.title);
 }
 
-/** The defined terms a provision's or rule group's title and words use, each once, in the order of first use. */
+/**
+ * The defined terms a provision's or rule group's title and words use, each
+ * once, in the order of first use; a defined term inside a governed term's
+ * words counts ("sentencia" in "sentencia sumaria").
+ */
 export function termsUsedIn(body: BuiltBodyOfLaw, numbered: NumberedText): DefinedTerm[] {
-  return [...new Set([...termPlacesInTitle(body, numbered), ...termPlacesIn(body, numbered)].map((p) => p.term))];
+  const find = finderFor(body, numbered);
+  const inside = finderFor(body, numbered, false);
+  const used = [numbered.title, ...numbered.text.map((p) => p.words)].flatMap((words, i) => {
+    const paragraph = i === 0 ? undefined : i - 1;
+    return find(words, paragraph).flatMap((place) =>
+      isGoverned(place.term) ? inside(words.slice(place.start, place.end), paragraph).map((p) => p.term) : [place.term],
+    );
+  });
+  return [...new Set(used.filter((t): t is DefinedTerm => !isGoverned(t)))];
+}
+
+/** The governed terms a provision's or rule group's title and words use, each once, in the order of first use. */
+export function governedTermsUsedIn(body: BuiltBodyOfLaw, numbered: NumberedText): GovernedTerm[] {
+  return [...new Set([...termPlacesInTitle(body, numbered), ...termPlacesIn(body, numbered)].map((p) => p.term).filter(isGoverned))];
 }
 
 /**
@@ -253,9 +385,9 @@ export function termsUsedIn(body: BuiltBodyOfLaw, numbered: NumberedText): Defin
  * with the inciso scope is found in its inciso's paragraphs only, and never
  * in the title.
  */
-function finderFor(body: BuiltBodyOfLaw, numbered: NumberedText): (words: string, paragraph?: number) => Omit<TermPlace, "paragraph">[] {
+function finderFor(body: BuiltBodyOfLaw, numbered: NumberedText, governed = true): (words: string, paragraph?: number) => Omit<TermPlace, "paragraph">[] {
   const here = body.definedTerms.filter((t) => t.appliesIn === "body of law" || sameIdentity(t.definedIn, numbered.identity));
-  const everywhere = here.filter((t) => t.appliesIn !== "defining inciso");
+  const everywhere: (DefinedTerm | GovernedTerm)[] = [...here.filter((t) => t.appliesIn !== "defining inciso"), ...(governed ? body.governedTerms : [])];
   const narrow = here.filter((t) => t.appliesIn === "defining inciso").map((term) => ({ term, paragraphs: incisoParagraphs(numbered, term.inciso ?? "") }));
   const base = finderOf(everywhere);
   return (words, paragraph) => {
@@ -264,7 +396,7 @@ function finderFor(body: BuiltBodyOfLaw, numbered: NumberedText): (words: string
   };
 }
 
-function finderOf(terms: DefinedTerm[]): (words: string) => Omit<TermPlace, "paragraph">[] {
+function finderOf(terms: (DefinedTerm | GovernedTerm)[]): (words: string) => Omit<TermPlace, "paragraph">[] {
   if (terms.length === 0) return () => [];
   const byForm = new Map(terms.flatMap((t) => t.forms.map((form) => [spaced(form), t] as const)));
   const pattern = patternOf([...byForm.keys()]);
