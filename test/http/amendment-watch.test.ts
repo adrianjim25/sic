@@ -245,6 +245,16 @@ test("opening the Reader runs the watch when the last check is more than a day o
   assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, todayHere());
 });
 
+test("opening the Reader runs the watch when the last check is dated more than a day in the future", async (t) => {
+  const site = await legislatureStandIn(t, [bill300()]);
+  const future = watchFileFollowing300(-25 * HOUR) as { lastCheck: { at: string } };
+  const { tool, library } = await toolWith(t, site, future, { lastCheck: future.lastCheck });
+
+  await readerPage(tool);
+  await nextCheckIn(library, future.lastCheck.at);
+  assert.ok(site.requests.includes("/medidas/9300"), site.requests.join("\n"));
+});
+
 test("opening the Reader does not run the watch when the last check is less than a day old, and check now runs it all the same", async (t) => {
   const site = await legislatureStandIn(t, [bill300()]);
   const recent = watchFileFollowing300(23 * HOUR) as { lastCheck: { at: string } };
