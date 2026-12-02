@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { buildLibrary } from "../../src/library/build.ts";
 import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
-import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
+import { changeDefinition, copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 import { cardOf, visibleText } from "./cards.ts";
 import { startTool } from "./tool.ts";
 
@@ -44,4 +45,15 @@ test("an English base text is signed into a register that names only the English
   assert.match(text, /Ordinance of the Squares of the Invented Town/);
   // The cross-reference written in English is found and linked.
   assert.match(cardOf(page, "plazas 2"), /<a class="xref" href="#plazas-3" title="plazas 3">Section 3<\/a>/);
+});
+
+test("a register over the English base text does not speak for a Spanish one: a definition that says its text is Spanish is refused by the build", async () => {
+  const library = await copyWithUnregisteredPlazas(PAGES, { definition: english });
+  await signRegisterWithTestPassphrase(library, "plazas");
+  await changeDefinition(join(library, "bodies", "plazas", "definition.json"), (d) => ((d.baseText as Record<string, unknown>).language = "es"));
+
+  const build = await buildLibrary(library);
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === "plazas");
+  assert.match(report?.problem ?? "", /names no es base text, so it does not speak about texto\.pdf\./);
+  assert.equal(build.library.bodiesOfLaw.some((b) => b.shortName === "plazas"), false);
 });
