@@ -227,8 +227,8 @@ function ruleGroupsOf(value: unknown, path: string, pieces: Pieces): BodyOfLawDe
 function paragraphsOf(value: unknown, path: string): ParagraphRule {
   const startsAt = choiceOf(objectOf(value, path, null).startsAt, fieldPath(path, "startsAt"), ["blank line", "indent"] as const);
   if (startsAt === "blank line") {
-    objectOf(value, path, ["startsAt"]);
-    return { startsAt };
+    const p = objectOf(value, path, ["startsAt", "headingNamesRunOn"]);
+    return { startsAt, ...optional(p, "headingNamesRunOn", path, booleanOf) };
   }
   const p = objectOf(value, path, ["startsAt", "headingNameIndent", "paragraphIndent", "indentStep", "indentTolerance", "hangingIncisos"]);
   return {
@@ -509,6 +509,11 @@ function choiceField<T extends string>(record: Record<string, unknown>, field: s
 
 function textOf(value: unknown, path: string): string {
   if (typeof value !== "string") wrongKind(path, "text", value);
+  return value;
+}
+
+function booleanOf(value: unknown, path: string): boolean {
+  if (typeof value !== "boolean") wrongKind(path, "true or false", value);
   return value;
 }
 

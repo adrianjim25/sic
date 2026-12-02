@@ -37,7 +37,17 @@ export interface StructureLevel extends HeadingForm {
  *   lines and page breaks do not end a paragraph there.
  */
 export type ParagraphRule =
-  | { startsAt: "blank line" }
+  | {
+      startsAt: "blank line";
+      /**
+       * Whether a heading's name may run on: each line right after a
+       * heading's line, with no blank line between, continues its name, as a
+       * name printed over two lines with a blank line before the text. Left
+       * out, a heading's name is its line alone, and the text may begin on
+       * the next line.
+       */
+      headingNamesRunOn?: boolean;
+    }
   | {
       startsAt: "indent";
       /**
