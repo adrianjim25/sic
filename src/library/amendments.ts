@@ -661,7 +661,7 @@ class BodyBeingAmended {
     const added: NumberedText = {
       address: { bodyOfLaw: this.shortName, number: identity.numberOnEntry },
       identity,
-      title: operation.title,
+      title: operation.title.normalize("NFC"),
       structure: after.structure.map((unit) => ({ ...unit })),
       // No page of the base text holds it.
       pages: [],
@@ -704,7 +704,8 @@ interface SetAside {
 
 /** A paragraph as the Library holds it: line breaks and runs of spaces are not significant there. */
 function asServed(p: Paragraph): Paragraph {
-  const words = p.words.replace(/\s+/g, " ").trim();
+  // NFC, as quote.ts normalizes a quotation: hand-typed accents may be decomposed.
+  const words = p.words.replace(/\s+/g, " ").trim().normalize("NFC");
   return p.inciso === undefined ? { depth: p.depth, words } : { inciso: p.inciso, depth: p.depth, words };
 }
 

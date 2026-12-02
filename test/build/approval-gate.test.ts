@@ -121,6 +121,20 @@ for (const field of ["effectiveDate", "lawApprovedOn"]) {
   });
 }
 
+test("hand-applied wording typed with decomposed accents is served in composed form, as a quotation is compared", async () => {
+  const library = await copyOfFixture();
+  const record = await addLaw3Record(library);
+  const edited = await readJson(record);
+  edited.operations[0].wording[0].words = edited.operations[0].wording[0].words.normalize("NFD");
+  await writeJson(record, edited);
+  await enterLaw3Of2026(library);
+  await approve(library, record);
+
+  const build = await buildLibrary(library);
+
+  assert.deepEqual(wordsOf(build, "6"), [LAW_3_WORDING]);
+});
+
 test("an approval entry that cannot be read as one is reported as such, not as a forgery", async () => {
   const library = await copyOfFixture();
   const record = await approveLaw3(library);
