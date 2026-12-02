@@ -24,10 +24,11 @@
 // such changes never wait on each other.
 
 import { constants } from "node:fs";
-import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
 
+import { ownerFrom, ownerState, thisProcess } from "../process-owner.ts";
 import { isObject } from "./record.ts";
 
 /**
@@ -306,47 +307,55 @@ const LONGEST_WAIT_FOR_LOCK_MS = 10_000;
 
 /**
  * Takes a file's lock: <file>.lock, created only if no other copy of the tool
- * holds it, naming this process. Returns what releases it, or undefined when
- * another copy held it for too long. A lock left by a process that has ended
- * is taken over; it is first moved aside and checked, so a lock another copy
- * has just taken is never removed.
+ * holds it, naming this process (process-owner.ts). Returns what releases it,
+ * or undefined when another copy held it for too long. The lock is written
+ * whole beside it and then linked into place, which fails if one is there, so
+ * it never exists without its owner even if this stops between the two. A
+ * lock whose owner has provably ended is taken over; it is first moved aside
+ * and checked, so a lock another copy has just taken is never removed. One
+ * whose owner cannot be told, such as one from another pid namespace, is
+ * waited on, never taken.
  */
 async function lock(path: string): Promise<(() => Promise<void>) | undefined> {
   const lockPath = `${path}.lock`;
-  const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;
-  while (Date.now() < deadline) {
-    try {
-      const handle = await open(lockPath, "wx");
-      await handle.writeFile(String(process.pid));
-      await handle.close();
-      return () => rm(lockPath, { force: true });
-    } catch (error) {
-      if (!isObject(error) || error.code !== "EEXIST") throw error;
-    }
-    const holder = await readFile(lockPath, "utf8").catch(() => "");
-    if (/^\d+$/.test(holder) && !isRunning(Number(holder))) {
-      const aside = `${lockPath}.${process.pid}.ended`;
+  const owner = JSON.stringify(await thisProcess());
+  const written = `${lockPath}.${process.pid}.taking`;
+  await writeFile(written, owner);
+  try {
+    const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;
+    while (Date.now() < deadline) {
       try {
-        await rename(lockPath, aside);
-        // Another copy may have taken the lock between reading it and moving it: if so, it goes back.
-        if ((await readFile(aside, "utf8")) === holder) await rm(aside, { force: true });
-        else await rename(aside, lockPath);
-      } catch {
-        // Another copy moved it first; try again.
+        await link(written, lockPath);
+        return () => rm(lockPath, { force: true });
+      } catch (error) {
+        if (!isObject(error) || error.code !== "EEXIST") throw error;
       }
-      continue;
+      const holder = await readFile(lockPath, "utf8").catch(() => "");
+      const held = ownerFrom(parsedOrNothing(holder));
+      if (held && (await ownerState(held)) === "ended") {
+        const aside = `${lockPath}.${process.pid}.ended`;
+        try {
+          await rename(lockPath, aside);
+          // Another copy may have taken the lock between reading it and moving it: if so, it goes back.
+          if ((await readFile(aside, "utf8")) === holder) await rm(aside, { force: true });
+          else await rename(aside, lockPath);
+        } catch {
+          // Another copy moved it first; try again.
+        }
+        continue;
+      }
+      await wait(5 + Math.floor(Math.random() * 20));
     }
-    await wait(5 + Math.floor(Math.random() * 20));
+    return undefined;
+  } finally {
+    await rm(written, { force: true });
   }
-  return undefined;
 }
 
-/** Whether a process on this computer is still running. */
-function isRunning(pid: number): boolean {
+function parsedOrNothing(text: string): unknown {
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return isObject(error) && error.code === "EPERM";
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }

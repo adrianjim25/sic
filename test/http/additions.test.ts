@@ -8,7 +8,7 @@
 import { test } from "node:test";
 import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, readlink, rm, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -468,7 +468,9 @@ test("a lock left by a copy of the tool that has ended does not stop the lawyer'
   const ended = spawn(process.execPath, ["-e", ""]);
   await new Promise((resolve) => ended.once("exit", resolve));
   await mkdir(join(library, "additions"));
-  await writeFile(join(library, "additions", "huertos.json.lock"), String(ended.pid));
+  // Its lock names it as the tool writes one: its pid, when it started and its pid namespace, here this one's.
+  const pidNamespace = await readlink("/proc/self/ns/pid");
+  await writeFile(join(library, "additions", "huertos.json.lock"), JSON.stringify({ pid: ended.pid, startTime: "1", pidNamespace }));
   const tool = await startTool(library);
   t.after(() => tool.stop());
 
@@ -476,4 +478,22 @@ test("a lock left by a copy of the tool that has ended does not stop the lawyer'
   assert.equal(response.status, 303);
   assert.ok(alsoReadOf(cardOf(await readerPage(tool), "huertos 6")).includes("Los permisos."));
   await assert.rejects(readFile(join(library, "additions", "huertos.json.lock")), "the lock is released");
+});
+
+test("a lock held by a copy of the tool in another pid namespace is waited on, not taken, even when its pid is free here", async (t) => {
+  const library = await copyOfFixture();
+  // A pid no process has here, as a copy of the tool in another sandbox may hold: there it is a running process.
+  const ended = spawn(process.execPath, ["-e", ""]);
+  await new Promise((resolve) => ended.once("exit", resolve));
+  await mkdir(join(library, "additions"));
+  const lockPath = join(library, "additions", "huertos.json.lock");
+  await writeFile(lockPath, JSON.stringify({ pid: ended.pid, startTime: "1", pidNamespace: "pid:[1]" }));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const submitting = submit(tool, formOn(cardOf(await readerPage(tool), "huertos 6"), "add-also-read"), { to: "5", reason: "Los permisos." });
+  const settled = await Promise.race([submitting.then(() => "answered"), new Promise((resolve) => setTimeout(() => resolve("waiting"), 300))]);
+  assert.equal(settled, "waiting", "the change waits for the other copy");
+  await rm(lockPath);
+  assert.equal((await submitting).status, 303, "and is made once that copy lets the lock go");
 });
