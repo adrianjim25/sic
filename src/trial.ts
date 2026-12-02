@@ -12,6 +12,7 @@
 import { relative, resolve } from "node:path";
 
 import { isShortName } from "./library/review.ts";
+import { visible } from "./library/showable.ts";
 import { describeFailure, notAShortName, trialBuild, writeTrialReport } from "./library/trial.ts";
 
 const DEFAULT_LIBRARY = "library";
@@ -33,6 +34,8 @@ async function main(args: string[]): Promise<number> {
     console.error(`Trial build of ${shortName}: failed.`);
     for (const failure of trial.failures) console.error(describeFailure(failure));
   }
+  // A refused reading stops no build, so the agent that wrote it is told here.
+  if (trial.report?.reading?.refused !== undefined) console.error(`The agent's reading is not used: ${visible(trial.report.reading.refused)}`);
   const shown = relative(process.cwd(), report);
   console.log(`The trial's report is in ${shown.startsWith("..") ? report : shown}. A trial build vouches for nothing and serves nothing.`);
   return trial.passed ? 0 : 1;

@@ -121,7 +121,7 @@ To disconnect: `claude mcp remove lex-workbench` or `codex mcp remove lex-workbe
 
 ## Add another body of law
 
-Ask Claude Code or Codex to "add a body of law" and give it the official PDF. The agent follows [the recipe](docs/agents/add-a-body-of-law.md): it writes only a description of how the PDF is laid out, never the law's words. You then review it on the Reader's review page and sign it with your passphrase.
+Ask Claude Code or Codex to "add a body of law" and give it the official PDF. The agent follows [the recipe](docs/agents/add-a-body-of-law.md): it writes only a description of how the PDF is laid out, never the law's words. You then review it on the Reader's review page and sign it with your passphrase. Ask it to "read a body of law" and it follows [a second recipe](docs/agents/read-a-body-of-law.md) to list the words the law itself defines, in a file you never sign: the tool checks every item against the text.
 
 ## Where things are
 

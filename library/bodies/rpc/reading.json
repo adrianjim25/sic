@@ -1,0 +1,87 @@
+{
+  "note": [
+    "The agent's reading of the Reglas de Procedimiento Civil (docs/agents/read-a-body-of-law.md). No signature covers this file; the build checks every item against the text.",
+    "Each form is as the text prints it. The capital forms are for a term that opens a sentence or a heading."
+  ],
+  "writtenBy": "Claude Code",
+  "writtenOn": "2026-12-02",
+  "definedTerms": [
+    {
+      "term": "sentencia",
+      "forms": ["sentencia", "sentencias", "Sentencia", "Sentencias"],
+      "definedIn": "42.1",
+      "appliesIn": "body of law",
+      "note": "\"Según se usa en estas reglas, el término “sentencia” incluye…\""
+    },
+    {
+      "term": "resolución",
+      "forms": ["resolución", "resoluciones", "Resolución", "Resoluciones"],
+      "definedIn": "42.1",
+      "appliesIn": "body of law",
+      "note": "\"El término “resolución” incluye…\", in the same paragraph as \"Según se usa en estas reglas\"."
+    },
+    {
+      "term": "fondos sobrantes",
+      "forms": ["fondos sobrantes", "Fondos sobrantes"],
+      "definedIn": "20.6",
+      "appliesIn": "defining provision",
+      "note": "\"Para propósitos de esta Regla, la frase “fondos sobrantes\" significa…\""
+    },
+    {
+      "term": "tercero demandado",
+      "forms": ["tercero demandado", "tercera demandada"],
+      "definedIn": "12.1",
+      "appliesIn": "body of law",
+      "note": "\"quien en lo sucesivo se denominará “tercero demandado” o “tercera demandada”\". The text sets no narrower scope, and Regla 37.1 uses the words in the same sense."
+    },
+    {
+      "term": "declaración prestada con anterioridad al juicio",
+      "forms": ["declaración prestada con anterioridad al juicio"],
+      "definedIn": "23.1",
+      "appliesIn": "defining provision",
+      "note": "\"Para los propósitos de esta regla, una declaración prestada con anterioridad al juicio incluye…\", in inciso (b); the text gives the meaning for the whole regla."
+    },
+    {
+      "term": "tribunal ante el cual el pleito esté pendiente",
+      "forms": ["tribunal ante el cual el pleito esté pendiente"],
+      "definedIn": "24.1",
+      "appliesIn": "defining provision",
+      "note": "\"toda referencia en éstas al tribunal ante el cual el pleito esté pendiente se entenderá que significa…\". The meaning holds only where the Rules are applied to depositions to perpetuate testimony, which Regla 24.1 governs, so it is not coloured elsewhere."
+    },
+    {
+      "term": "respuesta evasiva o incompleta",
+      "forms": ["respuesta evasiva o incompleta", "Respuesta evasiva o incompleta"],
+      "definedIn": "34.2(b)",
+      "appliesIn": "defining inciso",
+      "note": "\"Para los propósitos de este inciso, una respuesta evasiva o incompleta se considerará como si se deja de contestar lo solicitado.\""
+    },
+    {
+      "term": "comisionado",
+      "forms": ["comisionado", "comisionada"],
+      "definedIn": "41.1",
+      "appliesIn": "defining provision",
+      "note": "\"A los efectos de esta regla, la palabra comisionado o comisionada incluye…\". \"Esta regla\" may mean all of Regla 41 (41.1 to 41.5); a term cannot yet apply to a rule group, so it is coloured in Regla 41.1 only, never more widely than the text says."
+    },
+    {
+      "term": "estudio de título reciente",
+      "forms": ["estudio de título reciente"],
+      "definedIn": "58.3(c)(2)",
+      "appliesIn": "defining inciso",
+      "note": "\"A estos fines, un estudio de título reciente significa…\""
+    },
+    {
+      "term": "Entregar una copia",
+      "forms": ["Entregar una copia"],
+      "definedIn": "67.2",
+      "appliesIn": "defining provision",
+      "note": "\"Entregar una copia conforme a esta regla significa ponerla en manos del abogado o abogada o de la parte…\""
+    }
+  ],
+  "notDefinitions": [
+    {
+      "provision": "8.1",
+      "words": "En los procedimientos de jurisdicción voluntaria se incluirá el nombre completo de la parte peticionaria sobre la frase Ex parte.",
+      "reason": "It says where a name is written in a caption, above the words \"Ex parte\"; it gives no meaning to a term."
+    }
+  ]
+}

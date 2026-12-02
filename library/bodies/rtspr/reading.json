@@ -1,0 +1,31 @@
+{
+  "note": [
+    "The agent's reading of the Reglamento del Tribunal Supremo (docs/agents/read-a-body-of-law.md). No signature covers this file; the build checks every item against the text.",
+    "Regla 3 also defines “Tribunal” for the whole Reglamento (\"incluirá cualquiera de sus salas\"). It is not declared: the text prints the same word in the names of other courts (\"Tribunal de Apelaciones\", \"Tribunal de Primera Instancia\"), and a form is coloured wherever it is printed. Its sentence stays in the check report's list of sentences not declared, for the lawyer to see."
+  ],
+  "writtenBy": "Claude Code",
+  "writtenOn": "2026-12-02",
+  "definedTerms": [
+    {
+      "term": "decisión",
+      "forms": ["decisión", "decisiones", "Decisiones"],
+      "definedIn": "3",
+      "appliesIn": "body of law",
+      "note": "Regla 3, \"Definiciones\", opens \"En este Reglamento\": \"El término “decisión” incluirá cualquier sentencia, resolución, orden, providencia o cualquier otra actuación del Tribunal…\". The capital form is in the title of Regla 5."
+    },
+    {
+      "term": "ponencia",
+      "forms": ["ponencia", "ponencias"],
+      "definedIn": "5",
+      "appliesIn": "defining provision",
+      "note": "\"El término “ponencia” incluye sentencias, opiniones, votos particulares o explicativos…\", at the end of Regla 5. The text sets no scope, so the narrower is taken; no other regla uses the word."
+    }
+  ],
+  "notDefinitions": [
+    {
+      "provision": "12",
+      "words": "(6) El que a una persona se le haya admitido por cortesía conforme a esta regla o esté brindando servicios legales en Puerto Rico bajo cualquiera de las circunstancias previstas en los incisos que anteceden, no significa que está autorizada a representar a otra persona o a hacer creer al público que está admitida al ejercicio de la abogacía en Puerto Rico.",
+      "reason": "\"No significa\" here limits what admission by courtesy allows; it gives no meaning to a term."
+    }
+  ]
+}

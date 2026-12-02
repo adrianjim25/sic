@@ -8,6 +8,10 @@
       "sha256": "1d068ea2393b9b4bb9c72b9e8e2017be7801e0cd5c0e5a397842187af98af783"
     }
   },
+  "definition": {
+    "file": "definition.json",
+    "sha256": "c2280f11bb22b5bf2756c010c88e0a467dab6ba0e62cf6041dd1e09fce347130"
+  },
   "laws": [
     {
       "law": "Ley 12-2024",
@@ -33,9 +37,5 @@
     "huertos 5 from compilacion-2025",
     "huertos 6 from compilacion-2025"
   ],
-  "definition": {
-    "file": "definition.json",
-    "sha256": "61a626c740371ce9b27c8b6656be72926b62b10f65141b6cbafde82ce9b5cb03"
-  },
-  "signature": "ZT98BpkDhQd9j1coQ6VbKAW/HUpPRn2o8EGbGk4t8kcR8o9lirBTTTF0ewgYBoG4qF8jEPpV4DBUFUzyQY/rDA=="
+  "signature": "E/KUFMPK4YUSfsSaT+rZPiOJZbjOVYaVTCjiqXWW+Eq2UxW2XOTkPQFXu03FYNilx5cmIDdySCVS4FyUE5JfBQ=="
 }

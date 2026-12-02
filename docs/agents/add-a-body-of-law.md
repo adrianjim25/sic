@@ -62,7 +62,6 @@ Write `library/bodies/<short name>/definition.json`. It is data, never a program
 - Any object may carry a `note` for the people who read the file. Use notes to say why a rule is there and which page it comes from.
 - Set-aside rules (`exclusions`, `compilersNotes`, `frontMatter`) each have a `name` that says exactly what the rule takes ("Running header", "Table of contents"), and the narrowest `pages`, `line` or `from` that takes it.
 - `crossReferences`: every pattern has at least one example. **Copy every example phrase from the text, exactly as printed, with the provision it is in as the example's `note`** ("Regla 42.3"). Never invent or tidy an example. `names` gives what the phrase names, as written. A phrase that names another body of law gives that name in `body`, exactly as printed ("Procedimiento Civil de 1979").
-- `definedTerms` may start empty (`[]`).
 - `measureTitles` may give the words a measure's title on the legislature's site names the body of law by, for the amendment watch, where titles name it more loosely than `title` and `citedAs`.
 
 ### 4. Run the trial build until it passes
@@ -105,3 +104,7 @@ Stop, change nothing more, and tell the lawyer when:
 - the PDF has no text (step 2);
 - the PDF has a feature a definition cannot describe: name the feature and its page;
 - passing the trial build, or anything else in this recipe, would need a change to any file other than the body of law's `definition.json` and the source's README.
+
+## What comes next
+
+Once the trial build passes, the body of law can be read by an agent, in a file of its own that the lawyer never signs. That is a recipe of its own: `docs/agents/read-a-body-of-law.md`.

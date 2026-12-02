@@ -58,6 +58,18 @@ Coloured in the words, each with its definition taken from the provision that de
 
 - "huerto", defined in huertos 3, for the whole body of law
 
+### The agent's reading
+
+reading.json, written by Claude Code on 2026-12-02. No signature covers it: every item is checked against the text at each build.
+
+Each term kept, with the number of provisions that use it:
+
+- "huerto": 3
+
+Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:
+
+None.
+
 ## riego: texto.txt
 
 Signed fingerprint: SHA-256 e466fb280bc49afbd6840f8930070a9a7742ec01b9ca69ceb2cbc7bb34dc7111, signed on 2026-11-28; the file matches it.
@@ -115,3 +127,15 @@ Second cites named that no provision in the Library carries in a declared writte
 Coloured in the words, each with its definition taken from the provision that defines it:
 
 - "parcela", defined in riego 3, for riego 3 only
+
+### The agent's reading
+
+reading.json, written by Claude Code on 2026-12-02. No signature covers it: every item is checked against the text at each build.
+
+Each term kept, with the number of provisions that use it:
+
+- "parcela": 1
+
+Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:
+
+None.

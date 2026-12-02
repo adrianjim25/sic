@@ -106,21 +106,13 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   const read = await readRegisterDraft(libraryDir, shortName, body.language);
   if (read.kind === "problem") return refuse(`${read.problem} Nothing was signed.`);
   const { draft } = read;
-  // The terminal signs only the pair the lawyer already reviewed: the definition and base text the last signed register
-  // names. A new or changed one is reviewed, and the register signed, on the review page (ADR 0007, issue #92).
+  // The terminal signs only a base text the lawyer already reviewed: the one the last signed register names.
+  // A new or changed one is reviewed, and the register signed, on the review page (ADR 0007, issue #92).
   const last = await lastSignedRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
-  const onReviewPage = `Review the definition and base text, and sign the register, on the review page: ${reviewPageFor(shortName)} in the Reader. Nothing was signed.`;
-  const refusal = `The register command signs only a register whose definition and base text are both the ones the last signed register names.`;
+  const onReviewPage = `Review the base text, and sign the register, on the review page: ${reviewPageFor(shortName)} in the Reader. Nothing was signed.`;
+  const refusal = `The register command signs only a register whose base text is the one the last signed register names.`;
   if (last.kind === "problem") return refuse(`${refusal} ${last.problem} ${onReviewPage}`);
   const signed = last.register;
-  if (signed.definition === undefined) {
-    return refuse(`${refusal} The last signed register (no. ${signed.number}) names no definition, so definition.json is new to it. ${onReviewPage}`);
-  }
-  if (signed.definition.sha256 !== body.definitionSha256) {
-    return refuse(
-      `${refusal} definition.json has changed since the last signed register (no. ${signed.number}): its SHA-256 fingerprint is ${body.definitionSha256}, and the register names ${signed.definition.sha256}. ${onReviewPage}`,
-    );
-  }
   const signedBaseText = signed.baseTexts[body.language];
   if (signedBaseText?.sha256 !== body.sha256) {
     const named = signedBaseText ? `the register names ${signedBaseText.sha256}` : `the register names no ${body.language} base text`;
@@ -129,10 +121,10 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
     );
   }
 
-  // The number, the identity history and the definition come from the last signing, never from fields edited since.
+  // The number, the identity history and the definition's record come from the last signing, never from fields edited since.
   const register = {
     ...registerToSign({ ...draft, number: signed.number, identities: signed.identities }, shortName, body, calendarDate(new Date())),
-    definition: signed.definition,
+    ...(signed.definition ? { definition: signed.definition } : {}),
   };
   const history = readThroughHistory(register, body.language, body.addresses, body.source);
   if (history.kind === "problem") return refuse(`${history.problem} Nothing was signed.`);
@@ -146,7 +138,7 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
       `Signing the amendment register of ${shortName} (${body.title})`,
       `  Register number: ${register.number}, signed on ${register.signedOn}`,
       `  Base text (${body.language}): ${body.file}, SHA-256 fingerprint ${body.sha256}, as the last signed register names it`,
-      `  Definition: ${register.definition.file}, SHA-256 fingerprint ${register.definition.sha256}, as the last signed register names it`,
+      ...(register.definition ? [`  Definition: ${register.definition.file}, SHA-256 fingerprint ${register.definition.sha256}, as the last signed register records it; it is not checked (ADR 0009)`] : []),
       `  Provision identities: ${register.identities.length}, kept from the register`,
       laws.length === 0 ? "  Laws: none" : `  Laws (${laws.length}), latest last:\n${laws.join("\n")}`,
     ]

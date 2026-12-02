@@ -15,7 +15,7 @@ One instrument held in full, such as the Reglas de Procedimiento Civil de Puerto
 _Avoid_: corpus, code, statute (as a general name)
 
 **Definition**:
-What the tool is told about one body of law's base text: how its headings and numbers are printed, which lines are no part of its provisions, and how its text names other provisions. An agent may write it; the lawyer's signature on the amendment register covers it.
+What the tool is told about one body of law's base text: how its headings and numbers are printed, which lines are no part of its provisions, and how its text names other provisions. It decides the text and nothing else: defined terms are in the agent's reading. An agent may write it; the lawyer's signature on the amendment register covers it.
 _Avoid_: config, template, parser, layout file
 
 **Provision**:
@@ -87,8 +87,12 @@ What stays the same about a provision when a law renumbers it: the body of law, 
 _Avoid_: ID, key, internal identifier
 
 **Defined term**:
-A word or phrase that a body of law itself gives a meaning to, such as "sentencia" in Regla 42.1.
-_Avoid_: keyword, concept
+A word or phrase that a body of law itself gives a meaning to in a sentence, such as "sentencia" in Regla 42.1. It applies in the whole body of law, in its defining provision or in its defining inciso, as the text says.
+_Avoid_: keyword
+
+**Agent's reading**:
+What an agent says about a body of law's text beyond its definition, kept in a file of its own (`reading.json`), checked against the text at every build and never signed. Today it holds the defined terms, and the sentences that look like a definition and define no term.
+_Avoid_: annotations, metadata, enrichment
 
 **Amendment register**:
 The lawyer's signed list of every law known to amend a body of law, with the provisions each one touches and whether each language's text includes it. It also keeps the history of provision identities.

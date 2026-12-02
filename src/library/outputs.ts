@@ -12,6 +12,8 @@
 // leaves a file untouched when its contents have not changed.
 
 import { describeWhereItApplies } from "./defined-terms.ts";
+import { READING_FILE } from "./definition-file.ts";
+import { visible } from "./showable.ts";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -218,24 +220,38 @@ export function formatBaseTextReport(report: BaseTextReport): string[] {
   }
   if (report.crossReferences) out.push("", ...formatCrossReferences(report.crossReferences));
   if (report.definedTerms) out.push("", ...formatDefinedTerms(report.definedTerms));
+  if (report.reading) out.push("", ...formatReading(report.reading));
   return out;
 }
 
-/** The defined terms kept from the definition's hand-kept list, and any left out and why (issue #26). */
+/** The defined terms kept from the list in the agent's reading, and any left out and why (issue #26). */
 function formatDefinedTerms({ terms, problems }: NonNullable<BaseTextReport["definedTerms"]>): string[] {
   const out = ["### Defined terms", ""];
-  if (terms.length === 0 && problems.length === 0) return [...out, "The definition lists none."];
+  if (terms.length === 0 && problems.length === 0) return [...out, "The agent's reading lists none."];
   if (terms.length > 0) {
     out.push(
       "Coloured in the words, each with its definition taken from the provision that defines it:",
       "",
-      ...terms.map(({ term, definedIn, appliesIn }) => `- "${term}", defined in ${definedIn}, ${describeWhereItApplies({ appliesIn }, definedIn)}`),
+      ...terms.map(({ term, definedIn, inciso, appliesIn }) => `- "${term}", defined in ${definedIn}${inciso ?? ""}, ${describeWhereItApplies({ appliesIn, inciso }, definedIn)}`),
     );
   }
   if (problems.length > 0) {
     if (terms.length > 0) out.push("");
     out.push("**Not served.** Terms in the list the build could not use:", "", ...problems.map((p) => `- ${p}`));
   }
+  return out;
+}
+
+/** What the build did with the agent's reading, and the sweep: what its list of defined terms misses (issue #160). */
+function formatReading({ written, refused, uses, problems, unaccounted }: NonNullable<BaseTextReport["reading"]>): string[] {
+  const out = ["### The agent's reading", ""];
+  if (refused !== undefined) out.push(`**Refused.** ${visible(refused)} The body of law is served without a reading.`);
+  else if (written) out.push(`${READING_FILE}, written by ${written.by} on ${written.on}. No signature covers it: every item is checked against the text at each build.`);
+  else out.push(`There is no ${READING_FILE} in its folder.`);
+  if (uses.length > 0) out.push("", "Each term kept, with the number of provisions that use it:", "", ...uses.map(({ term, provisions }) => `- "${term}": ${provisions}`));
+  if (problems.length > 0) out.push("", "**Left out.**", "", ...problems.map((p) => `- ${p}`));
+  out.push("", "Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:", "");
+  out.push(...(unaccounted.length > 0 ? unaccounted.map(({ provision, words }) => `- ${provision}: ${words}`) : ["None."]));
   return out;
 }
 

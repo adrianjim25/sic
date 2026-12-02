@@ -6,7 +6,8 @@
 // of law read without its register (buildLibrary's `trial`): its base text is
 // read only once its signed fingerprint verifies (ADR 0004), then split,
 // checked word for word against a second reading, its cross-reference
-// examples and defined terms checked, and its cross-references found against
+// examples checked, the defined terms of its agent's reading checked and the
+// sweep run, and its cross-references found against
 // the bodies of law the Library serves and itself. It passes when the build
 // would serve it under a register that names its base text. A body of law
 // that already has a register is read without it too: the register is not

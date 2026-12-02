@@ -276,7 +276,6 @@ test("the passphrase appears in no file, log or answer", async (t) => {
 });
 
 test("a register signed before registers named a definition can be signed again on the review page, and opening the page changes nothing", async (t) => {
-  // Such a register serves no text until signed again (issue #92; test/http/definition-signed.test.ts).
   const library = await copyOfFixture();
   await signWithoutDefinition(library, "huertos");
   const before = await readFile(join(library, "registers", "huertos.json"), "utf8");
@@ -285,7 +284,7 @@ test("a register signed before registers named a definition can be signed again 
 
   const page = await (await fetch(new URL("/definition-review/huertos", tool.url))).text();
 
-  assert.match(visibleText(page), /Its signed amendment register names no definition: it was signed before registers named one\./);
+  assert.match(visibleText(page), /Its base text is the one its signed amendment register names\. Its register can be signed again here\./);
   assert.match(page, /<form\b[^>]*class="sign"/, "the page offers to sign it");
   assert.equal(await readFile(join(library, "registers", "huertos.json"), "utf8"), before);
 });

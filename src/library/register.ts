@@ -7,14 +7,12 @@
 // the provisions found in the first base text (ADR 0003).
 //
 // It lives at <library>/registers/<short name>.json. The lawyer creates it on
-// the definition's review page, where the signature also names the
-// definition's fingerprint (ADR 0007, issues #90 and #92): the build serves no
-// text of a body of law whose definition.json is not the one its register
-// names. The lawyer (or an agent for the lawyer) adds a law by editing the
+// the definition's review page. It records the definition's fingerprint as of
+// that signing, but nothing checks it: the lawyer signs the PDF only (ADR
+// 0009). The lawyer (or an agent for the lawyer) adds a law by editing the
 // file; the file then no longer verifies, and serves no text, until the lawyer
 // signs it again, with `npm run passphrase -- register <short name>` while the
-// definition and base text are the ones the last signing names, or on the
-// review page.
+// base text is the one the last signing names, or on the review page.
 //
 // The signature covers a fixed statement made from the register's fields in a
 // fixed order, under words that say what is signed, so it can never be taken
@@ -204,26 +202,6 @@ export function checkBaseTextNamed(register: RegisterContents, language: Languag
 /** Where the lawyer reviews a body of law's definition and base PDF and signs its register (ADR 0007, issue #90). */
 export function reviewPageFor(shortName: string): string {
   return `/definition-review/${shortName}`;
-}
-
-/** What the lawyer is told to do when a register does not cover the definition: review it and sign again on the review page. */
-function signAgainOnReviewPage(shortName: string): string {
-  return `The lawyer reviews the definition and signs the register again on its review page, ${reviewPageFor(shortName)} in the Reader.`;
-}
-
-/**
- * Whether a verified register covers this definition: it must name the
- * fingerprint of exactly the bytes the build parsed (ADR 0007, issue #92). A
- * register that names no definition covers none, so a definition changed
- * since the lawyer signed serves no text until the lawyer signs again.
- */
-export function checkDefinitionNamed(register: RegisterContents, file: string, sha256: string): string | undefined {
-  const signed = `the amendment register (no. ${register.number}, signed on ${register.signedOn})`;
-  if (register.definition === undefined) {
-    return `${upperFirst(signed)} names no definition, so it does not cover ${file}, which says how the base text is split. ${signAgainOnReviewPage(register.bodyOfLaw)}`;
-  }
-  if (register.definition.sha256 === sha256) return undefined;
-  return `${file} has changed since the lawyer signed ${signed}: the register names the definition with SHA-256 fingerprint ${register.definition.sha256}; this file's is ${sha256}. ${signAgainOnReviewPage(register.bodyOfLaw)}`;
 }
 
 function upperFirst(text: string): string {
