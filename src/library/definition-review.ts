@@ -86,17 +86,12 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
   const verdict = await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
   if (verdict.kind === "problem") offeredBecause.push(`No signed amendment register names its definition or its base text. ${verdict.problem}`);
   else {
-    const named = verdict.register.definition;
-    if (named === undefined) offeredBecause.push("Its signed amendment register names no definition: it was signed before registers named one.");
-    else if (named.sha256 !== report?.definitionSha256) {
-      offeredBecause.push(`Its definition is new. The amendment register (no. ${verdict.register.number}) names the definition with SHA-256 fingerprint ${named.sha256}.`);
-    }
     const differs = baseText ? checkBaseTextNamed(verdict.register, baseText.language, baseText.file, baseText.sha256) : undefined;
     if (!baseText) offeredBecause.push("Its base text could not be read, so it was not compared with the one its signed amendment register names.");
     if (differs !== undefined) offeredBecause.push(`Its base text is new. ${differs}`);
     // Said only once both were compared: a trial build that could not read them compared nothing.
-    if (offeredBecause.length === 0 && baseText && report?.definitionSha256 !== undefined) {
-      offeredBecause.push("Its definition and base text are the ones its signed amendment register names. Its register can be signed again here.");
+    if (offeredBecause.length === 0 && baseText) {
+      offeredBecause.push("Its base text is the one its signed amendment register names. Its register can be signed again here.");
     }
   }
 

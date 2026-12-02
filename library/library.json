@@ -63,6 +63,95 @@
             "source": "compilacion-2023"
           },
           "appliesIn": "defining provision"
+        },
+        {
+          "term": "tercero demandado",
+          "forms": [
+            "tercero demandado",
+            "tercera demandada"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "12.1",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "body of law"
+        },
+        {
+          "term": "declaración prestada con anterioridad al juicio",
+          "forms": [
+            "declaración prestada con anterioridad al juicio"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "23.1",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "defining provision"
+        },
+        {
+          "term": "tribunal ante el cual el pleito esté pendiente",
+          "forms": [
+            "tribunal ante el cual el pleito esté pendiente"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "24.1",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "defining provision"
+        },
+        {
+          "term": "respuesta evasiva o incompleta",
+          "forms": [
+            "respuesta evasiva o incompleta",
+            "Respuesta evasiva o incompleta"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "34.2",
+            "source": "compilacion-2023"
+          },
+          "inciso": "(b)",
+          "appliesIn": "defining inciso"
+        },
+        {
+          "term": "comisionado",
+          "forms": [
+            "comisionado",
+            "comisionada"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "41.1",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "defining provision"
+        },
+        {
+          "term": "estudio de título reciente",
+          "forms": [
+            "estudio de título reciente"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "58.3",
+            "source": "compilacion-2023"
+          },
+          "inciso": "(c)(2)",
+          "appliesIn": "defining inciso"
+        },
+        {
+          "term": "Entregar una copia",
+          "forms": [
+            "Entregar una copia"
+          ],
+          "definedIn": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "67.2",
+            "source": "compilacion-2023"
+          },
+          "appliesIn": "defining provision"
         }
       ],
       "ruleGroups": [

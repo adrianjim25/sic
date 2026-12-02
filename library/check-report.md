@@ -113,6 +113,34 @@ Coloured in the words, each with its definition taken from the provision that de
 - "sentencia", defined in rpc 42.1, for the whole body of law
 - "resolución", defined in rpc 42.1, for the whole body of law
 - "fondos sobrantes", defined in rpc 20.6, for rpc 20.6 only
+- "tercero demandado", defined in rpc 12.1, for the whole body of law
+- "declaración prestada con anterioridad al juicio", defined in rpc 23.1, for rpc 23.1 only
+- "tribunal ante el cual el pleito esté pendiente", defined in rpc 24.1, for rpc 24.1 only
+- "respuesta evasiva o incompleta", defined in rpc 34.2(b), for inciso (b) of rpc 34.2 only
+- "comisionado", defined in rpc 41.1, for rpc 41.1 only
+- "estudio de título reciente", defined in rpc 58.3(c)(2), for inciso (c)(2) of rpc 58.3 only
+- "Entregar una copia", defined in rpc 67.2, for rpc 67.2 only
+
+### The agent's reading
+
+reading.json, written by Claude Code on 2026-12-02. No signature covers it: every item is checked against the text at each build.
+
+Each term kept, with the number of provisions that use it:
+
+- "sentencia": 87
+- "resolución": 26
+- "fondos sobrantes": 1
+- "tercero demandado": 2
+- "declaración prestada con anterioridad al juicio": 1
+- "tribunal ante el cual el pleito esté pendiente": 1
+- "respuesta evasiva o incompleta": 1
+- "comisionado": 1
+- "estudio de título reciente": 1
+- "Entregar una copia": 1
+
+Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:
+
+None.
 
 ## rtspr: reglamento-del-tribunal-supremo-2011.es.pdf
 

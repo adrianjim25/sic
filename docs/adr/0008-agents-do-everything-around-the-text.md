@@ -5,6 +5,8 @@ date: 2026-12-02
 
 # Agents do everything around the text; only the text and what decides it are closed to them and signed
 
+> Changed by ADR 0009 (2026-12-02): the lawyer signs the PDF only. The register's signature no longer covers the definition, and a changed definition needs no signing.
+
 The lawyer wants statute intelligence, not only the statute's text: what a body of law's words mean under that law, and later what each provision leans on. The first of it, the defined terms, lived in the definition, which the lawyer's signature covers (ADR 0007). So every term an agent added stopped the body of law from being served until the lawyer went through the review page again, though no word of the text and no line of the split had changed. The Rules held three terms where a word search finds ten defining passages, and nothing checked the list (issue #159).
 
 The rule is now: **everything that adds to a body of law beyond its words is done by an agent, following a recipe. The only things no agent decides alone are the text itself and what decides the text**, which is the definition. Those stay as ADR 0002, ADR 0004 and ADR 0007 leave them: the words come from the signed base PDF, and the lawyer signs the definition.

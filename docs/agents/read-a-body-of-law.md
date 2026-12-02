@@ -18,7 +18,7 @@ The lawyer does not sign your file, and approves nothing in it one by one. So no
 
 `library/bodies/<short name>/reading.json`, and nothing else.
 
-You never write or change the definition (`definition.json`), which the lawyer's signature covers: a single changed byte stops the body of law from being served. You never write the tool's code, an amendment register, a signature, an approval, an amendment record, `library/library.json`, `library/check-report.md`, the list of provisions, the watch file, the verification key or a base PDF. The trial build's report (`library/trial/`) is written by the tool. You never sign anything and never run `npm run passphrase`.
+You never write or change the definition (`definition.json`) under this recipe: it decides how the text is split, and changing it is the work of `docs/agents/add-a-body-of-law.md`. You never write the tool's code, an amendment register, a signature, an approval, an amendment record, `library/library.json`, `library/check-report.md`, the list of provisions, the watch file, the verification key or a base PDF. The trial build's report (`library/trial/`) is written by the tool. You never sign anything and never run `npm run passphrase`.
 
 ## The steps
 

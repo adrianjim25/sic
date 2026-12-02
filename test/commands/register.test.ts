@@ -30,7 +30,7 @@ test("a new register is not created at the terminal: it is refused, naming the r
   const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
 
   assert.equal(result.code, 1, result.output);
-  assert.match(result.output, /The register command signs only a register whose definition and base text are both the ones the last signed register names\. There is no signed amendment register \(registers\/huertos\.json\) yet\. Review the definition and base text, and sign the register, on the review page: \/definition-review\/huertos in the Reader\. Nothing was signed\./);
+  assert.match(result.output, /The register command signs only a register whose base text is the one the last signed register names\. There is no signed amendment register \(registers\/huertos\.json\) yet\. Review the base text, and sign the register, on the review page: \/definition-review\/huertos in the Reader\. Nothing was signed\./);
   assert.ok(!result.output.includes("Passphrase:"), result.output);
   await assert.rejects(readFile(REGISTER(library)), { code: "ENOENT" });
 });
@@ -198,19 +198,21 @@ async function assertRefused(library: string, reason: RegExp): Promise<void> {
   const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
   assert.equal(result.code, 1, result.output);
   assert.match(result.output, reason);
-  assert.match(result.output, /Review the definition and base text, and sign the register, on the review page: \/definition-review\/huertos in the Reader\. Nothing was signed\./);
+  assert.match(result.output, /Review the base text, and sign the register, on the review page: \/definition-review\/huertos in the Reader\. Nothing was signed\./);
   assert.ok(!result.output.includes("Passphrase:"), "no passphrase is asked for");
   assert.equal(await readFile(REGISTER(library), "utf8"), before);
 }
 
-test("once definition.json has changed since the last signed register, the register is not signed at the terminal, and the review page is named", async () => {
+test("once definition.json has changed since the last signed register, the register is still signed at the terminal: the lawyer signs the PDF only (ADR 0009)", async () => {
   const library = await copyOfFixture();
   const path = join(library, "bodies", "huertos", "definition.json");
   await writeFile(path, (await readFile(path, "utf8")).replace('"title": "Ley de Huertos Comunitarios de Villa Inventada"', '"title": "Ley de Huertos de Villa Inventada"'));
   const changed = await sha256Of(path);
   assert.notEqual(changed, HUERTOS_DEFINITION);
 
-  await assertRefused(library, new RegExp(`definition\\.json has changed since the last signed register \\(no\\. 3\\): its SHA-256 fingerprint is ${changed}, and the register names ${HUERTOS_DEFINITION}\\.`));
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+  assert.equal(result.code, 0, result.output);
+  assert.equal(JSON.parse(await readFile(REGISTER(library), "utf8")).number, 4);
 });
 
 test("a register file edited to name a changed definition's fingerprint is not signed at the terminal: only the last signing counts", async () => {
@@ -225,11 +227,12 @@ test("a register file edited to name a changed definition's fingerprint is not s
   await assertRefused(library, /The last signing of the amendment register \(registers\/huertos\.json\) cannot be found: its signature does not verify, even leaving out the laws entered last\./);
 });
 
-test("a register whose last signing names no definition is not signed at the terminal", async () => {
+test("a register whose last signing names no definition is signed at the terminal: the lawyer signs the PDF only (ADR 0009)", async () => {
   const library = await copyOfFixture();
   await signWithoutDefinition(library, "huertos");
 
-  await assertRefused(library, /The last signed register \(no\. 3\) names no definition, so definition\.json is new to it\./);
+  const result = await runPassphraseCommand(["register", "huertos", library], [TEST_PASSPHRASE]);
+  assert.equal(result.code, 0, result.output);
 });
 
 test("a newly signed base text under an unchanged definition is not signed at the terminal", async () => {

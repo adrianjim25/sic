@@ -64,7 +64,7 @@ import { checkSignedBaseText } from "./signed-base-text.ts";
 import type { Language, RegisterContents } from "./register.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
-import { checkBaseTextNamed, checkDefinitionNamed, checkRegister, readThroughHistory } from "./register.ts";
+import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./register.ts";
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
@@ -345,8 +345,6 @@ export async function buildLibrary(
       continue;
     }
     const definition = read.definition;
-    // Named apart: the step below declares a "read" of its own in the same block.
-    const definitionFile = read.file;
     const definitionSha256 = read.sha256;
     definitionFingerprints.set(folder, definitionSha256);
     languages.set(folder, definition.baseText.language);
@@ -372,9 +370,7 @@ export async function buildLibrary(
         register = verdict.register;
         const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
         if (unnamed !== undefined) throw new BuildError(unnamed);
-        // The register covers the definition: the bytes parsed must be the ones the lawyer signed (ADR 0007).
-        const unsigned = checkDefinitionNamed(register, definitionFile, definitionSha256);
-        if (unsigned !== undefined) throw new BuildError(unsigned);
+        // The definition is not checked against the register: the lawyer signs the PDF only (ADR 0009).
       }
       const { body, report, outcome } = inTime(timeLimitMs, "splitting its base text", () => {
         const split = splitBodyOfLaw(definition, baseText.text);
