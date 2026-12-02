@@ -90,3 +90,13 @@ test("a paragraph whose last line on a page ends no sentence goes on over the pa
   ]);
   assert.deepEqual(articulo.pages, [1, 2, 3, 4, 5]);
 });
+
+test("a heading at the top of a page begins its provision, though the last line before it ends no sentence", async () => {
+  const [alcance, horario] = await plazas([
+    ["Artículo 1. Alcance.", "", "Las plazas abren a las seis, salvo", "", "1"],
+    ["Artículo 2. Horario.", "", "Las plazas cierran a la medianoche.", "", "2"],
+  ]);
+  assert.deepEqual(alcance.text.map((p) => p.words), ["Las plazas abren a las seis, salvo"]);
+  assert.equal(horario.title, "Horario.");
+  assert.deepEqual(horario.text.map((p) => p.words), ["Las plazas cierran a la medianoche."]);
+});

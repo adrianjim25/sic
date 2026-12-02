@@ -849,9 +849,11 @@ function splitBodyOfLaw(
       blankBefore = false;
       // Blank lines around a page's foot, such as its footnotes and number, do not end a
       // paragraph whose last line ends no sentence: it goes on at the top of the next page,
-      // unless that page opens with an inciso's label.
+      // unless that page opens with an inciso's label or a heading.
       const opensWithLabel = definition.incisos !== false && labelOf(definition.incisos, line.words) !== undefined;
-      const goesOnOverPage = previous !== undefined && line.page !== previousPage && !endsSentence(definition, previous) && !opensWithLabel;
+      const opensWithHeading = [provisionHeading, ...levelHeadings].some((pattern) => readHeading(pattern, line.words) !== undefined);
+      const goesOnOverPage =
+        previous !== undefined && line.page !== previousPage && !endsSentence(definition, previous) && !opensWithLabel && !opensWithHeading;
       if (!goesOnOverPage) {
         previous = undefined;
         current?.paragraphs.push({ indent: 0, lines: [] });
@@ -1134,9 +1136,9 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
   for (const [index, { indent, words, label, first }] of read.entries()) {
 
     // How far the original indents the paragraph, in steps beyond a paragraph's first line.
-    // Without layout rules, a paragraph without a label stands as deep as the innermost
-    // open inciso it is indented as far as, since the left edge moves from page to page.
-    const depth = layout
+    // Without layout rules there are no steps: a paragraph without a label stands as deep as
+    // the innermost open inciso it is indented as far as (an inciso, as deep as it is nested).
+    const indentDepth = layout
       ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep))
       : Math.max(0, open.findLastIndex((inciso) => inciso.indent <= indent));
     if (!label) {
@@ -1147,7 +1149,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
       if (layout) {
         for (const inciso of open) if (inciso.indent >= indent - tolerance && !goesOn(index, inciso)) inciso.closed = true;
       }
-      paragraphs.push({ depth, words });
+      paragraphs.push({ depth: indentDepth, words });
       continue;
     }
 
@@ -1185,8 +1187,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
     open.length = level + 1;
     const position = label.positions.get(open[level].sequence) ?? 0;
     open[level] = { ...open[level], position, label: label.text, indent, closed: false };
-    // Without layout rules, an inciso stands as deep as it is nested.
-    paragraphs.push({ inciso: open.map((o) => o.label).join(""), depth: layout ? depth : level, words });
+    paragraphs.push({ inciso: open.map((o) => o.label).join(""), depth: layout ? indentDepth : level, words });
   }
   return paragraphs;
 }
