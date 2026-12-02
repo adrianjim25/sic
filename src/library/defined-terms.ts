@@ -321,8 +321,7 @@ const BETWEEN_SENTENCES = /(?<=\.["”»]?)\s+(?=["“«¿¡(]?\p{Lu})/u;
  */
 export function sweepForDefinitions(body: BuiltBodyOfLaw, language: Language, notDefinitions: readonly NotADefinition[]): Pick<ReadingReport, "uses" | "problems" | "unaccounted"> {
   const numbered = [...body.ruleGroups, ...body.provisions];
-  const usedBy = body.provisions.flatMap((p) => [...termsUsedIn(body, p), ...governedTermsUsedIn(body, p)]);
-  const uses = [...body.definedTerms, ...body.governedTerms].map((term) => ({ term: term.term, provisions: usedBy.filter((t) => t === term).length }));
+  const uses = [...provisionsUsingEach(body)].map(([term, provisions]) => ({ term: term.term, provisions: provisions.length }));
   const used = new Set<NotADefinition>();
   const unaccounted: ReadingReport["unaccounted"] = [];
   for (const n of numbered) {
@@ -339,6 +338,13 @@ export function sweepForDefinitions(body: BuiltBodyOfLaw, language: Language, no
     .filter((e) => !used.has(e))
     .map((e) => `An explained sentence is left out: no sentence of ${body.shortName} ${e.provision} that a defining phrase matches reads "${e.words}".`);
   return { uses, problems, unaccounted };
+}
+
+/** Each defined and governed term, with the provisions whose title or words use it with its meaning there, in the order of the text. */
+export function provisionsUsingEach(body: BuiltBodyOfLaw): Map<DefinedTerm | GovernedTerm, NumberedText[]> {
+  const using = new Map<DefinedTerm | GovernedTerm, NumberedText[]>([...body.definedTerms, ...body.governedTerms].map((term) => [term, []]));
+  for (const p of body.provisions) for (const term of [...termsUsedIn(body, p), ...governedTermsUsedIn(body, p)]) using.get(term)?.push(p);
+  return using;
 }
 
 /**

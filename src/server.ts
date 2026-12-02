@@ -63,6 +63,7 @@ import {
   renderJumpAnswer,
   renderNoSuchBody,
   renderConceptPage,
+  renderTermsPage,
   renderNoSuchConcept,
   renderNotServedAnswer,
   renderOpenedNotice,
@@ -205,6 +206,14 @@ export async function serve(
         const shortName = target.searchParams.get("in") ?? "";
         const page = renderConceptPage(build, additions, shortName, target.searchParams.get("fingerprint") ?? "");
         send(response, page ? 200 : 404, "text/html; charset=utf-8", page ?? renderNoSuchConcept(build, shortName));
+      });
+    } else if (path === "/terms") {
+      void answerOrReportFailure(response, "a terms page", async () => {
+        // The lawyer may have dismissed a concept from another copy of the tool.
+        await additions.refresh();
+        const shortName = target.searchParams.get("in") ?? "";
+        const page = renderTermsPage(build, additions, shortName);
+        send(response, page ? 200 : 404, "text/html; charset=utf-8", page ?? renderNoSuchBody(build, shortName));
       });
     } else if (path === "/provision") {
       openProvision(build, target.searchParams, response);

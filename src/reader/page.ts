@@ -48,7 +48,7 @@ import type { RegisterContents } from "../library/register.ts";
 import { addedNotApprovedOf, flagOf, numberingFingerprintOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
 import { checkQuote, type QuotedPlace } from "../library/quote.ts";
-import { definitionOf, describeWhereItApplies, governedTermsUsedIn, isGoverned, membersOf, mentionsOf, termPlacesIn, termPlacesInTitle, termsUsedIn, type DefinedTerm, type GovernedTerm } from "../library/defined-terms.ts";
+import { definitionOf, describeWhereItApplies, governedTermsUsedIn, isGoverned, membersOf, mentionsOf, provisionsUsingEach, termPlacesIn, termPlacesInTitle, termsUsedIn, type DefinedTerm, type GovernedTerm } from "../library/defined-terms.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import { inferredOn, type Concept, type Quoted } from "../library/inferred.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
@@ -211,6 +211,103 @@ export function renderNoSuchConcept(build: LibraryBuild, shortName: string): str
   return renderPage("Concept", `<p class="nothing-found">The agent's reading has no such concept, or you dismissed it.</p>\n<p><a href="${escapeHtml(back)}">Back to the Reader</a></p>`, registersOf(build), "", "", mastheadOf(build));
 }
 
+/** Where a body of law's terms page is. */
+export function termsHref(shortName: string): string {
+  return `/terms?${new URLSearchParams({ in: shortName }).toString()}`;
+}
+
+/**
+ * A body of law's terms page (issue #162): its defined terms, then its
+ * governed terms and concepts, labelled as the agent's reading, then the
+ * sentences the sweep found that look like definitions and are not declared.
+ * Each term has its provision, where it applies, its definition or its
+ * governing provision's opening words with their superseded notice, and the
+ * provisions that use it. Undefined when the Library does not hold the body.
+ */
+export function renderTermsPage(build: LibraryBuild, additions: Additions, shortName: string): string | undefined {
+  if (!holdsBody(build, shortName)) return undefined;
+  const page = (content: string) => renderPage("Terms", content, registersOf(build), "", "", mastheadOf(build, shortName));
+  const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
+  const body = servedBodiesOf(build).find((b) => b.shortName === shortName);
+  const first = firstBodyOf(build);
+  if (!report || !body) return page(`<p class="nothing-found">${escapeHtml(notServedReason(build, shortName) ?? "")}</p>\n${backToReader}`);
+  const notices = supersededNoticesOf(build);
+  const numbered = [...body.ruleGroups, ...body.provisions];
+  const link = (n: NumberedText) => `<a href="${escapeHtml(cardHref(n.address, first))}">${escapeHtml(`${body.provisionWord} ${n.address.number}`)}</a>`;
+  const using = provisionsUsingEach(body);
+  const usedIn = (term: DefinedTerm | GovernedTerm) => `<p class="used-in">Used in ${(using.get(term) ?? []).map(link).join(", ") || "no provision"}</p>`;
+  const noneIfEmpty = (items: string[]) => (items.length > 0 ? items.join("\n") : `<li>None.</li>`);
+
+  const defined = body.definedTerms.flatMap((term) => {
+    const definition = definitionOf(body, term);
+    if (!definition) return [];
+    const { source, paragraphs } = definition;
+    const words = paragraphs.map((p) => `<div class="depth-${Math.min(p.depth, MAX_DEPTH)}">${escapeHtml(p.words)}</div>`).join("\n");
+    return [
+      `<li class="term" data-term="${escapeHtml(term.term)}"><span class="term">${escapeHtml(term.term)}</span> <span class="defined-in">defined in ${link(source)}, ${escapeHtml(describeWhereItApplies(term, `${body.provisionWord} ${source.address.number}`))}</span>
+${notices.get(formatIdentity(source.identity)) ?? ""}<div class="definition-words">
+${words}
+</div>
+${usedIn(term)}</li>`,
+    ];
+  });
+  const governed = body.governedTerms.map((term) => {
+    const governing = term.governedBy.flatMap((identity) => numbered.find((n) => formatIdentity(n.identity) === formatIdentity(identity)) ?? []);
+    const words = governing
+      .map((g) => {
+        // A rule group with no words of its own opens with its first member's, as on its card.
+        const from = g.text.length > 0 ? g : membersOf(body, g)[0];
+        const opening = from?.text[0];
+        const notice = [g, ...(from && from !== g ? [from] : [])].map((n) => notices.get(formatIdentity(n.identity)) ?? "").join("");
+        return `<div class="governing-words"><span class="governing-title">${escapeHtml(g.title)}</span>${opening ? ` ${escapeHtml(openingWords(opening.words))}` : ""}</div>${notice}`;
+      })
+      .join("\n");
+    return `<li class="term" data-term="${escapeHtml(term.term)}"><span class="term">${escapeHtml(term.term)}</span> <span class="governed-by">governed by ${governing.map(link).join(" and ")}, as an agent reads it</span>
+${words}
+${usedIn(term)}</li>`;
+  });
+  const concepts = body.concepts
+    .filter((c) => !additions.isDismissed(shortName, c.fingerprint))
+    .map((c) => `<li><a href="${escapeHtml(conceptHref(shortName, c))}">${escapeHtml(c.name)}</a> <span class="description">${escapeHtml(c.description)}</span></li>`);
+  const unaccounted = (report.reading?.unaccounted ?? []).map(({ provision, words }) => {
+    const n = numbered.find((x) => formatAddress(x.address) === provision);
+    // The sentence is the provision's words, so their superseded notice goes with them, as on its card.
+    return `<li>${n ? link(n) : escapeHtml(provision)} <q>${escapeHtml(words)}</q>${n ? (notices.get(formatIdentity(n.identity)) ?? "") : ""}</li>`;
+  });
+
+  const reading = report.reading;
+  const title = escapeHtml(body.title);
+  const whose =
+    reading?.refused !== undefined
+      ? `The agent's reading of ${title} is refused, so it has no terms. ${escapeHtml(reading.refused)}`
+      : reading?.written
+        ? `From the agent's reading, written by ${escapeHtml(reading.written.by)} on ${escapeHtml(reading.written.on)}. Every term is checked against the text at each build.`
+        : `${title} has no agent's reading, so it has no terms.`;
+  return page(`<section class="terms-page">
+<h1>Terms: ${title}</h1>
+<p class="reading-line">${whose}</p>
+<h2>Defined terms</h2>
+<ul class="terms defined-terms">
+${noneIfEmpty(defined)}
+</ul>
+<div class="agents-reading" data-whose="agent">
+<h2>Governed terms <span class="whose">an agent's reading, not the text</span></h2>
+<ul class="terms governed-terms">
+${noneIfEmpty(governed)}
+</ul>
+<h2>Concepts <span class="whose">an agent's reading, not the text</span></h2>
+<ul class="concepts">
+${noneIfEmpty(concepts)}
+</ul>
+</div>
+<h2>Sentences that look like definitions and are not declared</h2>
+<ul class="unaccounted">
+${noneIfEmpty(unaccounted)}
+</ul>
+<p><a href="${escapeHtml(readerHref(shortName, first))}">Back to ${title}</a></p>
+</section>`);
+}
+
 /** The answer to a page asked for a body of law the Library does not hold: said plainly, with no nearest guess. */
 export function renderNoSuchBody(build: LibraryBuild, shortName: string): string {
   return renderPage("Reader", `<p class="nothing-found">${noSuchBody(build, shortName)}</p>\n${backToReader}`, registersOf(build), "", "", mastheadOf(build));
@@ -291,8 +388,8 @@ export function cardHref(address: Address, first: string | undefined, fields: [s
 
 /**
  * The rail: every body of law the Library holds, each a link to its page, one
- * whose text is not served with the reason; and under the one being read, its
- * outermost units of structure, such as the Rules' chapters, each a link to
+ * whose text is not served with the reason; and under the one being read, a
+ * link to its terms page and its outermost units of structure, such as the Rules' chapters, each a link to
  * its heading.
  */
 function renderRail({ checkReport }: LibraryBuild, served: BuiltBodyOfLaw[], reading: string | undefined, first: string | undefined): string {
@@ -301,7 +398,7 @@ function renderRail({ checkReport }: LibraryBuild, served: BuiltBodyOfLaw[], rea
     const current = report.shortName === reading;
     const name = `<a href="${escapeHtml(readerHref(report.shortName, first))}"${current ? ` aria-current="page"` : ""}>${escapeHtml(report.title)}</a>`;
     const note = body ? "" : `\n<p class="rail-note">No text of this body of law is served. ${escapeHtml(report.problem ?? "Its base text was not checked.")}</p>`;
-    const chapters = body && current ? `\n${renderChapters(body)}` : "";
+    const chapters = body && current ? `\n<a class="rail-terms" href="${escapeHtml(termsHref(body.shortName))}">Terms</a>\n${renderChapters(body)}` : "";
     return `<li class="rail-body${current ? " current" : ""}">${name}${note}${chapters}</li>`;
   });
   return `<nav class="rail" aria-label="Bodies of law and chapters">\n<ul>\n${items.join("\n")}\n</ul>\n</nav>`;

@@ -32,7 +32,7 @@ import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
 import { citeNotHeld, findByCite } from "../library/second-cite.ts";
 import { checkQuote } from "../library/quote.ts";
-import { definitionOf, describeWhereItApplies, governedTermsUsedIn, membersOf, mentionsOf, termsUsedIn } from "../library/defined-terms.ts";
+import { definitionOf, describeWhereItApplies, governedTermsUsedIn, membersOf, mentionsOf, provisionsUsingEach, termsUsedIn, type DefinedTerm, type GovernedTerm, type ReadingReport } from "../library/defined-terms.ts";
 import { inferredOn, type Quoted } from "../library/inferred.ts";
 import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
@@ -53,7 +53,7 @@ Rules for every answer that uses it:
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
 - A fetched provision lists the defined terms its words use: words the body of law itself gives a meaning to, each with its definition in the defining provision's own words. Read the provision's words in that sense. A definition is the words of the provision that defines it: quote it as that provision's, with its own address.
-- A fetched provision may carry an agentsReading: concepts it is placed under and meanings read into its words, each resting on quoted words. It is an agent's inference, not the text of the law and not the lawyer's: use it to find provisions, and never quote or cite it as the law. It also carries governedTerms: phrases an agent reads as governed by a provision, each with that governing provision, and, for a governing provision, mentionedIn: the provisions that use its terms by name. Never say the text names a governing provision.
+- A fetched provision may carry an agentsReading: concepts it is placed under and meanings read into its words, each resting on quoted words. It is an agent's inference, not the text of the law and not the lawyer's: use it to find provisions, and never quote or cite it as the law. It also carries governedTerms: phrases an agent reads as governed by a provision, each with that governing provision, and, for a governing provision, mentionedIn: the provisions that use its terms by name. Never say the text names a governing provision. list_terms gives a body of law's defined terms, and its governed terms and concepts as an agent's reading, each with the provisions that use it or are under it.
 - A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
 - You may leave a suggestion with leave_suggestion: a case for the lawyer to consider on a provision or rule group, or an also-read link from one provision or rule group to another. Before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion. Suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener. Say in one line why it matters to that provision. For an also-read link, say in one line why the lawyer should read the two together. A suggestion is not an addition: the lawyer decides on it in the Reader, and you will not see it again. What the lawyer accepts comes back only as one of the lawyer's own additions: a pinned case, or an also-read link.
@@ -191,6 +191,17 @@ class AgentLibrary {
       },
       ({ body_of_law, chapter }) => answers.provisions(body_of_law, chapter),
     );
+    server.registerTool(
+      "list_terms",
+      {
+        title: "List a body of law's terms",
+        description:
+          "A body of law's defined terms, each with its defining provision, where it applies, its definition in that provision's own words and the provisions that use it; and, marked as an agent's reading, its governed terms, each with its governing provision and the provisions that use it, and its concepts, each with the provisions under it.",
+        inputSchema: { body_of_law: z.string().describe('The body of law\'s short name: "rpc".') },
+        annotations: READ_ONLY,
+      },
+      ({ body_of_law }) => answers.terms(body_of_law),
+    );
     // Every field but the kind is checked by the tool itself, so a suggestion missing one is refused with a plain reason.
     const field = (description: string) => z.string().optional().describe(description);
     // A very long address makes the inciso pattern in provision() slow; no address is near 200 characters.
@@ -283,6 +294,11 @@ class AgentLibrary {
   inTextOrder(body: BuiltBodyOfLaw): (NumberedText | AddedNotApproved)[] {
     const register = registerOf(this.build, body.shortName);
     return register ? inTextOrder(body, register) : [...body.provisions];
+  }
+
+  /** What the build did with a body of law's agent's reading. */
+  readingOf(shortName: string): ReadingReport | undefined {
+    return this.build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName)?.reading;
   }
 
   notServed(): { shortName: string; title: string; problem: string }[] {
@@ -600,6 +616,36 @@ class Answers {
   }
 
   /**
+   * A body of law's terms (issue #162), with the same facts as its terms
+   * page: the defined terms, then the governed terms and concepts in a field
+   * marked as an agent's reading. A provision whose words are not current is
+   * not listed as using a term.
+   */
+  terms(shortName: string): CallToolResult {
+    const body = this.bodyNamed(shortName);
+    if (!body) return this.noBody(shortName);
+    const reading = this.library.readingOf(body.shortName);
+    const using = provisionsUsingEach(body);
+    const usedIn = (term: DefinedTerm | GovernedTerm) => (using.get(term) ?? []).filter((p) => this.withheld(body, p) === undefined).map((p) => formatAddress(p.address));
+    const concepts = body.concepts.filter((c) => !this.library.isDismissed(body.shortName, c.fingerprint));
+    return json({
+      bodyOfLaw: body.title,
+      ...(reading?.refused !== undefined
+        ? { statement: `The agent's reading of ${body.title} is refused, so it has no terms. ${reading.refused}` }
+        : reading?.written === undefined
+          ? { statement: `${body.title} has no agent's reading, so it has no defined terms, governed terms or concepts.` }
+          : {}),
+      definedTerms: body.definedTerms.flatMap((term) => this.definedTerm(body, term, true).map((d) => ({ ...d, usedIn: usedIn(term) }))),
+      agentsReading: {
+        whose: AGENTS_READING_SAYS,
+        governedTerms: body.governedTerms.map((term) => ({ term: term.term, governedBy: this.governing(body, term, true), usedIn: usedIn(term) })),
+        concepts: concepts.map((c) => ({ name: c.name, description: c.description, provisions: c.provisions.map((q) => ({ address: this.addressOf(q), restsOn: q.quote })) })),
+      },
+      register: this.registerLine(body),
+    });
+  }
+
+  /**
    * The concepts a provision is under and the meanings read into its words
    * (issue #163), in a field of their own marked as an agent's reading, never
    * inside its words; with the governed terms and mentions (issue #161) when
@@ -609,14 +655,10 @@ class Answers {
     const { concepts, impliedMeanings } = inferredOn(body, numbered, (fingerprint) => this.library.isDismissed(body.shortName, fingerprint));
     const { governedTerms, mentionedIn } = this.governedReading(body, numbered, superseded);
     if (concepts.length + impliedMeanings.length + governedTerms.length + mentionedIn.length === 0) return {};
-    const addressOf = (q: Quoted) => {
-      const held = this.library.withIdentity(formatIdentity(q.identity));
-      return held ? formatAddress(held.numbered.address) : formatIdentity(q.identity);
-    };
     return {
       agentsReading: {
         whose: AGENTS_READING_SAYS,
-        concepts: concepts.map((c) => ({ name: c.name, description: c.description, provisions: c.provisions.map((q) => ({ address: addressOf(q), restsOn: q.quote })) })),
+        concepts: concepts.map((c) => ({ name: c.name, description: c.description, provisions: c.provisions.map((q) => ({ address: this.addressOf(q), restsOn: q.quote })) })),
         impliedMeanings: impliedMeanings.map((m) => ({
           words: m.words,
           meaning: m.meaning,
@@ -731,25 +773,32 @@ class Answers {
         })
       : [];
     const terms = [...new Set([numbered, ...members].flatMap((n) => termsUsedIn(body, n)))];
-    return terms.flatMap((term) => {
-      const definition = definitionOf(body, term);
-      if (!definition) return [];
-      const { source, paragraphs } = definition;
-      const definedIn = formatAddress(source.address);
-      const withheld = this.withheld(body, source);
-      return [
-        {
-          term: term.term,
-          definedIn,
-          appliesIn: describeWhereItApplies(term, definedIn),
-          readerLink: this.linkTo(source),
-          definition: withheld
-            ? null
-            : paragraphs.map((p) => ({ ...(p.inciso === undefined ? {} : { inciso: p.inciso }), depth: p.depth, words: p.words })),
-          ...(withheld ? { wordingWithheld: withheld } : {}),
-        },
-      ];
-    });
+    return terms.flatMap((term) => this.definedTerm(body, term));
+  }
+
+  /**
+   * A defined term with its definition in the defining provision's own words, withheld with the reason when they are not current; none without a definition.
+   * `withStatus` adds the defining provision's text status, for an answer that does not already give it.
+   */
+  private definedTerm(body: BuiltBodyOfLaw, term: DefinedTerm, withStatus = false) {
+    const definition = definitionOf(body, term);
+    if (!definition) return [];
+    const { source, paragraphs } = definition;
+    const definedIn = formatAddress(source.address);
+    const withheld = this.withheld(body, source);
+    return [
+      {
+        term: term.term,
+        definedIn,
+        appliesIn: describeWhereItApplies(term, definedIn),
+        readerLink: this.linkTo(source),
+        definition: withheld
+          ? null
+          : paragraphs.map((p) => ({ ...(p.inciso === undefined ? {} : { inciso: p.inciso }), depth: p.depth, words: p.words })),
+        ...(withheld ? { wordingWithheld: withheld } : {}),
+        ...(withStatus ? { textStatus: this.textStatus(body, source) } : {}),
+      },
+    ];
   }
 
   /**
@@ -764,20 +813,28 @@ class Answers {
     const members = membersOf(body, numbered).filter(current);
     const terms = superseded ? [] : [...new Set([numbered, ...members].flatMap((n) => governedTermsUsedIn(body, n)))];
     return {
-      governedTerms: terms.map((term) => ({
-        term: term.term,
-        governedBy: term.governedBy.flatMap((identity) => {
-          const governing = [...body.ruleGroups, ...body.provisions].find((n) => formatIdentity(n.identity) === formatIdentity(identity));
-          if (!governing) return [];
-          // A title is the provision's words too: withheld, with the reason, when they are not current.
-          const withheld = this.withheld(body, governing);
-          return [{ address: formatAddress(governing.address), title: withheld ? null : governing.title, readerLink: this.linkTo(governing), ...(withheld ? { wordingWithheld: withheld } : {}) }];
-        }),
-      })),
+      governedTerms: terms.map((term) => ({ term: term.term, governedBy: this.governing(body, term) })),
       mentionedIn: mentionsOf(body, numbered)
         .map(({ term, provisions }) => ({ term: term.term, provisions: provisions.filter(current).map((p) => formatAddress(p.address)) }))
         .filter((m) => m.provisions.length > 0),
     };
+  }
+
+  /** Each provision or rule group governing a term, with its title and Reader link; with its text status when `withStatus` is set. */
+  private governing(body: BuiltBodyOfLaw, term: GovernedTerm, withStatus = false) {
+    return term.governedBy.flatMap((identity) => {
+      const governing = [...body.ruleGroups, ...body.provisions].find((n) => formatIdentity(n.identity) === formatIdentity(identity));
+      if (!governing) return [];
+      // A title is the provision's words too: withheld, with the reason, when they are not current.
+      const withheld = this.withheld(body, governing);
+      return [{ address: formatAddress(governing.address), title: withheld ? null : governing.title, readerLink: this.linkTo(governing), ...(withheld ? { wordingWithheld: withheld } : {}), ...(withStatus ? { textStatus: this.textStatus(body, governing) } : {}) }];
+    });
+  }
+
+  /** Where a quote of the agent's reading is, by its provision's address today. */
+  private addressOf(q: Quoted): string {
+    const held = this.library.withIdentity(formatIdentity(q.identity));
+    return held ? formatAddress(held.numbered.address) : formatIdentity(q.identity);
   }
 
   /** The lawyer's also-read links from a provision, each naming the provision it leads to as it is numbered today, and the lawyer's note on it. */
