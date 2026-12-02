@@ -81,6 +81,7 @@ const STYLESHEET = new URL("./reader/reader.css", import.meta.url);
 const SCRIPT = new URL("./reader/reader.js", import.meta.url);
 /** The module the Reader's script loads to decide which card the side panel shows (issue #26). */
 const SIDE_PANEL_SCRIPT = new URL("./reader/side-panel.js", import.meta.url);
+const REGISTERS_SEEN_SCRIPT = new URL("./reader/registers-seen.js", import.meta.url);
 
 export interface ServingTool {
   server: Server;
@@ -133,6 +134,7 @@ export async function serve(
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
   const sidePanelScript = await readFile(SIDE_PANEL_SCRIPT, "utf8");
+  const registersSeenScript = await readFile(REGISTERS_SEEN_SCRIPT, "utf8");
   const answerAgentRequest = agentAccess(build, watch, additions, suggestions);
   const numbering = numberingFingerprintOf(build);
   // The page check of each body of law under review, and the lawyer's marks, for as long as the tool runs (issue #89).
@@ -300,6 +302,8 @@ export async function serve(
       send(response, 200, "text/javascript; charset=utf-8", script);
     } else if (path === "/side-panel.js") {
       send(response, 200, "text/javascript; charset=utf-8", sidePanelScript);
+    } else if (path === "/registers-seen.js") {
+      send(response, 200, "text/javascript; charset=utf-8", registersSeenScript);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
     }
