@@ -153,8 +153,8 @@ export function addedNotApprovedOf(body: BuiltBodyOfLaw, register: RegisterConte
 
 /**
  * A body of law in the order of its text: each rule group just before its
- * first member, and each provision added without approval just after the one
- * it follows, which may itself be one so added.
+ * first member, and each provision added without approval just after the
+ * provision or rule group it follows, which may itself be one so added.
  */
 export function inTextOrder(body: BuiltBodyOfLaw, register: RegisterContents): (NumberedText | AddedNotApproved)[] {
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
@@ -168,7 +168,10 @@ export function inTextOrder(body: BuiltBodyOfLaw, register: RegisterContents): (
   };
   for (const provision of body.provisions) {
     const group = groupStartingAt.get(provision.address.number);
-    if (group) order.push(group);
+    if (group) {
+      order.push(group);
+      follow(formatIdentity(group.identity));
+    }
     order.push(provision);
     follow(formatIdentity(provision.identity));
   }

@@ -189,8 +189,9 @@ test("words far longer than any cite reach nothing, at once, by jump or by agent
   const started = Date.now();
   // A jump's words come in its address, which the Reader takes only so long.
   assert.equal((await jump(long(600), "huertos")).status, 404);
-  assert.match(said(await call("get_provision", { address: long(20_000) })), /^No provision or rule group has the address/u);
-  assert.match(said(await call("check_quote", { address: long(20_000), words: "Junta" })), /No words were checked\.$/u);
+  // An agent's address over 200 characters is refused before it is read.
+  assert.match(said(await call("get_provision", { address: long(20_000) })), /expected string to have <=200 characters/u);
+  assert.match(said(await call("check_quote", { address: long(20_000), words: "Junta" })), /expected string to have <=200 characters/u);
   assert.ok(Date.now() - started < 5_000, `answered in ${Date.now() - started} ms`);
 });
 
