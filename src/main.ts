@@ -10,7 +10,7 @@ import { resolve } from "node:path";
 
 import { buildLibrary } from "./library/build.ts";
 import { CHECK_REPORT_FILE, PROVISION_LISTS_FOLDER, writeBuildFiles } from "./library/outputs.ts";
-import { describeRecordReport, reconcileRecord } from "./library/record.ts";
+import { describeRecordReport, RECORD_FILE, reconcileRecord } from "./library/record.ts";
 import { readWatch } from "./library/watch.ts";
 import { AmendmentWatch } from "./library/amendment-watch.ts";
 import { Legislature, LEGISLATURE_OFF, LEGISLATURE_STAND_IN_VARIABLE } from "./library/legislature.ts";
@@ -37,9 +37,18 @@ async function main(args: string[]) {
     if (report.problem !== undefined) console.error(`No text of ${report.shortName} is served: ${report.problem}`);
     for (const problem of report.amendments?.problems ?? []) console.error(`${report.shortName}: ${problem}`);
   }
-  console.log(describeRecordReport(await reconcileRecord(libraryDir, library)));
-  await writeBuildFiles(libraryDir, build);
-  console.log(`The check report is in ${CHECK_REPORT_FILE}, and the list of provisions found is in ${PROVISION_LISTS_FOLDER}/.`);
+  // Neither file is read to serve anything (ADR 0004), so one that cannot be read or written is reported and the Reader is still served.
+  try {
+    console.log(describeRecordReport(await reconcileRecord(libraryDir, library)));
+  } catch (error) {
+    console.error(`The Library record, ${RECORD_FILE}, could not be checked or written: ${messageOf(error)} The Reader is served all the same.`);
+  }
+  try {
+    await writeBuildFiles(libraryDir, build);
+    console.log(`The check report is in ${CHECK_REPORT_FILE}, and the list of provisions found is in ${PROVISION_LISTS_FOLDER}/.`);
+  } catch (error) {
+    console.error(`The check report, ${CHECK_REPORT_FILE}, or the lists in ${PROVISION_LISTS_FOLDER}/ could not be written: ${messageOf(error)} The Reader is served all the same.`);
+  }
 
   const watch = await readWatch(libraryDir, library);
   for (const [shortName, body] of watch) {
@@ -123,3 +132,7 @@ main(process.argv.slice(2)).catch((error) => {
   console.error(error instanceof Error ? `${error.name}: ${error.message}` : error);
   process.exit(1);
 });
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

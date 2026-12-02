@@ -3,13 +3,14 @@
 // tool never reads text to serve from it (ADR 0004); it compares it with the
 // rebuild, reports any provision that differed, and rewrites it.
 
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { formatAddress, formatIdentity } from "./address.ts";
 import type { ProvisionIdentity } from "./address.ts";
 import type { Library } from "./build.ts";
 import { serializeLibrary } from "./build.ts";
+import { writeInPlace } from "./trial.ts";
 
 export const RECORD_FILE = "library.json";
 
@@ -34,7 +35,7 @@ export async function reconcileRecord(libraryDir: string, library: Library): Pro
 
   // Say what differed before the record is overwritten. git keeps the stored version.
   const report: RecordReport = stored === undefined ? { kind: "written" } : compare(stored, library);
-  await writeFile(path, rebuilt);
+  await writeInPlace(path, rebuilt);
   return report;
 }
 

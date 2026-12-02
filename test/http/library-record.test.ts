@@ -3,7 +3,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
@@ -73,4 +73,29 @@ test("a stored record that is not a Library record does not stop the tool, and i
   assert.ok(page.includes(QUORUM), "the Reader serves the rebuild");
   assert.match(tool.output(), /record could not be read as a Library/i);
   assert.equal(await readFile(recordPath, "utf8"), built, "the record is rewritten from the build");
+});
+
+test("a record that cannot be read does not stop the tool: it is reported and the Reader is served", async (t) => {
+  const library = await copyOfFixture();
+  // A folder where the record should be: it can be neither read nor written over.
+  await rm(join(library, "library.json"), { force: true });
+  await mkdir(join(library, "library.json"));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  assert.match(tool.output(), /The Library record, library\.json, could not be checked or written: .* The Reader is served all the same\./);
+  assert.equal((await fetch(tool.url)).status, 200);
+});
+
+test("a link put where the record is is replaced, and what it points to is left as it was", async (t) => {
+  const library = await copyOfFixture();
+  const elsewhere = join(library, "not-the-record.txt");
+  await writeFile(elsewhere, "Not the tool's.\n");
+  await rm(join(library, "library.json"), { force: true });
+  await symlink(elsewhere, join(library, "library.json"));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  assert.equal(await readFile(elsewhere, "utf8"), "Not the tool's.\n");
+  assert.ok((await lstat(join(library, "library.json"))).isFile(), "the record is a file of its own");
 });

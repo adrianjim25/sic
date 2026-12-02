@@ -138,7 +138,7 @@ export async function writeTrialReport(libraryDir: string, trial: TrialBuild): P
  * at that place is replaced, never followed, so whatever it points to is left
  * as it was.
  */
-async function writeInPlace(path: string, contents: string): Promise<void> {
+export async function writeInPlace(path: string, contents: string): Promise<void> {
   const temporary = `${path}.${process.pid}.writing`;
   await rm(temporary, { force: true });
   // "wx" makes a new file, and fails rather than follow a link someone put at that name since.
