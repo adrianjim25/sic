@@ -52,10 +52,11 @@ test("starting the tool writes the check report, with the excluding rules and th
 test("the Reader indents each inciso as the PDF does", async () => {
   const page = await (await fetch(tool.url)).text();
   const card = /<article\b[^>]*data-address="rpc 3\.1"[^>]*>([\s\S]*?)<\/article>/.exec(page)?.[1] ?? "";
-  const paragraphs = [...card.matchAll(/<p\b([^>]*)>([^<]{0,12})/g)].map(([, attributes, start]) => ({
+  // An inciso's label is in a span of its own, which the stylesheet hangs in a column beside the words.
+  const paragraphs = [...card.matchAll(/<p\b([^>]*)>(<span class="inciso">[^<]*<\/span>)?([^<]{0,9})/g)].map(([, attributes, label, start]) => ({
     depth: /class="depth-(\d)"/.exec(attributes)?.[1],
     inciso: /data-inciso="([^"]*)"/.exec(attributes)?.[1],
-    start,
+    start: (label ?? "").replace(/<[^>]*>/g, "") + start,
   }));
   assert.deepEqual(paragraphs, [
     { depth: "0", inciso: "(a)", start: "(a) El Tribu" },
@@ -65,6 +66,7 @@ test("the Reader indents each inciso as the PDF does", async () => {
   ]);
   const css = await (await fetch(new URL("/reader.css", tool.url))).text();
   assert.match(css, /\.depth-1\s*\{[^}]*margin-left/);
+  assert.match(css, /\.inciso\s*\{[^}]*position: absolute/);
 });
 
 test("the check report and the Reader show that the mechanical check passed on the Rules' PDF", async () => {

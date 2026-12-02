@@ -22,9 +22,15 @@ document.addEventListener("click", async (event) => {
     ? new URL(link.getAttribute("href"), location.origin).href
     : card?.querySelector("template.copy-text-content")?.content.textContent ?? "";
   const control = link ?? button;
-  const label = control.textContent;
-  control.textContent = (await copy(text)) ? "Copied" : "Could not copy";
-  setTimeout(() => (control.textContent = label), 1500);
+  // The control's words sit beside its icon, shown only while they say what happened.
+  const words = control.querySelector(".tool-label") ?? control;
+  const label = words.textContent;
+  words.textContent = (await copy(text)) ? "Copied" : "Could not copy";
+  control.dataset.said = "";
+  setTimeout(() => {
+    words.textContent = label;
+    delete control.dataset.said;
+  }, 1500);
 });
 
 /** Puts text on the clipboard; a browser that refuses the clipboard interface gets the older copy command. */
@@ -195,8 +201,8 @@ warnOfOlderRegisters();
 // also-read reasons and its pinned cases. On a screen wide enough to hold the
 // panel beside the page, the script shows the panel of the card at the reading
 // line in #side-panel and hides the cards' own; anywhere else each card's
-// panel stays at its foot. Definitions are collapsed by default; clicking a
-// coloured term opens its definition.
+// panel stays at its foot. Definitions are collapsed at a card's foot and open
+// in the panel beside the page; clicking a marked term opens its definition.
 
 const sidePanel = document.querySelector("#side-panel");
 const roomForPanel = matchMedia("(min-width: 78rem)");
@@ -217,6 +223,7 @@ function follow(card) {
   following = card;
   const own = card?.querySelector(":scope > aside.side-panel");
   sidePanel.replaceChildren(...(own ? [...own.childNodes].map((node) => node.cloneNode(true)) : []));
+  for (const definition of sidePanel.querySelectorAll("details.definition")) definition.open = true;
 }
 
 function placePanel() {

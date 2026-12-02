@@ -1,26 +1,47 @@
 /* The Reader's look. Patterns may follow Lex-Ray; colours, typeface and
-   branding are the tool's own. */
+   branding are the tool's own.
+
+   An annotated code book: the law's words set like print in Charter, the
+   tool's own chrome quiet in the system face, on a 4px rhythm. Colour carries
+   meaning only: green is the tool's (links, selection), rust is what needs the
+   lawyer's attention, violet is the lawyer's own, ochre is an agent's. */
 
 :root {
-  --paper: #fbfaf7;
+  --paper: #faf9f6;
   --card: #ffffff;
   --ink: #1f2328;
-  --muted: #5f6670;
-  --rule: #e3e0d8;
+  --ink-2: #474d55;
+  --muted: #676d75;
+  --rule: rgb(31 35 40 / 0.1);
+  --rule-strong: rgb(31 35 40 / 0.18);
+  --hover: rgb(31 35 40 / 0.04);
   --accent: #2f5d50;
-  --attention: #a3471b;
+  --accent-ink: #ffffff;
+  --attention: #9a4218;
+  --mine: #6b4c9a;
+  --agents: #7a5c0e;
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --print: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #16181b;
-    --card: #1e2125;
+    --card: #1d2024;
     --ink: #e7e5e0;
-    --muted: #a0a6ad;
-    --rule: #33373c;
+    --ink-2: #c3c6c9;
+    --muted: #9aa0a7;
+    --rule: rgb(231 229 224 / 0.09);
+    --rule-strong: rgb(231 229 224 / 0.16);
+    --hover: rgb(231 229 224 / 0.05);
     --accent: #8cc2b0;
+    --accent-ink: #12201b;
     --attention: #f0a070;
+    --mine: #b9a0e0;
+    --agents: #e0c070;
     color-scheme: dark;
   }
 }
@@ -31,574 +52,702 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 17px/1.6 Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif;
+  font: 17px/1.6 var(--print);
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
 }
 
+a { color: var(--accent); text-underline-offset: 2px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+/* Buttons and boxes: one size, one radius, one hairline. A form's own submit is the one filled button. */
+button, input, select, textarea { font: 13px/1.4 var(--ui); color: var(--ink); }
+button, .card-tools a.copy-link, .card-tools a.courtlistener {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 10px;
+  background: var(--card);
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  color: var(--ink-2);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
+}
+button:hover, .card-tools a.copy-link:hover, .card-tools a.courtlistener:hover { background: var(--hover); color: var(--ink); border-color: var(--muted); }
+button:active { transform: scale(0.98); }
+form button[type="submit"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 500; }
+form button[type="submit"]:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); color: var(--accent-ink); }
+/* Removing, dismissing, checking and recording are quiet, never the filled button. */
+form[class^="remove"] button[type="submit"], form.dismiss-suggestion button, form.check-now button, form.record-comparison button, form.open-suggestion button {
+  background: var(--card);
+  border-color: var(--rule-strong);
+  color: var(--ink-2);
+  font-weight: 400;
+}
+form[class^="remove"] button[type="submit"]:hover { color: var(--attention); border-color: var(--attention); background: var(--card); }
+input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea {
+  min-height: 32px;
+  padding: 4px 8px;
+  background: var(--card);
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  transition: border-color 120ms var(--ease);
+}
+textarea { line-height: 1.5; padding: 8px; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.6; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+label { color: var(--ink-2); }
+
+details > summary { cursor: pointer; }
+details > summary:hover { color: var(--ink); }
+
+/* The masthead: the tool's name and where the lawyer is, then the two boxes, then the review link; the registers under them. */
 .masthead {
   position: sticky;
   top: 0;
-  padding: 0.6rem 1.5rem;
-  background: var(--paper);
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  padding: 8px 24px;
+  background: color-mix(in srgb, var(--paper) 92%, transparent);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--rule);
-  font: 600 0.85rem/1.4 system-ui, sans-serif;
-  letter-spacing: 0.02em;
+  font: 500 14px/1.4 var(--ui);
 }
+.masthead a.tool { color: var(--ink); text-decoration: none; font-weight: 600; }
 .masthead .place { color: var(--muted); font-weight: 400; }
-.masthead .review-link { color: var(--accent); font-weight: 400; }
+.masthead .place::before { content: "/"; margin-right: 8px; color: var(--rule-strong); }
+.masthead form { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; color: var(--muted); }
+.masthead form label { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.masthead form.jump { margin-left: auto; }
+.masthead input[name="to"] { width: 80px; }
+.masthead input[name="q"] { width: 224px; }
+.masthead form.search select { max-width: 360px; margin: 0; }
+.masthead .review-link { color: var(--accent); font-weight: 500; text-decoration: none; }
+.masthead .review-link:hover { text-decoration: underline; }
+.masthead .registers {
+  flex-basis: 100%;
+  margin: 0;
+  font: 400 12px/1.5 var(--ui);
+  color: var(--muted);
+}
+.masthead .register + .register::before { content: " · "; }
+.masthead .register.older { color: var(--attention); font-weight: 600; }
 
 main {
   max-width: 46rem;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 4rem;
+  padding: 32px 20px 96px;
 }
 
-h1 { font-size: 1.6rem; line-height: 1.25; margin: 1rem 0 1.5rem; }
+h1 { margin: 8px 0 24px; font: 500 30px/1.2 var(--print); letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font: 500 22px/1.3 var(--print); margin: 40px 0 12px; }
 
+/* A structure heading, in the base text's own words (often in capitals, as the book prints them). A chapter
+   opens like a chapter in the book: centred, its number small above its name; the parts within it sit left. */
 h2.structure {
-  margin: 2.25rem 0 0.75rem;
-  font: 600 0.8rem/1.4 system-ui, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
+  margin: 40px 0 16px;
+  font: 500 15px/1.4 var(--print);
+  color: var(--ink-2);
+  letter-spacing: 0.02em;
 }
-h2.structure.depth-0 { color: var(--accent); font-size: 0.85rem; }
-h2.structure .name { text-transform: none; letter-spacing: 0; font-weight: 400; }
+h2.structure .level { color: var(--accent); margin-right: 8px; font: 600 13px/1.4 var(--ui); letter-spacing: 0; }
+h2.structure .name { font-weight: 500; }
+h2.structure.depth-0 { margin: 64px 0 24px; text-align: center; font-size: 20px; line-height: 1.35; color: var(--ink); text-wrap: balance; }
+h2.structure.depth-0 .level { display: block; margin: 0 0 4px; }
 
+/* The card: a provision's heading and tools, then the law's words, set like print. */
 .provision {
   background: var(--card);
   border: 1px solid var(--rule);
-  border-radius: 6px;
-  padding: 1rem 1.25rem;
-  margin: 0 0 1rem;
+  border-radius: 12px;
+  padding: 20px 24px;
+  margin: 0 0 16px;
 }
-.provision h3, .rule-group h3 { margin: 0 0 0.5rem; font-size: 1.05rem; line-height: 1.35; }
-.provision h3 .number, .rule-group h3 .number { color: var(--accent); margin-right: 0.35rem; }
-.text p { margin: 0 0 0.6rem; }
+.provision h3, .rule-group h3 { margin: 0; font: 600 18px/1.35 var(--print); text-wrap: balance; }
+.provision h3 .number, .rule-group h3 .number { color: var(--accent); margin-right: 8px; }
+.text { font-size: 18px; line-height: 1.65; }
+.text p { margin: 0 0 12px; }
 .provision .text p:last-child { margin-bottom: 0; }
 
 /* Paragraphs indented as the original indents them, in steps. */
-.text p.depth-1 { margin-left: 1.75rem; }
-.text p.depth-2 { margin-left: 3.5rem; }
-.text p.depth-3 { margin-left: 5.25rem; }
-.text p.depth-4 { margin-left: 7rem; }
+.text p.depth-1 { margin-left: 44px; }
+.text p.depth-2 { margin-left: 88px; }
+.text p.depth-3 { margin-left: 132px; }
+.text p.depth-4 { margin-left: 176px; }
+/* An inciso's label hangs in a column to the left of its words, so every line of the words starts on one edge. */
+.text p:has(> .inciso) { position: relative; padding-left: 44px; }
+.text p > .inciso { position: absolute; left: 0; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
-.rule-group { margin: 1.5rem 0 0.75rem; }
-/* A rule group's members, each a link to its card. */
-.rule-group > .label { margin: 0.5rem 0 0; font: 600 0.72rem/1.5 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
-.rule-group ul.members { margin: 0.2rem 0 0; padding-left: 1.1rem; font: 0.9rem/1.5 system-ui, sans-serif; }
+/* A quiet small label, in sentence case, above a list of the tool's. */
+.rule-group > .label,
+.compilers-notes .label,
+.compilers-note .label,
+.referred-to-by .label,
+.referred-to-as-a-whole .label,
+aside.side-panel .label,
+.side-panel-following .label {
+  font: 600 12px/1.5 var(--ui);
+  color: var(--muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.rule-group { margin: 32px 0 16px; padding: 0 4px; }
+.rule-group > .label { margin: 12px 0 0; }
+.rule-group ul.members { margin: 4px 0 0; padding-left: 20px; font: 14px/1.6 var(--ui); }
 .rule-group ul.members a { color: var(--accent); }
-.rule-group ul.members p.superseded { margin: 0.15rem 0 0.4rem; font-size: 0.8rem; }
-.referred-to-by .whole-rule-mark { font-size: 0.75rem; }
+.rule-group ul.members .title { color: var(--ink-2); }
+.rule-group ul.members p.superseded { margin: 4px 0 8px; font-size: 13px; }
+.referred-to-by .whole-rule-mark { font-size: 12px; }
 
 .front-matter, .compilers-notes {
-  color: var(--muted);
-  font-size: 0.9rem;
-  border-left: 3px solid var(--rule);
-  padding-left: 1rem;
-  margin: 0 0 1.5rem;
+  color: var(--ink-2);
+  font-size: 15px;
+  line-height: 1.6;
+  border-left: 2px solid var(--rule-strong);
+  padding-left: 16px;
+  margin: 0 0 24px;
 }
-.compilers-notes .label { font: 600 0.75rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
+.front-matter p, .compilers-notes p { margin: 0 0 8px; }
 /* The second cite a provision's heading prints, under the heading. */
-.second-cite { margin: 0.1rem 0 0; font: 0.8rem/1.4 system-ui, sans-serif; color: var(--muted); }
-.second-cite .label { font-weight: 600; margin-right: 0.3rem; }
+.second-cite { flex-basis: 100%; margin: 0; font: 13px/1.4 var(--ui); color: var(--muted); }
+.second-cite .label { font-weight: 600; margin-right: 4px; }
 /* A compiler's note kept with a provision, on its card below the text. */
-.compilers-note { color: var(--muted); font-size: 0.85rem; border-left: 3px solid var(--rule); padding-left: 0.75rem; margin: 0.75rem 0; }
-.compilers-note p { margin: 0.2rem 0; }
-.compilers-note .label { font: 600 0.7rem/1.4 system-ui, sans-serif; text-transform: uppercase; letter-spacing: 0.06em; }
+.compilers-note { color: var(--ink-2); font-size: 15px; border-left: 2px solid var(--rule-strong); padding-left: 12px; margin: 16px 0 0; }
+.compilers-note p { margin: 4px 0; }
 
 .empty { color: var(--muted); }
 
-/* When the mechanical check last ran, under each body of law's title; and why a body of law is not served. */
-p.check {
-  margin: -1rem 0 1.5rem;
-  font: 0.8rem/1.4 system-ui, sans-serif;
+/* The opening of a body of law: what its text rests on, then when it was last checked. */
+.body-status {
+  margin: 0 0 16px;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 16px;
+  font: 14px/1.5 var(--ui);
+}
+.body-status dt { color: var(--muted); }
+.body-status dd { margin: 0; color: var(--ink-2); }
+p.check, p.watch, p.watch-running, p.watch-last {
+  margin: 0 0 8px;
+  font: 13px/1.5 var(--ui);
   color: var(--muted);
 }
+form.check-now { margin: 0 0 24px; }
 .not-served .problem {
-  padding: 0.75rem 1rem;
+  padding: 12px 16px;
   border: 1px solid var(--rule);
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--attention);
+  border-radius: 0 8px 8px 0;
   background: var(--card);
-  font: 0.9rem/1.5 system-ui, sans-serif;
+  font: 14px/1.5 var(--ui);
   overflow-wrap: anywhere;
 }
 
-/* The amendments checked through date, and what the watch's file could not give. */
-p.watch {
-  margin: -1rem 0 1.5rem;
-  font: 0.8rem/1.4 system-ui, sans-serif;
-  color: var(--muted);
+/* A notice that asks for the lawyer's attention: a rust rule at its left, on a faint rust wash. */
+details.watch-notices,
+.body-of-law > p.problem,
+details.official-page .page-problem,
+.provision p.superseded, .rule-group p.superseded, .peek p.superseded, .result p.superseded,
+.provision p.left-behind, .rule-group p.left-behind, main > p.opened-notice {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--attention);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--attention) 6%, var(--card));
+  color: var(--ink);
+  font: 14px/1.5 var(--ui);
 }
-p.check + p.watch { margin-top: -1.25rem; }
-/* The amendment watch at work: checking now, when it last checked, "check now", and the notices of new measures (issue #27). */
-p.watch-running,
-p.watch-last {
-  margin: -1rem 0 0.5rem;
-  font: 0.8rem/1.4 system-ui, sans-serif;
-  color: var(--muted);
-}
-form.check-now { margin: 0 0 1.5rem; font: 0.8rem/1.4 system-ui, sans-serif; }
-details.watch-notices {
-  margin: 0 0 1.5rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--attention);
-  background: var(--card);
-  font: 0.85rem/1.5 system-ui, sans-serif;
-}
-details.watch-notices > summary { color: var(--attention); font-weight: 600; cursor: pointer; }
-details.watch-notices li { margin: 0.35rem 0; }
-.body-of-law > p.problem {
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--attention);
-  background: var(--card);
-  font: 0.85rem/1.5 system-ui, sans-serif;
-}
+.provision p.superseded, .rule-group p.superseded, .provision p.left-behind, .rule-group p.left-behind { margin: 12px 0; }
+details.watch-notices { margin: 0 0 32px; }
+details.watch-notices > summary { color: var(--attention); font-weight: 600; }
+details.watch-notices > p { margin: 8px 0; color: var(--ink-2); }
+details.watch-notices ul { margin: 8px 0 4px; padding-left: 20px; }
+details.watch-notices li { margin: 0 0 8px; }
+details.watch-notices q { color: var(--ink-2); }
 
 /* A card's header: its heading, then the status mark, copy link and copy text. */
-.card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; margin-bottom: 0.5rem; }
-.card-head h3 { flex: 1 1 18rem; margin: 0; }
-.card-tools { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; font: 0.75rem/1.4 system-ui, sans-serif; }
+.card-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; margin-bottom: 16px; }
+.card-head h3 { flex: 1 1 18rem; padding-top: 2px; }
+.card-head .second-cite { order: 1; }
+.card-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; font: 12px/1.4 var(--ui); }
 .card-tools a.copy-link, .card-tools button.copy-text, .card-tools a.courtlistener {
-  color: var(--muted);
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border-color: transparent;
   background: none;
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  padding: 0.1rem 0.45rem;
-  font: inherit;
-  text-decoration: none;
-  cursor: pointer;
+  color: var(--muted);
+  font: 12px/1.4 var(--ui);
 }
-.card-tools a.copy-link:hover, .card-tools button.copy-text:hover, .card-tools a.courtlistener:hover { color: var(--ink); border-color: var(--muted); }
+.card-tools a.copy-link:hover, .card-tools button.copy-text:hover, .card-tools a.courtlistener:hover { background: var(--hover); border-color: transparent; color: var(--ink); }
+.icon { flex: none; }
+/* A tool's words are its tooltip and are read aloud; they show only while they say what just happened. */
+.tool-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+[data-said] > .tool-label { position: static; width: auto; height: auto; clip-path: none; }
+[data-said] { color: var(--accent) !important; }
 
-/* The status mark: a dot and a word, which open to what is vouched for. */
+/* The status mark: a dot and a word, which open to what is vouched for. The card's one coloured signal. */
 details.status { position: relative; }
+.card-tools details.status > summary { justify-content: center; min-width: 28px; min-height: 28px; padding: 0; }
+.card-tools details.status > summary:hover { background: var(--hover); }
+.card-tools details.status[open] > .status-panel { left: auto; right: 0; }
+details.status[data-status] .tool-label { position: static; width: auto; height: auto; clip-path: none; }
+.card-tools details.status[data-status="clear"] .tool-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+/* A provision whose words may not be current: a rust rule down the card and a band under its heading. */
+.provision:is([data-mark="superseded"], [data-mark="new-law"], [data-mark="attention"]) { box-shadow: inset 3px 0 0 var(--attention); }
+.status-band {
+  margin: -4px -24px 16px;
+  padding: 6px 24px;
+  background: color-mix(in srgb, var(--attention) 8%, var(--card));
+  border-top: 1px solid color-mix(in srgb, var(--attention) 16%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--attention) 16%, transparent);
+  font: 13px/1.4 var(--ui);
+}
+/* Words applied by hand from a later law are current: their band is the tool's, not a warning. */
+.provision[data-mark="hand-applied"] .status-band {
+  background: color-mix(in srgb, var(--accent) 7%, var(--card));
+  border-color: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.provision[data-mark="hand-applied"] details.status > summary { color: var(--accent); }
+.provision[data-mark="hand-applied"] details.status > summary::before { border-color: var(--accent); background: var(--accent); }
 details.status > summary {
   list-style: none;
-  cursor: pointer;
-  padding: 0.1rem 0.45rem;
-  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 0 8px 0 0;
+  border-radius: 6px;
   color: var(--muted);
 }
 details.status > summary::-webkit-details-marker { display: none; }
 details.status > summary::before {
   content: "";
-  display: inline-block;
-  width: 0.55rem;
-  height: 0.55rem;
-  margin-right: 0.35rem;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   border: 1.5px solid var(--muted);
 }
-details.status[data-status="attention"] > summary { color: var(--attention); font-weight: 600; }
-details.status[data-status="attention"] > summary::before { background: var(--attention); border-color: var(--attention); }
+details.status[data-status="attention"] > summary,
+details.status[data-status="superseded"] > summary,
+details.status[data-status="new-law"] > summary { color: var(--attention); font-weight: 600; }
+details.status[data-status="attention"] > summary::before,
+details.status[data-status="superseded"] > summary::before,
+details.status[data-status="new-law"] > summary::before { background: var(--attention); border-color: var(--attention); }
 details.status[open] > .status-panel {
   /* It opens rightwards, over the card, clear of the chapter rail on the left. */
   position: absolute;
   left: 0;
   z-index: 2;
   width: min(28rem, 85vw);
-  margin: 0.35rem 0 0;
-  padding: 0.75rem 1rem;
+  margin: 8px 0 0;
+  padding: 12px 16px;
   background: var(--card);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.12);
+  border: 1px solid var(--rule-strong);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.1);
+  font: 13px/1.5 var(--ui);
+  animation: rise 160ms var(--ease);
 }
 .status-detail {
   margin: 0;
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 0.3rem 0.75rem;
+  gap: 4px 12px;
 }
 .status-detail dt { color: var(--muted); }
 .status-detail dd { margin: 0; color: var(--ink); }
+.status .compared { margin: 0 0 8px; }
+.status .compared .earlier-words { color: var(--attention); }
+form.record-comparison { display: inline; margin: 0 0 0 8px; }
 
-/* What the text status says of the whole body of law, at the top of its page (issue #58). */
-.body-status { margin: 0 0 1rem; display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.75rem; font: 0.85rem/1.4 system-ui, sans-serif; }
-.body-status dt { color: var(--muted); }
-.body-status dd { margin: 0; }
-.masthead form.search select { font: inherit; margin-left: 0.3rem; }
-.hit-body { margin: 0.1rem 0 0; font: 0.8rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.hit-body { margin: 0; font: 12px/1.4 var(--ui); color: var(--muted); }
 
 /* The official page, beside the card's words once it is opened. */
-details.official-page { margin-top: 0.75rem; font: 0.8rem/1.4 system-ui, sans-serif; }
-details.official-page > summary { cursor: pointer; color: var(--muted); }
-details.official-page img { display: block; width: 100%; height: auto; margin-top: 0.5rem; border: 1px solid var(--rule); background: #fff; }
+details.official-page { margin-top: 16px; font: 13px/1.4 var(--ui); }
+details.official-page > summary { color: var(--muted); }
+details.official-page img { display: block; width: 100%; height: auto; margin-top: 8px; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
 @media (min-width: 70rem) {
   main:has(details.official-page[open]) { max-width: 76rem; }
   .provision:has(> details.official-page[open]) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: 1.5rem;
+    column-gap: 24px;
   }
   .provision:has(> details.official-page[open]) > :not(details.official-page) { grid-column: 1; }
   /* The page spans every row the card's other parts take, however many there are. */
   .provision > details.official-page[open] { grid-column: 2; grid-row: 1 / span 12; margin-top: 0; }
 }
 details.official-page img:not([src]) { display: none; }
-details.official-page .page-problem {
-  margin: 0.5rem 0 0;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--attention);
-  background: var(--card);
-  color: var(--ink);
-}
+details.official-page .page-problem { margin: 8px 0 0; }
 
 /* Cross-references: a link to the card named, with a peek beside it. Words
    that lead nowhere in the Library are marked, never linked. */
-a.xref { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a.xref { color: var(--accent); }
 a.xref.inciso-not-found, a.xref.member-not-determined { text-decoration-style: wavy; }
 a.xref.left-behind { text-decoration-style: double; text-decoration-color: var(--attention); }
 span.xref { border-bottom: 1px dotted var(--muted); }
-span.xref.missing, span.xref.cite-not-held { border-bottom-style: dashed; border-bottom-color: #b5482f; }
+span.xref.missing, span.xref.cite-not-held { border-bottom-style: dashed; border-bottom-color: var(--attention); }
 span.xref.outside { color: var(--muted); }
 /* A body of law named whose text is set aside: its words lead to its page, which says why (issue #60). */
-a.xref.set-aside { border-bottom-style: dotted; color: var(--muted); }
+a.xref.set-aside { border-bottom: 1px dotted var(--muted); color: var(--muted); text-decoration: none; }
 .peek-button {
-  margin: 0 0.1rem 0 0.15rem;
-  padding: 0 0.2rem;
-  border: 1px solid var(--rule);
-  border-radius: 3px;
+  display: inline-flex;
+  min-height: 0;
+  margin: 0 2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border-color: var(--rule);
   background: none;
   color: var(--muted);
-  font: 0.7rem/1.2 system-ui, sans-serif;
+  font: 11px/1.4 var(--ui);
   vertical-align: 0.15em;
-  cursor: pointer;
   user-select: none;
 }
 .peek-button::before { content: "⧉"; }
-.peek-button:hover, .peek-button:focus-visible { color: var(--accent); border-color: var(--accent); }
+.peek-button:hover, .peek-button:focus-visible { color: var(--accent); border-color: var(--accent); background: none; }
 .peek {
   max-width: min(40rem, 92vw);
   max-height: 70vh;
   overflow: auto;
-  padding: 1rem 1.25rem;
+  padding: 16px 20px;
   background: var(--card);
   color: var(--ink);
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  box-shadow: 0 8px 28px rgb(0 0 0 / 0.18);
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.14);
 }
-.peek .go { margin: 0.75rem 0 0; font: 0.85rem/1.4 system-ui, sans-serif; }
+.peek .go { margin: 12px 0 0; font: 13px/1.4 var(--ui); }
 
-/* What refers to a provision, at the top of its card. */
-.referred-to-by { margin: 0 0 0.75rem; font: 0.85rem/1.5 system-ui, sans-serif; color: var(--muted); }
-.referred-to-by:not([data-empty]) .label { display: block; }
-.referred-to-by .label { font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; }
+/* What refers to a provision, at the top of its card; nothing is shown when nothing does. */
+.referred-to-by { margin: 0 0 16px; font: 14px/1.5 var(--ui); color: var(--ink-2); }
+.referred-to-by[data-empty] { display: none; }
+.referred-to-by .label { display: inline; margin-right: 8px; }
+.referred-to-by ul { display: inline; margin: 0; padding: 0; list-style: none; }
+.referred-to-by li { display: inline; }
+.referred-to-by li + li::before { content: " · "; color: var(--muted); }
 /* What refers to a body of law as a whole, on its opening section (issue #60). */
-.referred-to-as-a-whole { margin: 0 0 1rem; font: 0.85rem/1.5 system-ui, sans-serif; color: var(--muted); }
-.referred-to-as-a-whole .label { display: block; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; }
-.referred-to-as-a-whole ul, .referred-to-by ul { margin: 0; }
-.referred-to-by ul { margin: 0.2rem 0 0; padding-left: 1.1rem; }
-.referred-to-by q { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif; font-style: italic; }
-.referred-to-by[data-empty] { font-size: 0.75rem; }
+.referred-to-as-a-whole { margin: 0 0 16px; font: 14px/1.5 var(--ui); color: var(--ink-2); }
+.referred-to-as-a-whole .label { display: block; }
+.referred-to-as-a-whole ul { margin: 4px 0 0; padding-left: 20px; }
+.referred-to-by q { color: var(--muted); font-size: 13px; }
+.referred-to-by .in-body { color: var(--muted); }
 
 /* An inciso a cross-reference links to lands below the sticky masthead, as a card does. */
 .text p[id] { scroll-margin-top: 7rem; }
-.referred-to-by a, .peek .go a { color: var(--accent); }
-
-/* The masthead's boxes: go to a number, and search by words. */
-.masthead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
-.masthead a.tool { color: inherit; text-decoration: none; }
-.masthead form { margin: 0; font-weight: 400; color: var(--muted); }
-.masthead form.jump { margin-left: auto; }
-.masthead input {
-  font: 0.85rem/1.4 system-ui, sans-serif;
-  color: var(--ink);
-  background: var(--card);
-  border: 1px solid var(--rule);
-  border-radius: 4px;
-  padding: 0.2rem 0.45rem;
-}
-.masthead input[name="q"] { width: 14rem; }
 
 /* A jump lands a heading or card just under the sticky masthead, with its line of registers, not behind it. */
 .provision, .rule-group, h2.structure { scroll-margin-top: 7rem; }
 
 /* The rail: every body of law held, and the chapters of the one being read (issue #58); in the margin on a wide
    screen, above the text on a narrow one. */
-.rail { font: 0.8rem/1.4 system-ui, sans-serif; margin: 0 0 1.5rem; }
-.rail ul { list-style: none; margin: 0; padding: 0; }
-.rail .rail-body { margin: 0 0 0.6rem; }
-.rail .rail-body > a { font-weight: 600; color: var(--muted); }
+.rail { font: 13px/1.4 var(--ui); margin: 0 0 24px; }
+.rail ul, .rail ol { list-style: none; margin: 0; padding: 0; }
+.rail .rail-body { margin: 0 0 16px; }
+.rail .rail-body > a { display: block; padding: 4px 8px; font-weight: 600; color: var(--muted); }
 .rail .rail-body.current > a { color: var(--ink); }
-.rail .rail-note { margin: 0.2rem 0 0; color: var(--muted); font-weight: 400; }
-.rail ol { list-style: none; margin: 0.4rem 0 0; padding: 0; }
-.rail li { margin: 0 0 0.3rem; }
-.rail a { color: var(--ink); text-decoration: none; }
-.rail a:hover .name { text-decoration: underline; }
-.rail .level { color: var(--accent); font-weight: 600; margin-right: 0.25rem; }
+/* Why a body is not served is told in full on its page; the rail keeps the first lines of it. */
+.rail .rail-note {
+  margin: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.rail ol { margin: 4px 0 0; }
+.rail li { margin: 0 0 2px; }
+.rail a { color: var(--ink-2); text-decoration: none; }
+.rail ol a { display: block; padding: 4px 8px; border-radius: 6px; transition: background-color 120ms var(--ease); }
+.rail ol a:hover { background: var(--hover); color: var(--ink); }
+.rail .level { display: block; color: var(--muted); font-size: 11px; }
+.rail .name { display: block; font-size: 12px; line-height: 1.45; }
 @media (min-width: 78rem) {
   .rail {
     position: fixed;
-    top: 4rem;
-    left: 1.5rem;
-    width: 14rem;
-    max-height: calc(100vh - 5rem);
+    top: 5rem;
+    left: 16px;
+    width: 15rem;
+    max-height: calc(100vh - 6rem);
     overflow-y: auto;
+    padding-right: 8px;
   }
 }
 
-.keys { font: 0.75rem/1.4 system-ui, sans-serif; color: var(--muted); margin: 0 0 1rem; }
-.keys kbd {
-  font: 600 0.75rem/1 ui-monospace, monospace;
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  padding: 0.05rem 0.3rem;
+.keys { font: 12px/1.6 var(--ui); color: var(--muted); margin: 0 0 16px; }
+kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 0 4px;
+  border: 1px solid var(--rule-strong);
+  border-bottom-width: 2px;
+  border-radius: 4px;
   background: var(--card);
+  color: var(--ink-2);
+  font: 500 11px/16px var(--mono);
+  text-align: center;
 }
 
 /* What a jump or a search answers. */
 .nothing-found {
-  padding: 0.75rem 1rem;
+  padding: 12px 16px;
   border: 1px solid var(--rule);
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--accent);
+  border-radius: 0 8px 8px 0;
   background: var(--card);
-  font: 0.95rem/1.5 system-ui, sans-serif;
+  font: 15px/1.5 var(--ui);
 }
-.found { font: 0.9rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.found { margin: 0 0 16px; font: 14px/1.4 var(--ui); color: var(--muted); }
 ol.results { list-style: none; margin: 0; padding: 0; }
 li.result {
   background: var(--card);
   border: 1px solid var(--rule);
-  border-radius: 6px;
-  padding: 0.75rem 1.1rem;
-  margin: 0 0 0.75rem;
+  border-radius: 12px;
+  padding: 16px 20px;
+  margin: 0 0 12px;
+  transition: border-color 120ms var(--ease);
 }
+li.result:hover { border-color: var(--rule-strong); }
 li.result a { color: var(--accent); font-weight: 600; text-decoration: none; }
 li.result a .title { color: var(--ink); font-weight: 400; }
-li.result .sentence { margin: 0.35rem 0 0; }
-mark { background: color-mix(in srgb, var(--accent) 25%, transparent); color: inherit; border-radius: 2px; padding: 0 0.1rem; }
+li.result .sentence { margin: 8px 0 0; font-size: 17px; line-height: 1.6; }
+mark { background: color-mix(in srgb, var(--accent) 18%, transparent); color: inherit; border-radius: 2px; padding: 0 2px; }
 
-/* The amendment registers in the masthead, and the warnings and notices that come from them (issue #11). */
-.masthead .registers {
-  flex-basis: 100%;
-  margin: 0;
-  font-weight: 400;
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-.masthead .register + .register::before { content: " · "; }
-.masthead .register.older { color: var(--attention); font-weight: 600; }
 .rollback-warning {
-  margin: 1rem 0;
-  padding: 0.75rem 1rem;
-  border: 2px solid var(--attention);
-  background: var(--card);
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--attention);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--attention) 6%, var(--card));
   color: var(--attention);
-  font-weight: 600;
-}
-.provision p.superseded, .rule-group p.superseded, .peek p.superseded, .result p.superseded {
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--attention);
-  background: var(--paper);
-  font-size: 0.9rem;
+  font: 600 14px/1.5 var(--ui);
 }
 /* A renumbered provision's former number, a reference a renumbering left behind, and the notice a link opens with (issue #15). */
-.provision p.renumbered, .rule-group p.renumbered { margin: 0.25rem 0; color: var(--muted); font-size: 0.9rem; }
-.provision p.left-behind, .rule-group p.left-behind, main > p.opened-notice {
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--attention);
-  background: var(--paper);
-  font-size: 0.9rem;
-}
+.provision p.renumbered, .rule-group p.renumbered { margin: 4px 0 12px; color: var(--muted); font: 13px/1.5 var(--ui); }
 .provision p.superseded[data-superseded="wording"] ~ .text,
 .rule-group p.superseded[data-superseded="wording"] ~ .text { color: var(--muted); }
-details.status[data-status="superseded"] > summary { color: var(--attention); font-weight: 600; }
-details.status[data-status="superseded"] > summary::before { background: var(--attention); border-color: var(--attention); }
-details.status[data-status="new-law"] > summary { color: var(--attention); font-weight: 600; }
-details.status[data-status="new-law"] > summary::before { background: var(--attention); border-color: var(--attention); }
 .added-not-approved {
-  margin: 1rem 0;
-  padding: 0.75rem 1rem;
-  border: 1px dashed var(--rule);
-  border-radius: 6px;
+  margin: 16px 0;
+  padding: 16px 24px;
+  border: 1px dashed var(--rule-strong);
+  border-radius: 12px;
 }
-.added-not-approved h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+.added-not-approved h3 { margin: 0 0 4px; font: 600 17px/1.35 var(--print); }
 .added-not-approved h3 .number { color: var(--accent); }
-.added-not-approved .no-wording { margin: 0; color: var(--muted); }
+.added-not-approved .no-wording { margin: 0; color: var(--muted); font: 14px/1.5 var(--ui); }
 
 /* The review page (issue #13): the draft beside the law's scan. */
 main:has(> .review) { max-width: 90rem; }
-.review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 @media (max-width: 60rem) { .review { grid-template-columns: 1fr; } }
-.review .scan { position: sticky; top: 4rem; max-height: calc(100vh - 5rem); overflow-y: auto; }
-.review .scan img { display: block; width: 100%; height: auto; margin-bottom: 0.75rem; border: 1px solid var(--rule); background: #fff; }
-.review dl.record { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.75rem; font: 0.85rem/1.4 system-ui, sans-serif; }
-.review dl.record dt { color: var(--muted); }
-.review dl.record dd { margin: 0; overflow-wrap: anywhere; }
-.review .not-library { font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
-.review .operation { margin: 1rem 0; padding: 1rem; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
-.review .operation h3 { margin-top: 0; font: 600 0.95rem/1.4 system-ui, sans-serif; }
-.review .state { font: 0.85rem/1.4 system-ui, sans-serif; }
+.review .scan { position: sticky; top: 5rem; max-height: calc(100vh - 6rem); overflow-y: auto; }
+.review .scan img { display: block; width: 100%; height: auto; margin-bottom: 12px; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
+.review dl.record, .definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font: 14px/1.5 var(--ui); }
+.review dl.record dt, .definition-review dt { color: var(--muted); }
+.review dl.record dd, .definition-review dd { margin: 0; overflow-wrap: anywhere; }
+.review .not-library { font: 14px/1.5 var(--ui); color: var(--muted); }
+.review .operation { margin: 16px 0; padding: 20px 24px; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; }
+.review .operation h3 { margin-top: 0; font: 600 15px/1.4 var(--ui); }
+.review .state { font: 13px/1.4 var(--ui); }
 .review .state.not-approved { color: var(--attention); }
 .review .state.approved { color: var(--accent); }
-.review .wordings { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
-.review .wording .label { font: 0.8rem/1.4 system-ui, sans-serif; color: var(--muted); }
-.review .wording .depth-1 { margin-left: 1.5rem; }
-.review .wording .depth-2 { margin-left: 3rem; }
-.review .wording .depth-3 { margin-left: 4.5rem; }
-.review .wording .depth-4 { margin-left: 6rem; }
-.review mark.differs { background: color-mix(in srgb, var(--attention) 30%, transparent); }
-.review form.approve { margin-top: 1.5rem; padding: 1rem; border: 1px solid var(--rule); border-radius: 6px; font: 0.9rem/1.5 system-ui, sans-serif; }
-.review form.approve input[type="password"] { margin: 0 0.5rem; padding: 0.3rem 0.5rem; }
+.review .wordings { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 16px; }
+.review .wording .label { font: 12px/1.4 var(--ui); color: var(--muted); }
+.review .wording .depth-1 { margin-left: 24px; }
+.review .wording .depth-2 { margin-left: 48px; }
+.review .wording .depth-3 { margin-left: 72px; }
+.review .wording .depth-4 { margin-left: 96px; }
+.review mark.differs { background: color-mix(in srgb, var(--attention) 24%, transparent); }
+.review form.approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; padding: 16px 20px; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; font: 14px/1.5 var(--ui); }
+.review form.approve input[type="password"] { margin: 0 8px; }
 .review .problem { color: var(--attention); }
+/* The lists of amendment records and of definitions to review. */
+ul.records, ul.definitions { padding-left: 20px; font: 15px/1.6 var(--ui); color: var(--muted); }
+ul.records li, ul.definitions li { margin: 0 0 4px; }
 /* Quoted words a quote link opened the page for, and the message when they are not in the provision (issue #20). */
-mark.quote { background: color-mix(in srgb, var(--accent) 45%, transparent); }
+mark.quote { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 .provision p.quote-not-found, .rule-group p.quote-not-found {
-  margin: 0.5rem 0;
-  padding: 0.75rem 1rem;
-  border: 2px solid var(--attention);
-  background: var(--paper);
+  margin: 12px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--attention);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--attention) 6%, var(--card));
   color: var(--attention);
-  font-weight: 600;
+  font: 600 14px/1.5 var(--ui);
 }
 
 /* The lawyer's additions and comparison records (issue #21): set apart from
    the provision's words, in the interface's typeface, with their own rule and
-   mark, so the lawyer's judgment is never mistaken for the text. */
+   colour, so the lawyer's judgment is never mistaken for the text. */
 .addition, .lawyers-own {
-  --mine: #6b4c9a;
-  margin: 0 0 0.75rem;
-  padding: 0.4rem 0.7rem;
-  border-left: 3px solid var(--mine);
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--mine);
+  border-radius: 0 6px 6px 0;
   background: color-mix(in srgb, var(--mine) 6%, transparent);
-  font: 0.85rem/1.5 system-ui, sans-serif;
+  font: 14px/1.5 var(--ui);
 }
-@media (prefers-color-scheme: dark) { .addition, .lawyers-own { --mine: #b9a0e0; } }
-.addition .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
-.addition .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
-.also-read ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
+.addition .label, .lawyers-own .label { display: block; margin: 0 0 4px; font-weight: 600; font-size: 12px; color: var(--mine); text-transform: none; letter-spacing: 0; }
+.addition .whose, .lawyers-own .whose { margin-left: 4px; font-weight: 400; color: var(--muted); font-style: normal; }
+.addition .whose::before, .lawyers-own .whose::before { content: "· "; }
+.addition details > summary { color: var(--muted); font-size: 13px; }
+.addition form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin: 8px 0; }
+.addition form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+
+/* The lawyer's additions on a card. Those with something in them read in full; the empty ones fold into one
+   quiet line of what can be added, after them. */
+.additions { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; margin: 0 0 16px; }
+.additions > .addition { flex: 1 1 100%; }
+.additions > .addition[data-empty]:not(:has(details[open])) {
+  order: 1;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.additions > .addition[data-empty]:has(details[open]) { order: 2; margin: 8px 0 0; }
+.additions > .addition[data-empty] > .label { display: none; }
+.additions > .addition[data-empty] details > summary { list-style: none; color: var(--muted); font-size: 13px; }
+.additions > .addition[data-empty] details > summary::-webkit-details-marker { display: none; }
+.additions > .addition[data-empty] details > summary::before { content: "+"; margin-right: 4px; }
+.additions > .addition[data-empty] details > summary:hover { color: var(--mine); }
+
+.also-read ul { margin: 4px 0; padding-left: 20px; }
 .also-read a { color: var(--accent); }
 .also-read .reason::before { content: "— "; color: var(--muted); }
 .also-read .gone { color: var(--muted); }
-.also-read details { display: inline; }
-.also-read details > summary { display: inline; cursor: pointer; color: var(--muted); font-size: 0.78rem; margin-left: 0.4rem; }
-.also-read details[open] { display: block; margin: 0.3rem 0; }
-.also-read form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
+.also-read li details { display: inline; }
+.also-read li details > summary { display: inline; font-size: 12px; margin-left: 8px; }
+.also-read li details[open] { display: block; margin: 4px 0; }
 .also-read input[name="reason"] { flex: 1 1 16rem; }
-.status .compared { margin: 0 0 0.6rem; }
-.status .compared .earlier-words { color: var(--attention); }
-form.record-comparison { display: inline; margin: 0 0 0 0.4rem; }
 
 /* The lawyer's note (issue #23), set apart like the other additions. Its line
    breaks are kept as the lawyer wrote them. */
-.note .note-text { margin: 0.2rem 0 0.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.note details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
-.note form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: flex-end; margin: 0.3rem 0; }
-.note label { display: flex; flex: 1 1 100%; flex-direction: column; gap: 0.2rem; }
-.note textarea { font: inherit; width: 100%; resize: vertical; }
+.note .note-text { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.note label { flex: 1 1 100%; }
+.note textarea { width: 100%; resize: vertical; }
 /* A note the lawyer typed, shown back when a change to it is refused. */
-pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 0.5rem 0.75rem; border: 1px solid var(--rule); background: var(--card); font: 0.9rem/1.5 system-ui, sans-serif; }
+pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--card); font: 14px/1.5 var(--ui); }
 /* Pinned cases (issue #24): the lawyer's choice, apart from the words, each with its kept copy and the notice that nothing is vouched for. */
-.pinned-cases .label { display: block; margin: 0; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--mine); }
-.pinned-cases .whose { font-weight: 400; text-transform: none; letter-spacing: 0; font-style: italic; }
-.pinned-cases ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
+.pinned-cases ul { margin: 4px 0; padding-left: 20px; }
+.pinned-cases li { margin: 0 0 8px; }
 .pinned-cases a { color: var(--accent); }
-.pinned-cases .case-name { font-style: italic; }
+.pinned-cases .case-name { font-weight: 600; }
 .pinned-cases .holds { display: block; }
 .pinned-cases .holds::before { content: "— "; color: var(--muted); }
-.pinned-cases .case-links { font-size: 0.85rem; }
-.pinned-cases li > div, .pinned-cases .pin-explained { margin: 0.2rem 0; font-size: 0.85rem; }
+.pinned-cases .case-links { font-size: 13px; }
+.pinned-cases li > div, .pinned-cases .pin-explained { margin: 4px 0; font-size: 13px; }
 .pinned-cases .kept-from { overflow-wrap: anywhere; }
 .pinned-cases .kept-none, .pinned-cases .not-vouched, .pinned-cases .suggested-by { color: var(--muted); }
-.pinned-cases .problem { font-weight: 600; }
-.pinned-cases details > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
-.pinned-cases .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--muted); margin-top: 0.3rem; }
-.pinned-cases form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
-.pinned-cases form label { display: flex; flex-direction: column; font-size: 0.8rem; }
+.pinned-cases .problem { font-weight: 600; color: var(--attention); }
+.pinned-cases .kept-copy iframe, .suggestions .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--rule-strong); border-radius: 6px; margin-top: 4px; }
+.pinned-cases form { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 8px; align-items: end; margin: 8px 0; }
+.pinned-cases form label { font-size: 12px; }
 .pinned-cases form .pin-explained { grid-column: 1 / -1; color: var(--muted); }
+.pinned-cases form button[type="submit"] { justify-self: start; }
 
 /* The agents' suggestions (issue #69): a tray of their own, collapsed, set
    apart from the words and from the lawyer's additions by a dashed rule and
    a colour of their own, so an agent's claim never passes for the lawyer's
    choice or for something the tool checked. */
-.suggestions, main > p.suggestions-waiting {
-  --agents: #8a6a12;
-  font: 0.85rem/1.5 system-ui, sans-serif;
-}
-@media (prefers-color-scheme: dark) { .suggestions, main > p.suggestions-waiting { --agents: #e0c070; } }
+.suggestions, main > p.suggestions-waiting { font: 14px/1.5 var(--ui); }
 .suggestions {
-  margin: 0 0 0.75rem;
-  padding: 0.4rem 0.7rem;
-  border-left: 3px dashed var(--agents);
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-left: 2px dashed var(--agents);
+  border-radius: 0 6px 6px 0;
   background: color-mix(in srgb, var(--agents) 6%, transparent);
 }
-.suggestions > summary { cursor: pointer; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.72rem; color: var(--agents); }
-.suggestions .suggestions-explained { margin: 0.3rem 0; color: var(--muted); }
-.suggestions ul { margin: 0.2rem 0 0.3rem; padding-left: 1.1rem; }
-.suggestions li { margin: 0 0 0.5rem; }
+.suggestions > summary { font-weight: 600; font-size: 13px; color: var(--agents); }
+.suggestions .suggestions-explained { margin: 4px 0; color: var(--muted); }
+.suggestions ul { margin: 4px 0; padding-left: 20px; }
+.suggestions li { margin: 0 0 8px; }
 .suggestions .mark { display: inline; font-weight: 600; color: var(--agents); }
 .suggestions .left-by { display: inline; color: var(--muted); }
 .suggestions .left-on { color: var(--muted); }
-.suggestions .case-name { font-style: italic; }
+.suggestions .case-name { font-weight: 600; }
 .suggestions a { color: var(--accent); }
 /* Opening a suggested case (issue #71): its kept copy, shown here, or why none could be fetched. */
-.suggestions li > .kept, .suggestions li > .kept-none, .suggestions li > .open-explained { margin: 0.2rem 0; }
+.suggestions li > .kept, .suggestions li > .kept-none, .suggestions li > .open-explained { margin: 4px 0; }
 .suggestions .kept-from { overflow-wrap: anywhere; }
 .suggestions .kept-none, .suggestions .open-explained { color: var(--muted); }
-.suggestions .problem { font-weight: 600; }
-.suggestions .kept-copy > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
-.suggestions .kept-copy iframe { width: 100%; height: 70vh; border: 1px solid var(--muted); margin-top: 0.3rem; }
-.suggestions form.open-suggestion { margin: 0.3rem 0; }
-.suggestions form.dismiss-suggestion { margin: 0.2rem 0 0; }
-.suggestions .accept-suggestion-form > summary { cursor: pointer; color: var(--muted); font-size: 0.78rem; }
-.suggestions form.accept-suggestion { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.4rem; align-items: center; margin: 0.3rem 0; }
-.suggestions form.accept-suggestion label { display: flex; flex-direction: column; font-size: 0.8rem; }
-.suggestions form.accept-suggestion .accept-explained { grid-column: 1 / -1; color: var(--muted); font-size: 0.85rem; }
+.suggestions .problem { font-weight: 600; color: var(--attention); }
+.suggestions li details > summary { color: var(--muted); font-size: 13px; }
+.suggestions form { margin: 8px 0 0; }
+.suggestions form.accept-suggestion { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 8px; align-items: end; margin: 8px 0; }
+.suggestions form.accept-suggestion label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.suggestions form.accept-suggestion .accept-explained { grid-column: 1 / -1; font-size: 13px; }
+.suggestions form.accept-suggestion button[type="submit"] { justify-self: start; }
 /* A suggested also-read link (issue #73): accepting opens the also-read form, with the agent's reason to edit. */
 .suggestions .named-then, .suggestions .accept-explained { color: var(--muted); }
-.suggestions .accept-suggested-link-form > summary { cursor: pointer; }
-.suggestions form.accept-suggested-link { margin: 0.2rem 0; }
+.suggestions form.accept-suggested-link { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .suggestions form.accept-suggested-link input[name="reason"] { width: min(32rem, 100%); }
-main > p.suggestions-waiting { margin: 0 0 0.75rem; padding: 0.3rem 0.7rem; border-left: 3px dashed var(--agents); color: var(--agents); }
+main > p.suggestions-waiting { margin: 0 0 12px; padding: 4px 12px; border-left: 2px dashed var(--agents); color: var(--agents); }
 main > p.suggestions-waiting a { color: var(--accent); }
 
-/* Defined terms (issue #26): coloured in the words; their definitions are in the side panel. */
+/* Defined terms (issue #26): marked in the words with a dotted underline, in the words' own ink; their
+   definitions are in the side panel. Violet is kept for what the lawyer wrote. */
 .text .defined-term, h3 .title .defined-term {
-  color: var(--defined, #7a4f9a);
-  text-decoration: underline dotted;
-  text-underline-offset: 0.2em;
+  text-decoration: underline dotted var(--muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
   cursor: help;
 }
-@media (prefers-color-scheme: dark) { :root { --defined: #d0a8f0; } }
+.text .defined-term:hover, h3 .title .defined-term:hover { text-decoration-color: var(--ink); }
 
 /* Each card's own side panel. Without the script, or on a narrow screen, it sits at the card's foot. */
 aside.side-panel {
-  margin: 0.75rem 0 0;
-  padding-top: 0.5rem;
-  border-top: 1px dashed var(--rule);
-  font: 0.85rem/1.5 system-ui, sans-serif;
+  margin: 20px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font: 14px/1.5 var(--ui);
 }
 aside.side-panel .panel-for { display: none; }
-aside.side-panel .label, .side-panel-following .label {
-  margin: 0.25rem 0;
-  font: 600 0.72rem/1.5 system-ui, sans-serif;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
+aside.side-panel .label, .side-panel-following .label { margin: 0 0 4px; }
 aside.side-panel .panel-empty, .side-panel-following .panel-empty { color: var(--muted); margin: 0; }
-details.definition { margin: 0.2rem 0; }
-details.definition > summary { cursor: pointer; }
-details.definition .term { font-weight: 600; color: var(--defined, #7a4f9a); }
+details.definition { margin: 4px 0; }
+.side-panel-following details.definition { margin: 0; padding: 12px 0; border-top: 1px solid var(--rule); }
+.side-panel-following details.definition > summary { list-style: none; cursor: default; }
+.side-panel-following details.definition > summary::-webkit-details-marker { display: none; }
+.side-panel-following details.definition .term { display: block; font: 600 14px/1.4 var(--ui); }
+.side-panel-following details.definition .defined-in { display: block; font-size: 12px; }
+.side-panel-following details.definition .definition-words { margin: 8px 0 0; padding-left: 0; border-left: 0; font-size: 15px; color: var(--ink-2); }
+details.definition .term { font-weight: 600; color: var(--ink); }
 details.definition .defined-in { color: var(--muted); }
 details.definition .defined-in a { color: var(--accent); }
 details.definition .definition-words {
-  margin: 0.3rem 0 0.5rem;
-  padding-left: 0.75rem;
-  border-left: 3px solid var(--defined, #7a4f9a);
-  font: 0.92rem/1.55 Charter, "Bitstream Charter", "Iowan Old Style", Georgia, serif;
+  margin: 4px 0 8px;
+  padding-left: 12px;
+  border-left: 2px solid var(--rule-strong);
+  font: 15px/1.55 var(--print);
 }
-details.definition .definition-words > div { margin: 0 0 0.4rem; }
-details.definition .definition-words > div.depth-1 { margin-left: 1rem; }
-details.definition .definition-words > div.depth-2 { margin-left: 2rem; }
-details.definition .definition-words > div.depth-3 { margin-left: 3rem; }
-details.definition .definition-words > div.depth-4 { margin-left: 4rem; }
-.side-panel-following > div, aside.side-panel > div { margin: 0 0 0.6rem; }
-.side-panel-following ul, aside.side-panel ul { margin: 0.2rem 0; padding-left: 1.1rem; }
+details.definition .definition-words > div { margin: 0 0 4px; }
+details.definition .definition-words > div.depth-1 { margin-left: 16px; }
+details.definition .definition-words > div.depth-2 { margin-left: 32px; }
+details.definition .definition-words > div.depth-3 { margin-left: 48px; }
+details.definition .definition-words > div.depth-4 { margin-left: 64px; }
+.side-panel-following > div, aside.side-panel > div { margin: 0 0 16px; }
+.side-panel-following ul, aside.side-panel ul { margin: 4px 0; padding-left: 20px; }
 .side-panel-following a, aside.side-panel a { color: var(--accent); }
 
 /* With room beside the page, the script shows the panel of the provision in focus there, and the cards' own panels are hidden. */
@@ -607,44 +756,56 @@ body.panel-follows main { margin-left: max(16.5rem, calc(50vw - 26.75rem)); marg
 body.panel-follows aside.side-panel { display: none; }
 .side-panel-following {
   position: fixed;
-  top: 6.5rem;
-  right: 1.25rem;
-  bottom: 1.25rem;
+  top: 5rem;
+  right: 20px;
+  bottom: 20px;
   width: 22rem;
   overflow-y: auto;
-  padding: 0.75rem 1rem;
+  padding: 16px 20px;
   background: var(--card);
   border: 1px solid var(--rule);
-  border-radius: 6px;
-  font: 0.85rem/1.5 system-ui, sans-serif;
+  border-radius: 12px;
+  font: 14px/1.5 var(--ui);
 }
-.side-panel-following .panel-for { margin: 0 0 0.5rem; font-weight: 600; color: var(--accent); }
+.side-panel-following .panel-for { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); font: 600 15px/1.4 var(--print); color: var(--ink); }
 
 /* The review page for a definition (issue #88): every heading with its PDF page on request, every line set aside. */
-.definition-review section { margin: 1.5rem 0; padding: 1rem; background: var(--card); border: 1px solid var(--rule); border-radius: 6px; }
+.definition-review section { margin: 24px 0; padding: 20px 24px; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; }
 .definition-review h2 { margin-top: 0; }
-.definition-review h3 { font: 600 0.95rem/1.4 system-ui, sans-serif; }
-.definition-review .not-library, .definition-review .label { font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.definition-review h3 { font: 600 15px/1.4 var(--ui); }
+.definition-review .not-library, .definition-review .label { font: 14px/1.5 var(--ui); color: var(--muted); }
 .definition-review ol.headings { list-style: none; padding-left: 0; }
-.definition-review li.heading { margin: 0.3rem 0; }
-.definition-review li.heading.depth-1 { margin-left: 1.75rem; }
-.definition-review li.heading.depth-2 { margin-left: 3.5rem; }
-.definition-review li.heading.depth-3 { margin-left: 5.25rem; }
-.definition-review li.heading.depth-4 { margin-left: 7rem; }
-.definition-review li.heading details { display: inline; font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
+.definition-review li.heading { margin: 4px 0; }
+.definition-review li.heading.depth-1 { margin-left: 28px; }
+.definition-review li.heading.depth-2 { margin-left: 56px; }
+.definition-review li.heading.depth-3 { margin-left: 84px; }
+.definition-review li.heading.depth-4 { margin-left: 112px; }
+.definition-review li.heading details { display: inline; font: 13px/1.4 var(--ui); color: var(--muted); }
 .definition-review li.heading details[open] { display: block; }
-.definition-review li.heading img { display: block; max-width: 100%; height: auto; margin: 0.5rem 0; border: 1px solid var(--rule); background: #fff; }
-.definition-review .page { font: 0.85rem/1.4 system-ui, sans-serif; color: var(--muted); }
-.definition-review ul.lines q { font-family: ui-monospace, monospace; quotes: none; }
-.definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.2rem 0.75rem; font: 0.85rem/1.4 system-ui, sans-serif; }
-.definition-review dt { color: var(--muted); }
-.definition-review dd { margin: 0; overflow-wrap: anywhere; }
-.definition-review .flagged-page { margin: 1rem 0; padding-top: 0.5rem; border-top: 1px solid var(--rule); }
-.definition-review .flagged-page .beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
-.definition-review .flagged-page img { width: 100%; border: 1px solid var(--rule); }
-.definition-review .flagged-page h4 { font: 600 0.85rem/1.4 system-ui, sans-serif; margin: 0.5rem 0 0.25rem; }
-.definition-review .flagged-page pre.reading { white-space: pre-wrap; font-size: 0.8rem; overflow-x: auto; }
-.definition-review .flagged-page .machine-read { white-space: pre-wrap; font: 0.85rem/1.4 ui-monospace, monospace; color: var(--muted); border-left: 3px dashed var(--rule); padding-left: 0.5rem; }
+.definition-review li.heading img { display: block; max-width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
+.definition-review .page { font: 13px/1.4 var(--ui); color: var(--muted); }
+.definition-review ul.lines q { font-family: var(--mono); quotes: none; }
+.definition-review .flagged-page { margin: 16px 0; padding-top: 8px; border-top: 1px solid var(--rule); }
+.definition-review .flagged-page .beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.definition-review .flagged-page img { width: 100%; border: 1px solid var(--rule); border-radius: 4px; }
+.definition-review .flagged-page h4 { font: 600 13px/1.4 var(--ui); margin: 8px 0 4px; }
+.definition-review .flagged-page pre.reading { white-space: pre-wrap; font: 13px/1.5 var(--mono); overflow-x: auto; }
+.definition-review .flagged-page .machine-read { white-space: pre-wrap; font: 13px/1.4 var(--mono); color: var(--muted); border-left: 2px dashed var(--rule-strong); padding-left: 8px; }
 .definition-review .flagged-page mark.unfound { background: var(--attention); color: var(--card); }
 .definition-review .page-check .problem { color: var(--attention); }
 .definition-review .page-check .approved, .definition-review .flagged-page .compared { color: var(--accent); }
+
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 40rem) {
+  .masthead { padding: 8px 16px; }
+  .masthead form.jump { margin-left: 0; }
+  .masthead input[name="q"] { width: 160px; }
+  main { padding: 24px 12px 64px; }
+  .provision { padding: 16px; }
+  .text { font-size: 17px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
