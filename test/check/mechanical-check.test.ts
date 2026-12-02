@@ -58,16 +58,39 @@ test("changing one word of a provision makes the check fail, and says where", as
   assert.match(outcome.passed ? "" : outcome.difference, /Tres/);
 });
 
-test("a gap closed inside a word, or a space put inside one, makes the check fail", async () => {
+test("a gap closed inside a word makes the check fail; a space put inside one does not, since the second reading may run words together (#137)", async () => {
   const joined = await huertos();
   const permit = paragraphsOf(joined, "5");
   permit[0] = { ...permit[0], words: permit[0].words.replace("un permiso", "unpermiso") };
   assert.equal(checkWords(definition, joined, text).passed, false);
 
+  // The lawyer accepted this on #137: a second reading that prints "revocar"
+  // cannot tell a word from words it ran together.
   const split = await huertos();
   const revoked = paragraphsOf(split, "6");
   revoked[0] = { ...revoked[0], words: revoked[0].words.replace("revocar", "revo car") };
-  assert.equal(checkWords(definition, split, text).passed, false);
+  assert.equal(checkWords(definition, split, text).passed, true);
+});
+
+test("a second reading that runs words together matches them, but still catches any changed, added or missing letter (#137)", async () => {
+  // As the Reglamento del Tribunal Supremo's Word PDF reads: "EsteoestaejerceráennombredelTribunal…".
+  const runTogether = text.replace("Tres miembros constituirán quórum.", "Tresmiembrosconstituiránquórum.");
+  assert.notEqual(runTogether, text);
+  assert.deepEqual(checkWords(definition, await huertos(), runTogether), { passed: true });
+
+  for (const [from, to] of [
+    ["Tres miembros", "Tres miembres"],
+    ["Tres miembros", "Tres nuevos miembros"],
+    ["Tres miembros", "Tres"],
+    ["quórum.", "quórum"],
+  ]) {
+    const body = await huertos();
+    const quorum = paragraphsOf(body, "4-A");
+    quorum[0] = { ...quorum[0], words: quorum[0].words.replace(from, to) };
+    const outcome = checkWords(definition, body, runTogether);
+    assert.equal(outcome.passed, false, `"${to}" for "${from}" is caught`);
+    assert.match(outcome.passed ? "" : outcome.difference, /Tresmiembrosconstituiránquórum\./);
+  }
 });
 
 test("dropping a passage makes the check fail", async () => {
@@ -152,7 +175,7 @@ test("changing one word of the front matter makes the check fail", async () => {
   assert.match(outcome.passed ? "" : outcome.difference, /front matter/);
 });
 
-test("the check reads around a note on its own, so a split that put a space where a note was cut out fails it", async () => {
+test("the check reads around a note on its own; a split that put a space where a note was cut out passes it, since the second reading may run words together (#137)", async () => {
   const library = await copyOfFixtureWithNotes((text) => text.replace("miembros nombrados por el Alcalde.", "miembros nom[Nota: dos]brados por el Alcalde[Nota: tres]."));
   const withCut = await readFile(join(library, "bodies", "huertos", "texto.txt"), "utf8");
   const body = (await buildLibrary(library)).library.bodiesOfLaw.find((b) => b.shortName === "huertos");
@@ -164,7 +187,10 @@ test("the check reads around a note on its own, so a split that put a space wher
     const creacion = paragraphsOf(faulty, "4");
     creacion[0] = { ...creacion[0], words: creacion[0].words.replace(from, to) };
     assert.notDeepEqual(creacion[0].words, paragraphsOf(body, "4")[0].words);
-    assert.equal(checkWords(definition, faulty, withCut).passed, false, `"${to}" fails the check`);
+    // The lawyer accepted this on #137; a changed letter there still fails the check.
+    assert.equal(checkWords(definition, faulty, withCut).passed, true, `"${to}" passes the check`);
+    creacion[0] = { ...creacion[0], words: creacion[0].words.replace(to, to.replace("a", "o")) };
+    assert.equal(checkWords(definition, faulty, withCut).passed, false, `"${to}" with a changed letter fails the check`);
   }
 });
 
