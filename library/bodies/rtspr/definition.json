@@ -25,7 +25,10 @@
   },
   "shortName": "rtspr",
   "title": "Reglamento del Tribunal Supremo de Puerto Rico",
-  "citedAs": ["Reglamento del Tribunal Supremo de Puerto Rico", "Reglamento del Tribunal Supremo"],
+  "citedAs": [
+    "Reglamento del Tribunal Supremo de Puerto Rico",
+    "Reglamento del Tribunal Supremo"
+  ],
   "baseText": {
     "note": "The compilation's name is the title on pages 1 and 2; the publisher and the up-to-date words are from the footnote on page 2, which names the resolution that adopted the Reglamento and each amending resolution, the last being ER-2023-0001 of 14 June 2023.",
     "language": "es",
@@ -34,50 +37,143 @@
     "compilation": "Reglamento del Tribunal Supremo de Puerto Rico (2011)",
     "publisher": "Tribunal Supremo de Puerto Rico",
     "upToDate": "según enmendada por las siguientes resoluciones: … e In re Aprobación Enmdas. Regl. TS, Resolución ER-2023-0001 aprobada el 14 de junio de 2023, 2023 TSPR 74, 212 DPR ___ (2023)",
-    "official": { "says": "nothing", "note": "The PDF does not call itself official, nor say that it is not." }
+    "official": {
+      "says": "nothing",
+      "note": "The PDF does not call itself official, nor say that it is not."
+    }
   },
-  "provision": { "word": "Regla", "number": "\\d+", "separator": "." },
+  "provision": {
+    "word": "Regla",
+    "number": "\\d+",
+    "separator": "."
+  },
   "structure": [],
   "ruleGroups": false,
-  "paragraphs": { "startsAt": "blank line" },
+  "paragraphs": {
+    "startsAt": "blank line"
+  },
   "sentenceEnd": "[.:;][”\"’)\\]]*(?:\\d{1,2})?$",
   "incisos": {
     "open": "(",
     "close": ")",
     "sequences": [
-      { "labels": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "ñ", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"] },
+      {
+        "labels": [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g",
+          "h",
+          "i",
+          "j",
+          "k",
+          "l",
+          "m",
+          "n",
+          "ñ",
+          "o",
+          "p",
+          "q",
+          "r",
+          "s",
+          "t",
+          "u",
+          "v",
+          "w",
+          "x",
+          "y",
+          "z"
+        ]
+      },
       "1",
-      { "labels": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"] }
+      {
+        "labels": [
+          "A",
+          "B",
+          "C",
+          "D",
+          "E",
+          "F",
+          "G",
+          "H",
+          "I",
+          "J",
+          "K",
+          "L",
+          "M",
+          "N"
+        ]
+      }
     ]
   },
   "exclusions": [
+    {
+      "name": "Cover",
+      "note": "Page 1 holds only the title, \"REGLAMENTO DEL TRIBUNAL SUPREMO DE PUERTO RICO (2011)\", repeated on page 2. The mechanical check's second reading prints its year as \"(201 1)\", so it is set aside rather than kept as front matter.",
+      "pages": {
+        "first": 1,
+        "last": 1
+      }
+    },
     {
       "name": "Running title",
       "note": "Printed above the table of contents (page 3) and above Regla 1 (page 5) only.",
       "line": "^REGLAMENTO DEL TRIBUNAL SUPREMO DE PUERTO RICO \\(2011\\)$"
     },
-    { "name": "Page number", "pages": { "first": 5, "last": 80 }, "line": "^\\d+$" },
+    {
+      "name": "Page number",
+      "pages": {
+        "first": 5,
+        "last": 80
+      },
+      "line": "^\\d+$"
+    },
     {
       "name": "The Court's footnotes",
-      "note": "Each page's first footnote, by its number and first words, and every line after it on that page: the footnotes and the page number. Body lines that open with a number (\"81 del Reglamento Notarial\", page 32; \"22 se presentarán\", page 71) are not among them.",
-      "pages": { "first": 6, "last": 79 },
-      "from": "^(?:1 La palabra|2 Este texto añadido|5 Esta disposición es una fusión|7 Este párrafo reconoce|8 Esta enmienda reconoce|10 Esta enmienda tiene un propósito dual|11 Se fija el quórum|12 Como sabemos|13 Actualmente, la Regla 17|14 Este requerimiento faculta|15 Este requerimiento faculta|16 El texto propuesto|17 Se invirtió el orden|18 Esta añadidura|19 Por deferencia|20 Se añadió el mecanismo|21 Esta disposición tiene el objetivo|22 Esta disposición se extrae|23 Las enmiendas a esta|25 La enmienda a esta regla|26 Se crea esta Regla 51)(?=[ :,]|$)"
+      "note": "Each page's first footnote, by its number and first words, and every line after it on that page: the footnotes and the page number. Body lines that open with a number (\"81 del Reglamento Notarial\", page 32; \"22 se presentarán\", page 71) are not among them. Between the words, the space is optional: the mechanical check's second reading prints some footnotes' first lines with the words run together (\"7 Estepárraforeconoce\", page 10).",
+      "pages": {
+        "first": 6,
+        "last": 79
+      },
+      "from": "^(?:1 La\\s?palabra|2 Este\\s?texto\\s?añadido|5 Esta\\s?disposición\\s?es\\s?una\\s?fusión|7 Este\\s?párrafo\\s?reconoce|8 Esta\\s?enmienda\\s?reconoce|10 Esta\\s?enmienda\\s?tiene\\s?un\\s?propósito\\s?dual|11 Se\\s?fija\\s?el\\s?quórum|12 Como\\s?sabemos|13 Actualmente,\\s?la\\s?Regla\\s?17|14 Este\\s?requerimiento\\s?faculta|15 Este\\s?requerimiento\\s?faculta|16 El\\s?texto\\s?propuesto|17 Se\\s?invirtió\\s?el\\s?orden|18 Esta\\s?añadidura|19 Por\\s?deferencia|20 Se\\s?añadió\\s?el\\s?mecanismo|21 Esta\\s?disposición\\s?tiene\\s?el\\s?objetivo|22 Esta\\s?disposición\\s?se\\s?extrae|23 Las\\s?enmiendas\\s?a\\s?esta|25 La\\s?enmienda\\s?a\\s?esta\\s?regla|26 Se\\s?crea\\s?esta\\s?Regla\\s?51)"
     }
   ],
   "compilersNotes": [
     {
       "name": "The list of amending resolutions on the title page",
       "note": "Footnote \"*\" on page 2: the resolution that adopted the Reglamento and each that amended it.",
-      "pages": { "first": 2, "last": 2 },
+      "pages": {
+        "first": 2,
+        "last": 2
+      },
       "from": "^\\* In re Reglamento del Tribunal Supremo"
     }
   ],
   "markedCompilersNotes": [
-    { "name": "The Court's note on a Regla's amendments", "opens": "[*", "closes": "]" }
+    {
+      "name": "The Court's note on a Regla's amendments",
+      "opens": "[*",
+      "closes": "]"
+    }
   ],
   "frontMatter": [
-    { "name": "Cover and title page", "pages": { "first": 1, "last": 2 } },
-    { "name": "Table of contents", "pages": { "first": 3, "last": 4 } }
+    {
+      "name": "Title page",
+      "pages": {
+        "first": 2,
+        "last": 2
+      }
+    },
+    {
+      "name": "Table of contents",
+      "pages": {
+        "first": 3,
+        "last": 4
+      }
+    }
   ],
   "spacingFixes": [],
   "crossReferences": {
@@ -92,13 +188,74 @@
         "reads": "provisions",
         "pattern": "\\b[Rr]eglas?\\s+(?<numbers>{{ITEM}}(?:{{BETWEEN}}(?:{{ITEM}}|{{LABEL}}))*)(?:\\s+(?:de|del)\\s+(?<body>Procedimiento\\s+Civil|Procedimiento\\s+Criminal|Reglamento\\s+Notarial\\s+de\\s+Puerto\\s+Rico|Reglamento\\s+para\\s+la\\s+Asignación\\s+de\\s+Abogados\\s+y\\s+Abogadas\\s+de\\s+Oficio))?",
         "examples": [
-          { "phrase": "Regla 38", "names": ["38"], "note": "Regla 34" },
-          { "phrase": "Regla 35(c)", "names": ["35(c)"], "note": "Regla 19" },
-          { "phrase": "Reglas 21 y 22", "names": ["21", "22"], "note": "Regla 22" },
-          { "phrase": "Regla 39 de Procedimiento Civil", "names": ["39"], "body": "Procedimiento Civil", "note": "Regla 32" },
-          { "phrase": "Regla 198 de Procedimiento Criminal", "names": ["198"], "body": "Procedimiento Criminal", "note": "Regla 29" },
-          { "phrase": "Regla 7 del Reglamento para la Asignación de Abogados y Abogadas de Oficio", "names": ["7"], "body": "Reglamento para la Asignación de Abogados y Abogadas de Oficio", "note": "Regla 9" },
-          { "phrase": "Regla 81 del Reglamento Notarial de Puerto Rico", "names": ["81"], "body": "Reglamento Notarial de Puerto Rico", "note": "Regla 14" }
+          {
+            "phrase": "Regla 38",
+            "names": [
+              "38"
+            ],
+            "note": "Regla 34"
+          },
+          {
+            "phrase": "Regla 35(c)",
+            "names": [
+              "35(c)"
+            ],
+            "note": "Regla 19"
+          },
+          {
+            "phrase": "Reglas 21 y 22",
+            "names": [
+              "21",
+              "22"
+            ],
+            "note": "Regla 22"
+          },
+          {
+            "phrase": "Regla 39 de Procedimiento Civil",
+            "names": [
+              "39"
+            ],
+            "body": "Procedimiento Civil",
+            "note": "Regla 32"
+          },
+          {
+            "phrase": "Regla 198 de Procedimiento Criminal",
+            "names": [
+              "198"
+            ],
+            "body": "Procedimiento Criminal",
+            "note": "Regla 29"
+          },
+          {
+            "phrase": "Regla 7 del Reglamento para la Asignación de Abogados y Abogadas de Oficio",
+            "names": [
+              "7"
+            ],
+            "body": "Reglamento para la Asignación de Abogados y Abogadas de Oficio",
+            "note": "Regla 9"
+          },
+          {
+            "phrase": "Regla 81 del Reglamento Notarial de Puerto Rico",
+            "names": [
+              "81"
+            ],
+            "body": "Reglamento Notarial de Puerto Rico",
+            "note": "Regla 14"
+          }
+        ]
+      },
+      {
+        "name": "Incisos of a Regla",
+        "reads": "provisions",
+        "pattern": "\\b[Rr]egla\\s+(?<numbers>\\d+),\\s+en\\s+sus\\s+incisos\\s+(?<incisos>{{LABELS}})",
+        "examples": [
+          {
+            "phrase": "Regla 14, en sus incisos (i) al (n)",
+            "names": [
+              "14(i) to 14(n)"
+            ],
+            "note": "Regla 16"
+          }
         ]
       },
       {
@@ -107,8 +264,22 @@
         "within": "provision",
         "pattern": "\\bincisos?\\s+(?<incisos>{{LABELS}})\\s+de\\s+esta\\s+[Rr]egla",
         "examples": [
-          { "phrase": "inciso (a) de esta regla", "names": ["(a)"], "note": "Regla 14" },
-          { "phrase": "incisos (c), (d) y (f) de esta regla", "names": ["(c)", "(d)", "(f)"], "note": "Regla 14" }
+          {
+            "phrase": "inciso (a) de esta regla",
+            "names": [
+              "(a)"
+            ],
+            "note": "Regla 14"
+          },
+          {
+            "phrase": "incisos (c), (d) y (f) de esta regla",
+            "names": [
+              "(c)",
+              "(d)",
+              "(f)"
+            ],
+            "note": "Regla 14"
+          }
         ]
       },
       {
@@ -116,8 +287,21 @@
         "reads": "incisos here",
         "pattern": "\\bincisos?\\s+(?<incisos>{{LABELS}})(?:\\s+precedente)?",
         "examples": [
-          { "phrase": "inciso (c)", "names": ["(c)"], "note": "Regla 14" },
-          { "phrase": "incisos (d) y (e)", "names": ["(d)", "(e)"], "note": "Regla 20" }
+          {
+            "phrase": "inciso (c)",
+            "names": [
+              "(c)"
+            ],
+            "note": "Regla 14"
+          },
+          {
+            "phrase": "incisos (d) y (e)",
+            "names": [
+              "(d)",
+              "(e)"
+            ],
+            "note": "Regla 20"
+          }
         ]
       },
       {
@@ -125,21 +309,50 @@
         "reads": "inciso before",
         "level": 1,
         "pattern": "\\binciso\\s+anterior\\b",
-        "examples": [{ "phrase": "inciso anterior", "names": [] }]
+        "examples": [
+          {
+            "phrase": "inciso anterior",
+            "names": []
+          }
+        ]
       },
       {
         "name": "A body of law named as a whole",
         "reads": "body of law",
         "pattern": "\\b(?<body>Reglas\\s+de\\s+Procedimiento\\s+Civil|Reglas\\s+de\\s+Evidencia|Ley\\s+de\\s+la\\s+Judicatura\\s+de\\s+2003|Código\\s+Electoral\\s+de\\s+Puerto\\s+Rico\\s+para\\s+el\\s+Siglo\\s+XXI)",
         "examples": [
-          { "phrase": "Reglas de Procedimiento Civil", "names": [], "body": "Reglas de Procedimiento Civil", "note": "Regla 16" },
-          { "phrase": "Reglas de Evidencia", "names": [], "body": "Reglas de Evidencia", "note": "Regla 16" },
-          { "phrase": "Ley de la Judicatura de 2003", "names": [], "body": "Ley de la Judicatura de 2003", "note": "Regla 18" },
-          { "phrase": "Código Electoral de Puerto Rico para el Siglo XXI", "names": [], "body": "Código Electoral de Puerto Rico para el Siglo XXI", "note": "Regla 22" }
+          {
+            "phrase": "Reglas de Procedimiento Civil",
+            "names": [],
+            "body": "Reglas de Procedimiento Civil",
+            "note": "Regla 16"
+          },
+          {
+            "phrase": "Reglas de Evidencia",
+            "names": [],
+            "body": "Reglas de Evidencia",
+            "note": "Regla 16"
+          },
+          {
+            "phrase": "Ley de la Judicatura de 2003",
+            "names": [],
+            "body": "Ley de la Judicatura de 2003",
+            "note": "Regla 18"
+          },
+          {
+            "phrase": "Código Electoral de Puerto Rico para el Siglo XXI",
+            "names": [],
+            "body": "Código Electoral de Puerto Rico para el Siglo XXI",
+            "note": "Regla 22"
+          }
         ]
       }
     ],
-    "notCrossReferences": ["este Reglamento", "esta regla", "este inciso"]
+    "notCrossReferences": [
+      "este Reglamento",
+      "esta regla",
+      "este inciso"
+    ]
   },
   "definedTerms": []
 }
