@@ -19,6 +19,8 @@ export interface TextStatus {
   source: BaseTextSource & { pages: number[] };
   /** The law whose approved wording the words are, when they were applied by hand (issue #12). The source above is then the base text it replaces. */
   handApplied: AppliedOperation | undefined;
+  /** The law that added the provision, when its addition was applied by hand; a later law may since have replaced its words. */
+  addedBy: string | undefined;
   /** The register the laws below come from: every law it knows to touch the provision. */
   register: { number: number; signedOn: string };
   /**
@@ -111,6 +113,7 @@ export function textStatusOf(
     },
     amendmentsCheckedThrough: watch?.amendmentsCheckedThrough,
     handApplied,
+    addedBy: appliedHere.find((a) => a.operation === "add")?.law,
     register: { number: register.number, signedOn: register.signedOn },
     laterLaws,
     // A law the lawyer has signed into the register is the register's to show from then on (issue #27).
@@ -245,8 +248,8 @@ export function describeStatus(status: TextStatus): string {
         ]
       : [
           `Text status: hand-applied wording of ${handApplied.law} (${handApplied.pdf}), ${describeTranscription(handApplied)} on ${handApplied.approvedOn}.`,
-          handApplied.operation === "add"
-            ? `${handApplied.law} added this provision; the ${source.compilation} does not hold it.`
+          status.addedBy !== undefined
+            ? `${status.addedBy} added this provision; the ${source.compilation} does not hold it.`
             : `It replaces the words of the ${source.compilation} (${formatPages(source.pages)}).`,
         ]),
     amendmentsCheckedThrough === undefined ? "No check for amendments is recorded." : `Amendments checked through ${amendmentsCheckedThrough}.`,

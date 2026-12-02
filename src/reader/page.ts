@@ -902,8 +902,8 @@ function renderStatus(status: TextStatus, address: string, identity: string): st
           ["Law's PDF on SUTRA", renderLawLink(`${handApplied.law} (PDF)`, handApplied.pdf)],
           text("Transcription", handApplied.transcribedBy),
           text("Approved against the scan on", handApplied.approvedOn),
-          handApplied.operation === "add"
-            ? text("Added by", `${handApplied.law}; the ${source.compilation} does not hold it`)
+          status.addedBy !== undefined
+            ? text("Added by", `${status.addedBy}; the ${source.compilation} does not hold it`)
             : text("Replaces the words of", `${source.compilation}, ${formatPages(source.pages)}`),
         ];
   const rows: [string, string][] = [
