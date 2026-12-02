@@ -12,7 +12,9 @@
 // are left out of both. "The same words" means the same runs of characters
 // between spaces, in the same order: line breaks and the double spaces of
 // justified text do not count, but a space inside a word or a word joined to
-// the next does.
+// the next does. The one allowance: where the second reading runs words
+// together, it is matched by those words with the spaces taken out, as it
+// cannot say where they were (see joinedPieces).
 
 import type { BuiltBodyOfLaw, NumberedText, PlaceInText, StructureUnit } from "./build.ts";
 import { unitsEntered } from "./build.ts";
@@ -206,20 +208,50 @@ function wordsIn(text: string): string[] {
  */
 function firstDifference(held: Word[], read: Word[]): { text: string; at: PlaceInText | undefined } | undefined {
   let i = 0;
-  while (i < held.length && i < read.length && held[i].word === read[i].word) i++;
-  if (i === held.length && i === read.length) return undefined;
+  let r = 0;
+  for (;;) {
+    while (i < held.length && r < read.length && held[i].word === read[r].word) {
+      i++;
+      r++;
+    }
+    if (i === held.length || r === read.length) break;
+    const pieces = joinedPieces(held, i, read[r].word);
+    if (pieces === 0) break;
+    i += pieces;
+    r++;
+  }
+  if (i === held.length && r === read.length) return undefined;
 
-  const around = (words: Word[]) => {
-    const shown = words.slice(Math.max(0, i - CONTEXT), i + CONTEXT).map((w) => w.word).join(" ");
-    return `"${i > CONTEXT ? "… " : ""}${shown}${i + CONTEXT < words.length ? " …" : ""}"`;
+  const around = (words: Word[], at: number) => {
+    const shown = words.slice(Math.max(0, at - CONTEXT), at + CONTEXT).map((w) => w.word).join(" ");
+    return `"${at > CONTEXT ? "… " : ""}${shown}${at + CONTEXT < words.length ? " …" : ""}"`;
   };
   if (i === held.length) {
-    return { text: `the Library ends where the second reading goes on, at ${read[i].where}: ${around(read)}`, at: read[i].at };
+    return { text: `the Library ends where the second reading goes on, at ${read[r].where}: ${around(read, r)}`, at: read[r].at };
   }
-  if (i === read.length) {
-    return { text: `the Library goes on, in ${held[i].where}, after the second reading ends: ${around(held)}`, at: read.at(-1)?.at };
+  if (r === read.length) {
+    return { text: `the Library goes on, in ${held[i].where}, after the second reading ends: ${around(held, i)}`, at: read.at(-1)?.at };
   }
-  return { text: `${held[i].where} has ${around(held)} where the second reading has, at ${read[i].where}, ${around(read)}`, at: read[i].at };
+  return { text: `${held[i].where} has ${around(held, i)} where the second reading has, at ${read[r].where}, ${around(read, r)}`, at: read[r].at };
+}
+
+/**
+ * How many of the Library's words, from the i-th on, make up exactly one word
+ * of the second reading when run together: two or more, or 0 when none do. A
+ * Word PDF's justified lines can be drawn with spaces so narrow that the second
+ * reading runs their words together, though the reading with the layout kept
+ * has them apart (#137). Every letter must still match; only where the second
+ * reading has no space does it not vouch for the Library's spaces.
+ */
+function joinedPieces(held: Word[], i: number, runTogether: string): number {
+  let joined = "";
+  let j = i;
+  while (j < held.length && runTogether.startsWith(joined + held[j].word)) {
+    joined += held[j].word;
+    j++;
+    if (joined.length === runTogether.length) return j - i >= 2 ? j - i : 0;
+  }
+  return 0;
 }
 
 // How many words on each side of a difference are shown.
