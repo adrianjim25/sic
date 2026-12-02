@@ -468,3 +468,32 @@ test("leave_suggestion is the only agent tool not marked read-only, and the inst
   assert.match(instructions, /The only thing you can write through this tool is a suggestion\./);
   assert.doesNotMatch(instructions, /You cannot write anything/);
 });
+
+test("a suggestion that would make its file larger than the most a plain file may hold is refused, and the file is left as it was", async (t) => {
+  const library = await copyOfFixture();
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const agent = await connect(tool, t);
+  await suggest(agent);
+
+  // The file as the tool lays it out, filled with dismissed cases until one more would take it past 8 MiB.
+  const path = join(library, "suggestions", "huertos.json");
+  const stored = JSON.parse(await readFile(path, "utf8"));
+  const [left] = stored.cases;
+  const layOut = (cases: unknown[]) => `${JSON.stringify({ ...stored, cases }, null, 2)}\n`;
+  const dismissed = (n: number) => ({ ...left, citation: `2026 TSPR ${n}`, whyItMatters: "x", decision: { made: "dismissed", on: "2026-03-12" } });
+  // Every entry is the same size (five-digit numbers), so the count is worked out from two sizes, not by trying each.
+  const one = Buffer.byteLength(layOut([dismissed(10000)]));
+  const each = Buffer.byteLength(layOut([dismissed(10000), dismissed(10001)])) - one;
+  const count = 1 + Math.floor((8 * 1024 * 1024 - one) / each);
+  const full = layOut(Array.from({ length: count }, (_, i) => dismissed(10000 + i)));
+  assert.ok(Buffer.byteLength(full) <= 8 * 1024 * 1024);
+  await writeFile(path, full);
+
+  // A longer reason than any dismissed one, so this case takes more room than one more of them would.
+  const answer = await suggest(agent, { citation: "2026 TSPR 999", why_it_matters: "a".repeat(300) });
+  assert.equal(answer.isError, true);
+  assert.match(answer.text, /The suggestion could not be kept: the suggestions file for huertos is full/);
+  assert.equal(await readFile(path, "utf8"), full, "the file is left as it was");
+  assert.doesNotMatch(visibleText(await readerPage(tool)), /could not be read/, "and it can still be read");
+});

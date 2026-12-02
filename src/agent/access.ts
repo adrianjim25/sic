@@ -307,7 +307,9 @@ function answerToLeaving(change: Change, shortName: string): CallToolResult {
   const why =
     change.status === 409
       ? `the suggestions file for ${shortName} cannot be read, and the lawyer is shown why in the Reader.`
-      : `another copy of the tool has been writing the suggestions file for ${shortName} for too long. Try again.`;
+      : change.status === 413
+        ? `the suggestions file for ${shortName} is full: it would grow larger than the most a plain file of the tool may hold. Tell the lawyer.`
+        : `another copy of the tool has been writing the suggestions file for ${shortName} for too long. Try again.`;
   return { content: [{ type: "text", text: `The suggestion could not be kept: ${why} Nothing was written.` }], isError: true };
 }
 

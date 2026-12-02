@@ -194,6 +194,10 @@ export class PlainFiles<T> {
     // Written whole and then moved into place, so the file is never left half written.
     const temporary = `${path}.${process.pid}.writing`;
     const text = this.kind.layOut(file);
+    // A file over the limit would be refused when read back (readText), so it is never written.
+    if (Buffer.byteLength(text) > LARGEST_PLAIN_FILE) {
+      return refused(413, `The ${this.kind.calledInMessages} for ${shortName} would grow larger than ${LARGEST_PLAIN_FILE / 1024 / 1024} MB, the most a plain file of the tool may hold. Nothing was changed.`);
+    }
     await writeFile(temporary, text);
     await rename(temporary, path);
     // Held only once it is written, so a change that fails to be written is never shown.
