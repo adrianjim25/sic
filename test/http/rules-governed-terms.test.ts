@@ -91,3 +91,24 @@ test("get_provision gives a provision's governed terms and a governing rule's me
   const governing = await get("rpc 36");
   assert.deepEqual(governing.agentsReading.mentionedIn.find((m) => m.term === "sentencia sumaria")?.provisions, MENTIONING.map((n) => `rpc ${n}`));
 });
+
+test("the Rules' terms page lists every defined and governed term the build kept, each with its provision and the provisions that use it (issue #162)", async () => {
+  const html = await (await fetch(new URL("/terms?in=rpc", tool.url))).text();
+  const listed = (kind: string) => {
+    const list = new RegExp(`<ul class="terms ${kind}-terms">([\\s\\S]*?)<\\/ul>`).exec(html)?.[1] ?? "";
+    return new Map([...list.matchAll(/<li\b[^>]*data-term="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].map(([, term, inner]) => [unescapeHtml(term), visibleText(inner)]));
+  };
+  // As library/check-report.md lists them: 10 defined terms and 21 governed terms kept.
+  const defined = listed("defined");
+  const governed = listed("governed");
+  assert.equal(defined.size, 10);
+  assert.equal(governed.size, 21);
+  assert.match(defined.get("fondos sobrantes") ?? "", /defined in Regla 20\.6 ?, for Regla 20\.6 only .* Used in Regla 20\.6$/);
+  assert.match(defined.get("respuesta evasiva o incompleta") ?? "", /defined in Regla 34\.2 ?, for inciso \(b\) of Regla 34\.2 only/);
+  const sumaria = governed.get("sentencia sumaria") ?? "";
+  assert.match(sumaria, /governed by Regla 36 ?, as an agent reads it Sentencia dictada sumariamente/);
+  const usedIn = (/Used in (.*)$/.exec(sumaria)?.[1] ?? "").split(/ ?, /);
+  // Seven, as the check report counts: the five outside Regla 36 and two of its members.
+  assert.equal(usedIn.length, 7);
+  for (const number of MENTIONING) assert.ok(usedIn.includes(`Regla ${number}`), number);
+});

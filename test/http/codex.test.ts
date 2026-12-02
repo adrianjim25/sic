@@ -112,7 +112,7 @@ test("Codex connects to the running tool and lists the same tools as Claude Code
   const fromCodex = await codex();
   const tools = await fromCodex.listTools();
   const names = tools.map((tool) => (isRecord(tool) ? tool.name : undefined));
-  assert.deepEqual([...names].sort(), ["check_quote", "get_provision", "leave_suggestion", "list_bodies_of_law", "list_chapters", "list_provisions", "search"]);
+  assert.deepEqual([...names].sort(), ["check_quote", "get_provision", "leave_suggestion", "list_bodies_of_law", "list_chapters", "list_provisions", "list_terms", "search"]);
 
   const fromClaude = await (await claudeCode(t)).listTools();
   assert.deepEqual(tools, fromClaude.tools, "the same tools, with the same descriptions and inputs");

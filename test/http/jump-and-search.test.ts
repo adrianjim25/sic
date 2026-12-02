@@ -129,6 +129,8 @@ test("the rail lists the outermost units of structure and jumps to each one's he
   const links = [...rail.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map(([, href, text]) => ({ href, text: visibleText(text) }));
   assert.deepEqual(links, [
     { href: "/", text: "Ley de Huertos Comunitarios de Villa Inventada" },
+    // The terms page of the body of law being read (issue #162).
+    { href: "/terms?in=huertos", text: "Terms" },
     { href: "#huertos-titulo-I", text: "Título I DISPOSICIONES GENERALES" },
     { href: "#huertos-titulo-II", text: "Título II ADMINISTRACIÓN DE LOS HUERTOS" },
     // The fixture Library also holds riego, the second fixture body of law, whose chapters are on its own page's rail (issue #58).

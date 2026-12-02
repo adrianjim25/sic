@@ -31,7 +31,7 @@ test.after(() => tool.stop());
 test("an agent connects to the running tool and lists its tools", async (t) => {
   const agent = await connect(tool, t);
   const { tools } = await agent.listTools();
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "leave_suggestion", "list_bodies_of_law", "list_chapters", "list_provisions", "search"]);
+  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["check_quote", "get_provision", "leave_suggestion", "list_bodies_of_law", "list_chapters", "list_provisions", "list_terms", "search"]);
 });
 
 /** The text of a tool's answer. */

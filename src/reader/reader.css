@@ -723,6 +723,13 @@ div.agents-reading {
 .agents-reading .rests-on, .agents-reading .applies { color: var(--muted); }
 .agents-reading form.dismiss-reading { display: inline; margin-left: 8px; }
 .concept-page .description { font-size: 16px; }
+/* The terms page (issue #162): each term with its provision, its definition or governing words, and where it is used. */
+.rail .rail-body > a.rail-terms { font-weight: 400; color: var(--accent); }
+.terms-page ul { list-style: none; padding-left: 0; }
+.terms-page li.term { margin: 0 0 16px; }
+.terms-page li.term > .term { font-weight: 600; }
+.terms-page .defined-in, .terms-page .governed-by, .terms-page .used-in { color: var(--muted); }
+.terms-page .used-in { margin: 4px 0 0; font: 13px/1.5 var(--ui); }
 main p.reading-left-out { font: 14px/1.5 var(--ui); padding: 4px 12px; border-left: 2px solid var(--agents); }
 
 /* Defined terms (issue #26): marked in the words with a dotted underline, in the words' own ink; their
