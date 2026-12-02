@@ -99,11 +99,11 @@ async function signFile(input: PassphraseInput, file: string, libraryDir: string
  */
 async function signRegisterOf(input: PassphraseInput, shortName: string, libraryDir: string): Promise<number> {
   if (!/^[a-z0-9-]+$/.test(shortName)) return usage(`not a body of law's short name: ${shortName}`);
-  const read = await readRegisterDraft(libraryDir, shortName);
-  if (read.kind === "problem") return refuse(`${read.problem} Nothing was signed.`);
-  const { draft } = read;
   const body = await readBodyOfLawForRegister(libraryDir, shortName);
   if (body.kind === "problem") return refuse(`${body.problem} Nothing was signed.`);
+  const read = await readRegisterDraft(libraryDir, shortName, body.language);
+  if (read.kind === "problem") return refuse(`${read.problem} Nothing was signed.`);
+  const { draft } = read;
   // The terminal signs only the pair the lawyer already reviewed: the definition and base text the last signed register
   // names. A new or changed one is reviewed, and the register signed, on the review page (ADR 0007, issue #92).
   const last = await lastSignedRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
@@ -120,9 +120,10 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
     );
   }
   const signedBaseText = signed.baseTexts[body.language];
-  if (signedBaseText.sha256 !== body.sha256) {
+  if (signedBaseText?.sha256 !== body.sha256) {
+    const named = signedBaseText ? `the register names ${signedBaseText.sha256}` : `the register names no ${body.language} base text`;
     return refuse(
-      `${refusal} The base text ${body.file} is not the one the last signed register (no. ${signed.number}) names: its SHA-256 fingerprint is ${body.sha256}, and the register names ${signedBaseText.sha256}. ${onReviewPage}`,
+      `${refusal} The base text ${body.file} is not the one the last signed register (no. ${signed.number}) names: its SHA-256 fingerprint is ${body.sha256}, and ${named}. ${onReviewPage}`,
     );
   }
 

@@ -84,6 +84,8 @@ test("a definition with a value of the wrong kind is refused, with the field nam
     /"paragraphs\.headingNamesRunOn" must be true or false, but it is the text "sí"\./u,
   );
   assert.match(await withHuertosRefused((d) => delete d.sentenceEnd), /"sentenceEnd" is missing\./u);
+  // A base text is in the language its body of law is officially enacted in: Spanish or English (issue #152).
+  assert.match(await withHuertosRefused((d) => (objectIn(d.baseText, "baseText").language = "fr")), /"baseText\.language" must be one of "es", "en", but it is the text "fr"\./u);
 });
 
 test("a definition with a pattern that does not compile is refused, with the field named", async () => {

@@ -23,7 +23,7 @@ You never write or change the tool's code, an amendment register (`library/regis
 
 - The lawyer has put the base PDF in `library/sources/<short name>/` and signed its fingerprint. The short name is letters, digits, `-` and `_` (`lpau`, `rpc`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
 - Work on your own branch, cut from a fresh `origin/main`, and run `npm ci`.
-- The base text is the Spanish (ADR 0006). An English translation is a second text for later work, never the base text of a definition.
+- The base text is the text in the language the body of law is officially enacted in: the Spanish for Puerto Rico law, the English for a law officially enacted in English, such as a United States federal statute (ADR 0006 and its addendum). An English translation of a Spanish text is never the base text of a definition.
 
 ## The steps
 
@@ -57,7 +57,7 @@ If the reading has no text (blank pages, or only page numbers), the PDF is a sca
 
 Write `library/bodies/<short name>/definition.json`. It is data, never a program (ADR 0007): the one reader, `src/library/definition-file.ts`, checks it against a fixed schema and refuses a field it does not know, a value of the wrong kind, a pattern that does not compile or a piece that is not named, with the field named. `src/library/definition.ts` documents every field.
 
-- `baseText.file` names the PDF by a path relative to the definition's folder (`../../sources/<short name>/<base PDF>`), with `language` `"es"`. `compilation`, `publisher`, `upToDate` and `official` are the publisher's own words, from the PDF, with a `note` saying where in it you found them.
+- `baseText.file` names the PDF by a path relative to the definition's folder (`../../sources/<short name>/<base PDF>`), with `language` `"es"` for a Spanish text or `"en"` for an English one. `compilation`, `publisher`, `upToDate` and `official` are the publisher's own words, from the PDF, with a `note` saying where in it you found them.
 - Patterns are strings. The build compiles them with its own flags; give none. A piece used in several patterns goes once in `patternPieces` and is used as `{{NAME}}`.
 - Any object may carry a `note` for the people who read the file. Use notes to say why a rule is there and which page it comes from.
 - Set-aside rules (`exclusions`, `compilersNotes`, `frontMatter`) each have a `name` that says exactly what the rule takes ("Running header", "Table of contents"), and the narrowest `pages`, `line` or `from` that takes it.
@@ -92,7 +92,7 @@ Write `library/sources/<short name>/README.md` beside the base PDF, as `library/
 Commit only the two files, on your own branch, and open a pull request; `npm run check` runs on it. In the pull request and in your report to the lawyer, say:
 
 - the trial build's result, with the number of headings found and the counts of lines each set-aside rule took;
-- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Definitions to review" on `/review` while no signed amendment register names its definition and base PDF, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it, and runs the page check, which reads every page with OCR and flags each one the lawyer must compare by eye (it needs Tesseract and its Spanish data; see the README). Name the rules and pages you are least sure of;
+- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Definitions to review" on `/review` while no signed amendment register names its definition and base PDF, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it, and runs the page check, which reads every page with OCR and flags each one the lawyer must compare by eye (it needs Tesseract and its data in the base text's language, Spanish or English; see the README). Name the rules and pages you are least sure of;
 - any feature of the PDF the definition could not describe, with its page.
 
 The lawyer reviews the definition there and signs; you sign nothing.

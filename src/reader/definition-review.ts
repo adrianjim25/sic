@@ -303,7 +303,7 @@ function renderRegister({ register: toSign }: DefinitionUnderReview): string {
 ${problem === undefined ? "" : `<p class="problem">${escapeHtml(problem)}</p>`}
 <dl>
 <dt>Register number</dt><dd>${register.number}</dd>
-<dt>Base text (${escapeHtml(language)})</dt><dd>${escapeHtml(base.file)}, SHA-256 fingerprint <code>${escapeHtml(base.sha256)}</code></dd>
+<dt>Base text (${escapeHtml(language)})</dt><dd>${base ? `${escapeHtml(base.file)}, SHA-256 fingerprint <code>${escapeHtml(base.sha256)}</code>` : "none"}</dd>
 <dt>Provision identities</dt><dd>${register.identities.length}</dd>
 </dl>
 ${laws.length === 0 ? `<p>Laws: none.</p>` : `<p>Laws (${laws.length}), latest last:</p>\n<ul class="laws">\n${laws.join("\n")}\n</ul>`}

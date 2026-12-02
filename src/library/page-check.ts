@@ -4,7 +4,7 @@
 //
 // Wording a PDF draws as a picture or as shapes is in neither of the build's
 // text readings, so the mechanical check cannot see it missing. Here each page
-// is rendered by poppler (300 dpi, greyscale) and read by Tesseract in Spanish
+// is rendered by poppler (300 dpi, greyscale) and read by Tesseract in the base text's language
 // as a single column (--psm 4). What OCR reads, and the page's reading with
 // its layout kept (poppler's, as the split reads it, before any line is set
 // aside), are each made into one run of letters and digits, accents and
@@ -31,6 +31,7 @@
 
 import { availableParallelism } from "node:os";
 
+import type { Language } from "./register.ts";
 import { runPoppler } from "./pdf.ts";
 import { pagesOf } from "./review.ts";
 
@@ -66,10 +67,18 @@ type PageCheckProgress =
   | { kind: "finished"; pages: number; flagged: FlaggedPage[]; compared: ReadonlySet<number> }
   | { kind: "cannot run"; problem: string };
 
-export const NO_TESSERACT =
-  "The page check needs Tesseract, which was not found. Install it with its Spanish data: on Arch, tesseract and tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr and tesseract-ocr-spa. Then open this page again.";
-export const NO_SPANISH_DATA =
-  'The page check needs Tesseract\'s Spanish data, which was not found: Tesseract lists no "spa" language. Install it: on Arch, tesseract-data-spa; on Debian or Ubuntu, tesseract-ocr-spa. Then open this page again.';
+/** Tesseract's name for each base text language's data, and the language as the messages name it. */
+const OCR_LANGUAGES: Record<Language, { data: string; name: string }> = { es: { data: "spa", name: "Spanish" }, en: { data: "eng", name: "English" } };
+
+export function noTesseract(language: Language): string {
+  const { data, name } = OCR_LANGUAGES[language];
+  return `The page check needs Tesseract, which was not found. Install it with its ${name} data: on Arch, tesseract and tesseract-data-${data}; on Debian or Ubuntu, tesseract-ocr and tesseract-ocr-${data}. Then open this page again.`;
+}
+
+export function noLanguageData(language: Language): string {
+  const { data, name } = OCR_LANGUAGES[language];
+  return `The page check needs Tesseract's ${name} data, which was not found: Tesseract lists no "${data}" language. Install it: on Arch, tesseract-data-${data}; on Debian or Ubuntu, tesseract-ocr-${data}. Then open this page again.`;
+}
 
 /** Why a mark or a signing names a page check that is not held. */
 const NOT_HELD = "The page check of that base PDF is not held: the base PDF has changed, or the tool was started again. Open the review page again.";
@@ -95,14 +104,14 @@ export class PageChecks {
    * counted; the pages are read in the background. One that could not run is
    * tried again, as when Tesseract has been installed since.
    */
-  open(shortName: string, pdf: { file: string; sha256: string; bytes: Buffer }): Promise<void> {
-    const { file, sha256, bytes } = pdf;
+  open(shortName: string, pdf: { file: string; sha256: string; bytes: Buffer; language: Language }): Promise<void> {
+    const { file, sha256, bytes, language } = pdf;
     const held = this.#checks.get(shortName);
     if (held && held.sha256 === sha256 && held.state.kind !== "cannot run") return held.ready;
     const check: Check = { sha256, file, state: { kind: "running", pages: 0, read: 0 }, compared: new Set(), ready: Promise.resolve() };
     // A check of an earlier base PDF is dropped, with its marks: they count only for that PDF.
     this.#checks.set(shortName, check);
-    check.ready = this.#begin(shortName, check, bytes);
+    check.ready = this.#begin(shortName, check, bytes, language);
     return check.ready;
   }
 
@@ -143,8 +152,8 @@ export class PageChecks {
     return `${left.length === 1 ? `Flagged page ${left[0]} is` : `Flagged pages ${left.join(", ")} are`} still to be compared. Compare each with its reading and mark it before signing.`;
   }
 
-  async #begin(shortName: string, check: Check, pdf: Buffer): Promise<void> {
-    const problem = await tesseractProblem();
+  async #begin(shortName: string, check: Check, pdf: Buffer, language: Language): Promise<void> {
+    const problem = await tesseractProblem(language);
     if (problem !== undefined) {
       check.state = { kind: "cannot run", problem };
       return;
@@ -170,7 +179,7 @@ export class PageChecks {
         const reading = readings[page - 1] ?? "";
         let ocr: string | undefined;
         try {
-          ocr = await readByOcr(pdf, page);
+          ocr = await readByOcr(pdf, page, language);
         } catch (error) {
           // A page OCR cannot read fails alone, and is flagged for a look rather than passed.
           flagged.push({ page, reading, machineRead: [], whole: `OCR could not read this page (${error instanceof Error ? error.message : error}), so it is flagged whole.` });
@@ -196,22 +205,22 @@ export class PageChecks {
   }
 }
 
-/** Why the page check cannot run on this computer, or undefined when Tesseract and its Spanish data are there. */
-async function tesseractProblem(): Promise<string | undefined> {
+/** Why the page check cannot run on this computer, or undefined when Tesseract and the base text language's data are there. */
+async function tesseractProblem(language: Language): Promise<string | undefined> {
   let listed: string;
   try {
     listed = (await runPoppler("tesseract", ["--list-langs"], new Uint8Array())).toString("utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return NO_TESSERACT;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return noTesseract(language);
     return `Tesseract could not list its languages, so the page check cannot run: ${error instanceof Error ? error.message : error}`;
   }
-  return /^spa$/m.test(listed) ? undefined : NO_SPANISH_DATA;
+  return new RegExp(`^${OCR_LANGUAGES[language].data}$`, "m").test(listed) ? undefined : noLanguageData(language);
 }
 
 /** What OCR reads on one page of a PDF, rendered from exactly the bytes given. */
-async function readByOcr(pdf: Buffer, page: number): Promise<string> {
+async function readByOcr(pdf: Buffer, page: number, language: Language): Promise<string> {
   const image = await runPoppler("pdftoppm", ["-gray", "-r", RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], pdf);
-  const text = await runPoppler("tesseract", ["stdin", "stdout", "-l", "spa", "--psm", "4", "--dpi", RESOLUTION], image, { env: { OMP_THREAD_LIMIT: "1" } });
+  const text = await runPoppler("tesseract", ["stdin", "stdout", "-l", OCR_LANGUAGES[language].data, "--psm", "4", "--dpi", RESOLUTION], image, { env: { OMP_THREAD_LIMIT: "1" } });
   return text.toString("utf8");
 }
 

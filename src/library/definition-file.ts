@@ -49,6 +49,7 @@ import type {
   FootnoteMarker,
   StructureLevel,
 } from "./definition.ts";
+import { LANGUAGES } from "./register.ts";
 
 /** The file that holds a body of law's definition, in its folder. */
 export const DEFINITION_FILE = "definition.json";
@@ -181,7 +182,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
 function baseTextOf(value: unknown, path: string): BodyOfLawDefinition["baseText"] {
   const b = objectOf(value, path, ["language", "file", "source", "compilation", "publisher", "upToDate", "official"]);
   return {
-    language: choiceField(b, "language", path, ["es"] as const),
+    language: choiceField(b, "language", path, LANGUAGES),
     file: textField(b, "file", path),
     source: textField(b, "source", path),
     compilation: textField(b, "compilation", path),

@@ -33,13 +33,21 @@ import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
 
 export const REGISTERS_FOLDER = "registers";
 
-/** The languages a base text can be in. Only the Spanish is held so far (ADR 0006). */
-export type Language = "es";
-export const LANGUAGES: readonly Language[] = ["es"];
+/** The languages a base text can be in: the language a body of law is officially enacted in (ADR 0006). */
+export type Language = "es" | "en";
+export const LANGUAGES: readonly Language[] = ["es", "en"];
 
-/** A value for each language held. */
-function perLanguage<T>(value: (language: Language) => T): Record<Language, T> {
-  return { es: value("es") };
+/** The languages a register names a base text in, in a fixed order. */
+export function languagesOf(register: Pick<RegisterContents, "baseTexts">): Language[] {
+  return LANGUAGES.filter((language) => register.baseTexts[language] !== undefined);
+}
+
+/** A value for each of these languages. A register over only a Spanish text is signed exactly as before English was held. */
+function perLanguage<T>(languages: readonly Language[], value: (language: Language) => T | undefined): Partial<Record<Language, T>> {
+  return Object.fromEntries(languages.flatMap((language) => {
+    const held = value(language);
+    return held === undefined ? [] : [[language, held]];
+  }));
 }
 
 /** One provision a law touches, named by its provision identity and the address it had when the law was entered. */
@@ -68,7 +76,7 @@ export interface RegisterLaw {
   /** A link to the law. */
   link: string;
   /** For each language held, whether that language's base text already includes the law. */
-  includedInBaseText: Record<Language, boolean>;
+  includedInBaseText: Partial<Record<Language, boolean>>;
   touches: Touch[];
 }
 
@@ -78,8 +86,8 @@ export interface RegisterContents {
   /** Rises by one at each signing. */
   number: number;
   signedOn: string;
-  /** For each language held, the base text the register speaks about. */
-  baseTexts: Record<Language, { file: string; sha256: string }>;
+  /** For each language held, the base text the register speaks about: one, in its body of law's language. */
+  baseTexts: Partial<Record<Language, { file: string; sha256: string }>>;
   /**
    * The definition the lawyer reviewed on the review page, by the fingerprint of its file's bytes (ADR 0007, issue #90).
    * A register signed before registers named a definition has none, and still verifies.
@@ -112,17 +120,21 @@ export function latestLawOf(register: RegisterContents): string | undefined {
 
 /** What the lawyer signs: the register's fields in a fixed order, under words that say what they vouch for. */
 function statement(register: RegisterContents): string {
+  const held = languagesOf(register);
   const fixed: RegisterContents = {
     bodyOfLaw: register.bodyOfLaw,
     number: register.number,
     signedOn: register.signedOn,
-    baseTexts: perLanguage((l) => ({ file: register.baseTexts[l].file, sha256: register.baseTexts[l].sha256 })),
+    baseTexts: perLanguage(held, (l) => {
+      const text = register.baseTexts[l];
+      return text && { file: text.file, sha256: text.sha256 };
+    }),
     // A definition is signed only where the register names one, so a register signed before definitions were named still verifies.
     ...(register.definition === undefined ? {} : { definition: { file: register.definition.file, sha256: register.definition.sha256 } }),
     laws: register.laws.map((law) => ({
       law: law.law,
       link: law.link,
-      includedInBaseText: perLanguage((l) => law.includedInBaseText[l]),
+      includedInBaseText: perLanguage(held, (l) => law.includedInBaseText[l]),
       touches: law.touches.map((touch): Touch => {
         switch (touch.operation) {
           case "replace":
@@ -184,6 +196,7 @@ export async function checkRegister(key: VerificationKeyOutcome, libraryDir: str
  */
 export function checkBaseTextNamed(register: RegisterContents, language: Language, file: string, sha256: string): string | undefined {
   const expected = register.baseTexts[language];
+  if (expected === undefined) return `The amendment register (no. ${register.number}, signed on ${register.signedOn}) names no ${language} base text, so it does not speak about ${file}.`;
   if (expected.sha256 === sha256) return undefined;
   return `${file} is not the base text that the amendment register (no. ${register.number}, signed on ${register.signedOn}) names for ${language}. The register names the file with SHA-256 fingerprint ${expected.sha256}; this file's is ${sha256}.`;
 }
@@ -293,13 +306,13 @@ export interface RegisterDraft {
 }
 
 /** The register's file as it stands, to be signed: no file is a register with no laws yet. */
-export async function readRegisterDraft(libraryDir: string, shortName: string): Promise<{ kind: "draft"; draft: RegisterDraft } | { kind: "problem"; problem: string }> {
+export async function readRegisterDraft(libraryDir: string, shortName: string, language: Language): Promise<{ kind: "draft"; draft: RegisterDraft } | { kind: "problem"; problem: string }> {
   const read = await readRegisterFile(libraryDir, shortName);
   if (read.kind === "missing") return { kind: "draft", draft: { laws: [] } };
   if (read.kind === "problem") return read;
   const value = read.value;
   if (!isObject(value)) return { kind: "problem", problem: `${named(shortName)} is not a JSON object.` };
-  const laws = parseLaws(value.laws ?? []);
+  const laws = parseLaws(value.laws ?? [], [language]);
   if (typeof laws === "string") return { kind: "problem", problem: `${named(shortName)}: ${laws}` };
   const draft: RegisterDraft = { laws };
   if (value.definition !== undefined) {
@@ -336,7 +349,7 @@ export function registerToSign(draft: RegisterDraft, shortName: string, split: S
     bodyOfLaw: shortName,
     number: (draft.number ?? 0) + 1,
     signedOn,
-    baseTexts: perLanguage(() => ({ file: split.file, sha256: split.sha256 })),
+    baseTexts: perLanguage([split.language], () => ({ file: split.file, sha256: split.sha256 })),
     laws: draft.laws,
     // The identity history is kept for good once written (issue #1, "Addresses and provision identity").
     identities: draft.identities ?? split.addresses.map((address) => `${address} from ${split.source}`),
@@ -417,10 +430,12 @@ function parseSigned(value: unknown): { register: RegisterContents; signature: s
   if (!isShortLine(bodyOfLaw, 40)) return `"bodyOfLaw" is not a short name.`;
   if (!isCount(number)) return `"number" is not a whole number of 1 or more.`;
   if (!isCalendarDate(signedOn)) return `"signedOn" is not a date written as 2026-11-28.`;
-  if (!isObject(baseTexts)) return `"baseTexts" does not name a base text for each language.`;
+  if (!isObject(baseTexts)) return `"baseTexts" does not name a base text.`;
+  const held = LANGUAGES.filter((language) => baseTexts[language] !== undefined);
+  if (held.length !== 1) return `"baseTexts" does not name exactly one base text, in ${LANGUAGES.join(" or ")}.`;
   let texts: RegisterContents["baseTexts"];
   try {
-    texts = perLanguage((language) => {
+    texts = perLanguage(held, (language) => {
       const text = baseTexts[language];
       if (!isFileFingerprint(text)) {
         throw new Unreadable(`"baseTexts" does not name the ${language} base text by its file and SHA-256 fingerprint.`);
@@ -433,13 +448,13 @@ function parseSigned(value: unknown): { register: RegisterContents; signature: s
   }
   if (definition !== undefined && !isFileFingerprint(definition)) return `"definition" does not name the definition by its file and SHA-256 fingerprint.`;
   if (!isIdentityList(identities)) return `"identities" is not a list of provision identities.`;
-  const laws = parseLaws(value.laws);
+  const laws = parseLaws(value.laws, held);
   if (typeof laws === "string") return laws;
   const named = definition === undefined ? {} : { definition: { file: definition.file, sha256: definition.sha256 } };
   return { register: { bodyOfLaw, number, signedOn, baseTexts: texts, ...named, laws, identities }, signature };
 }
 
-function parseLaws(value: unknown): RegisterLaw[] | string {
+function parseLaws(value: unknown, languages: readonly Language[]): RegisterLaw[] | string {
   if (!Array.isArray(value)) return `"laws" is not a list.`;
   const laws: RegisterLaw[] = [];
   const names = new Set<string>();
@@ -455,9 +470,9 @@ function parseLaws(value: unknown): RegisterLaw[] | string {
     if (typeof law.link !== "string" || !/^https:\/\/[^\s"<>]+$/.test(law.link) || law.link.length > 500) return `${law.law} has no "link" starting https://.`;
     if (!isObject(law.includedInBaseText)) return `${law.law} does not say, in "includedInBaseText", whether each language's base text includes it.`;
     const says = law.includedInBaseText;
-    const unsaid = LANGUAGES.find((language) => typeof says[language] !== "boolean");
+    const unsaid = languages.find((language) => typeof says[language] !== "boolean");
     if (unsaid !== undefined) return `${law.law} does not say, in "includedInBaseText", whether the ${unsaid} base text includes it.`;
-    const included = perLanguage((language) => says[language] === true);
+    const included = perLanguage(languages, (language) => says[language] === true);
     if (!Array.isArray(law.touches) || law.touches.length === 0) return `${law.law} names no provision in "touches".`;
     const touches: Touch[] = [];
     for (const touch of law.touches) {
