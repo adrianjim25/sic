@@ -21,7 +21,7 @@ You never write or change the tool's code, an amendment register (`library/regis
 
 ## Before you start
 
-- The lawyer has put the base PDF in `library/sources/<short name>/` and signed its fingerprint. The short name is letters, digits, `-` and `_` (`lpau`, `rpc`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
+- The lawyer has put the base PDF in `library/sources/<short name>/` and signed its fingerprint. The short name is lowercase letters, digits and `-`, starts with a letter or digit and is at most 100 characters (`lpau`, `rpc`, `ley-38`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
 - Work on your own branch, cut from a fresh `origin/main`, and run `npm ci`.
 - The base text is the text in the language the body of law is officially enacted in: the Spanish for Puerto Rico law, the English for a law officially enacted in English, such as a United States federal statute (ADR 0006 and its addendum). An English translation of a Spanish text is never the base text of a definition.
 

@@ -1,10 +1,12 @@
-// The Reader's browser script, with side-panel.js, which it loads. The page
+// The Reader's browser script, with registers-seen.js and side-panel.js, which it loads. The page
 // can be read without them. It does five things: copies a card's link or text; loads a provision's official page
 // only when the lawyer opens it, so the tool renders each page from the
 // verified PDF at that moment and never ahead of time; moves through the page
 // by key; warns when a page is built from an older amendment register than one
 // this browser has shown before; and shows the side panel of the provision in
 // focus beside the page.
+
+import { newerRegisterSeen } from "/registers-seen.js";
 
 // Which card the side panel shows (issue #26, side-panel.js). Until that module
 // has loaded, or if it cannot load, the panel follows the reading line alone.
@@ -167,10 +169,8 @@ function warnOfOlderRegisters() {
   for (const register of document.querySelectorAll(".register[data-body-of-law]")) {
     const { bodyOfLaw, signedOn, latestLaw, title } = register.dataset;
     const number = Number(register.dataset.number);
-    // What the browser remembers is checked before use, like anything else the tool reads.
-    const remembered = seen[bodyOfLaw];
-    const newest = remembered && Number.isInteger(remembered.number) && typeof remembered.signedOn === "string" ? remembered : undefined;
-    if (newest && newest.number > number) {
+    const newest = newerRegisterSeen(seen[bodyOfLaw], number);
+    if (newest) {
       register.classList.add("older");
       warnings.push(
         `${title}: this page is built from amendment register no. ${number}, signed on ${signedOn}, but this browser was shown the newer register no. ${newest.number}, signed on ${newest.signedOn}${newest.latestLaw ? `, whose latest law is ${newest.latestLaw}` : ""}. Older files may have been put back. Check the register in git before relying on this text.`,

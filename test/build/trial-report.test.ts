@@ -19,7 +19,8 @@ test("a short name that is a path is refused, and no report is written outside t
   const checkReport = await readFile(join(library, "check-report.md"), "utf8");
   const before = (await readdir(library)).sort();
 
-  for (const name of ["../check-report", "../../escape", "bodies/huertos", ".", ""]) {
+  // "ley_38" and "LPAU" are not paths, but a review page's address could not name them, so the trial refuses them too.
+  for (const name of ["../check-report", "../../escape", "bodies/huertos", ".", "", "ley_38", "LPAU"]) {
     const trial = await trialBuild(library, name);
     assert.equal(trial.passed, false, name);
     assert.match(trial.failures[0]?.problem ?? "", /is not a body of law's short name/, name);

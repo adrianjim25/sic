@@ -84,6 +84,11 @@ test("a definition with a value of the wrong kind is refused, with the field nam
     /"paragraphs\.headingNamesRunOn" must be true or false, but it is the text "sí"\./u,
   );
   assert.match(await withHuertosRefused((d) => delete d.sentenceEnd), /"sentenceEnd" is missing\./u);
+  // The build divides an indent by the indent step, so a step of 0 is refused.
+  assert.match(
+    await withHuertosRefused((d) => (d.paragraphs = { startsAt: "indent", headingNameIndent: 0, paragraphIndent: 10, indentStep: 0, indentTolerance: 1 })),
+    /"paragraphs\.indentStep" must be a whole number above 0, but it is the number 0\./u,
+  );
   // A base text is in the language its body of law is officially enacted in: Spanish or English (issue #152).
   assert.match(await withHuertosRefused((d) => (objectIn(d.baseText, "baseText").language = "fr")), /"baseText\.language" must be one of "es", "en", but it is the text "fr"\./u);
 });

@@ -29,7 +29,8 @@ import { checkBaseTextNamed, checkRegister, readRegisterDraft, readThroughHistor
 import { pagesOf } from "./review.ts";
 import { checkSignedBaseText, sha256Of } from "./signed-base-text.ts";
 import type { TrialBuild } from "./trial.ts";
-import { isShortName, trialBuild } from "./trial.ts";
+import { isShortName } from "./review.ts";
+import { trialBuild } from "./trial.ts";
 
 /** The amendment register as it will be signed, or why it cannot be shown yet. */
 export type RegisterToSign =

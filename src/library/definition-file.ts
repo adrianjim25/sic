@@ -275,7 +275,7 @@ function paragraphsOf(value: unknown, path: string): ParagraphRule {
     startsAt,
     headingNameIndent: wholeField(p, "headingNameIndent", path),
     paragraphIndent: wholeField(p, "paragraphIndent", path),
-    indentStep: wholeField(p, "indentStep", path),
+    indentStep: indentStepOf(p, path),
     indentTolerance: wholeField(p, "indentTolerance", path),
     ...optional(p, "hangingIncisos", path, (v, at) => {
       const h = objectOf(v, at, ["hang"]);
@@ -577,6 +577,13 @@ function optional<K extends string, T>(record: Record<string, unknown>, field: K
 
 function textField(record: Record<string, unknown>, field: string, path: string): string {
   return textOf(required(record, field, path), fieldPath(path, field));
+}
+
+/** The build divides by the indent step, so a step of 0 is refused. */
+function indentStepOf(record: Record<string, unknown>, path: string): number {
+  const step = wholeField(record, "indentStep", path);
+  if (step === 0) wrongKind(fieldPath(path, "indentStep"), "a whole number above 0", step);
+  return step;
 }
 
 function wholeField(record: Record<string, unknown>, field: string, path: string): number {
