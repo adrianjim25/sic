@@ -223,6 +223,7 @@ function renderToCheck(report: BaseTextReport | undefined): string {
   return `<section class="to-check">
 <h2>To check against the PDF</h2>
 ${list("Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`))}
+${list("Footnote markers dropped", (report?.footnoteMarkers ?? []).map(({ page, printed, marker }) => `Page ${page}: "${marker}" dropped from "${printed}"`))}
 ${list("Headings read as a sentence's next line", (report?.readAsText ?? []).map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`))}
 ${list("Inciso labels that skip ahead", (report?.skippedLabels ?? []).map(({ number, label, follows }) => `${number} ${label} follows ${follows}`))}
 </section>`;

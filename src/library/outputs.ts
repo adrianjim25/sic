@@ -170,6 +170,14 @@ export function formatBaseTextReport(report: BaseTextReport): string[] {
       ...report.spacingFixes.map(({ page, printed, reads }) => `- page ${page}: "${printed}" read as "${reads}"`),
     );
   }
+  if (report.footnoteMarkers !== undefined) {
+    out.push(
+      "",
+      "Footnote markers the base text prints glued to a word, dropped by the definition's declared markers. The mechanical check's second reading shows each in the same place:",
+      "",
+      ...report.footnoteMarkers.map(({ page, printed, marker }) => `- page ${page}: "${marker}" dropped from "${printed}"`),
+    );
+  }
   if (report.compilersNotesInText !== undefined) {
     out.push(
       "",

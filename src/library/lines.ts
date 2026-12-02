@@ -3,7 +3,7 @@
 // read a text this way: the split from the reading that keeps the PDF's
 // layout, the check from its second reading.
 
-import type { BodyOfLawDefinition, CompilersNoteMarks, SetAsideRule } from "./definition.ts";
+import type { BodyOfLawDefinition, CompilersNoteMarks, FootnoteMarker, SetAsideRule } from "./definition.ts";
 
 /** One line of a base text, with the page it is on. */
 export interface Line {
@@ -28,6 +28,33 @@ export function linesOf(rawText: string): Line[] {
       return { page: p + 1, lineOnPage: i + 1, indent: words === "" ? 0 : text.length - text.trimStart().length, words };
     }),
   );
+}
+
+/**
+ * The lines with each declared footnote marker dropped, or why a marker could
+ * not be: each must be found once on its page, ending a word. `reading` names
+ * the reading in the reason, when it is not the split's.
+ */
+export function withFootnoteMarkersDropped(lines: Line[], markers: readonly FootnoteMarker[], reading = ""): { lines: Line[] } | { problem: string } {
+  const dropped = [...lines];
+  for (const { page, printed, marker } of markers) {
+    // Where the marker's word is found on its page, ending a word: "quórum.1" is not in "quórum.12".
+    const found: { i: number; at: number }[] = [];
+    for (const [i, line] of dropped.entries()) {
+      if (line.page !== page) continue;
+      for (let at = line.words.indexOf(printed); at !== -1; at = line.words.indexOf(printed, at + 1)) {
+        if (!/\S/u.test(line.words.charAt(at + printed.length))) found.push({ i, at });
+      }
+    }
+    if (found.length !== 1) {
+      return { problem: `the declared footnote marker "${printed}" is found ${found.length === 0 ? "on no line" : `${found.length} times`} of page ${page}${reading}; it must be found once, ending a word.` };
+    }
+    const { i, at } = found[0];
+    const words = dropped[i].words;
+    const end = at + printed.length;
+    dropped[i] = { ...dropped[i], words: words.slice(0, end - marker.length) + words.slice(end) };
+  }
+  return { lines: dropped };
 }
 
 export type SetAsideKind = "exclusion" | "compiler's note" | "front matter";
