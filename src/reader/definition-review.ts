@@ -223,6 +223,7 @@ function renderToCheck(report: BaseTextReport | undefined): string {
   return `<section class="to-check">
 <h2>To check against the PDF</h2>
 ${list("Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`))}
+${list("Footnote markers dropped", (report?.footnoteMarkers ?? []).map(({ page, printed, marker }) => `Page ${page}: "${marker}" dropped from "${printed}"`))}
 ${list("Headings read as a sentence's next line", (report?.readAsText ?? []).map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`))}
 ${list("Inciso labels that skip ahead", (report?.skippedLabels ?? []).map(({ number, label, follows }) => `${number} ${label} follows ${follows}`))}
 </section>`;
@@ -302,7 +303,7 @@ function renderRegister({ register: toSign }: DefinitionUnderReview): string {
 ${problem === undefined ? "" : `<p class="problem">${escapeHtml(problem)}</p>`}
 <dl>
 <dt>Register number</dt><dd>${register.number}</dd>
-<dt>Base text (${escapeHtml(language)})</dt><dd>${escapeHtml(base.file)}, SHA-256 fingerprint <code>${escapeHtml(base.sha256)}</code></dd>
+<dt>Base text (${escapeHtml(language)})</dt><dd>${base ? `${escapeHtml(base.file)}, SHA-256 fingerprint <code>${escapeHtml(base.sha256)}</code>` : "none"}</dd>
 <dt>Provision identities</dt><dd>${register.identities.length}</dd>
 </dl>
 ${laws.length === 0 ? `<p>Laws: none.</p>` : `<p>Laws (${laws.length}), latest last:</p>\n<ul class="laws">\n${laws.join("\n")}\n</ul>`}

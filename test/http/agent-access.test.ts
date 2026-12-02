@@ -415,6 +415,22 @@ test("a malformed request to agent access gets an error answer, and the tool kee
   assert.equal(after.title, "Título breve.");
 });
 
+test("an address over 200 characters is refused at once, on every tool that takes one", async (t) => {
+  const agent = await connect(tool, t);
+  const long = `huertos 1${"(a)".repeat(20_000)}x`;
+  const started = Date.now();
+  for (const [name, args] of [
+    ["get_provision", { address: long }],
+    ["check_quote", { address: long, words: "Título" }],
+    ["leave_suggestion", { kind: "also-read", address: long, to: "huertos 2", agent: "Test", reason: "r" }],
+    ["leave_suggestion", { kind: "also-read", address: "huertos 1", to: long, agent: "Test", reason: "r" }],
+  ] as const) {
+    const result = await agent.callTool({ name, arguments: args });
+    assert.equal(result.isError, true, name);
+  }
+  assert.ok(Date.now() - started < 2000, `answered in ${Date.now() - started} ms`);
+});
+
 test("each search result carries its text status, so words under a number a law renumbers say so", async (t) => {
   const renumbered = await copyOfFixture();
   const file = join(renumbered, "registers", "huertos.json");

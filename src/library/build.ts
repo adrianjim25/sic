@@ -40,6 +40,7 @@ import { formatAddress, formatIdentity } from "./address.ts";
 import type {
   BaseTextSource,
   BodyOfLawDefinition,
+  FootnoteMarker,
   HeadingForm,
   IncisoForm,
   IncisoSequence,
@@ -60,14 +61,14 @@ import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
 import { checkSignedBaseText } from "./signed-base-text.ts";
-import type { RegisterContents } from "./register.ts";
+import type { Language, RegisterContents } from "./register.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
 import { checkBaseTextNamed, checkDefinitionNamed, checkRegister, readThroughHistory } from "./register.ts";
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
-import { CompilersNoteCutter, linesOf, setAsideRules, takes } from "./lines.ts";
+import { CompilersNoteCutter, linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -83,7 +84,7 @@ export interface BuiltBodyOfLaw {
   /** Each written style the definition declares a second cite is accepted in, as "{title} L.P.R.A. § {section}" (issue #61). Absent when it declares none. */
   secondCiteStyles?: string[];
   /** What the base text's publisher says about it, which every provision's text status shows. */
-  baseText: { language: "es" } & BaseTextSource;
+  baseText: { language: Language } & BaseTextSource;
   /** Front matter set aside by the definition's rules, one string per paragraph. It has no address. */
   frontMatter: string[];
   /** Compiler's notes set aside by the definition's whole-line rules, one string per paragraph. They are never a provision's words. */
@@ -190,6 +191,8 @@ export interface BaseTextReport {
   signed?: SignedOn;
   /** The SHA-256 fingerprint of the definition file's bytes the build parsed, when it could be read (ADR 0007). */
   definitionSha256?: string;
+  /** The base text's language, as the definition the build parsed gives it. */
+  language?: Language;
   /** How its text was read: the poppler version and options for a PDF. */
   extraction?: string;
   /**
@@ -206,6 +209,8 @@ export interface BaseTextReport {
   skippedLabels: { number: string; label: string; follows: string }[];
   /** Each place the definition declares a word printed with a gap inside, read whole. */
   spacingFixes: SpacingFix[];
+  /** Each footnote marker the definition declares, dropped from the word it is glued to. Absent when it declares none. */
+  footnoteMarkers?: FootnoteMarker[];
   /** Each compiler's note found by its marks, with the provision it is kept with and the page it opens on. Absent when there are none. */
   compilersNotesInText?: { markName: string; address: string; page: number; words: string }[];
   /** Each provision and rule group whose heading prints no second cite, by address, when the definition declares one. */
@@ -326,6 +331,7 @@ export async function buildLibrary(
   const definitionFiles = new Map<string, string>();
   const setAside = new Map<string, string>();
   const definitionFingerprints = new Map<string, string>();
+  const languages = new Map<string, Language>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
     // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
@@ -341,6 +347,7 @@ export async function buildLibrary(
     const definitionFile = read.file;
     const definitionSha256 = read.sha256;
     definitionFingerprints.set(folder, definitionSha256);
+    languages.set(folder, definition.baseText.language);
     let patterns: ReturnType<typeof checkPatterns>;
     try {
       patterns = inTime(timeLimitMs, "checking its definition's examples", () => checkDefinition(folder, definition));
@@ -474,6 +481,8 @@ export async function buildLibrary(
     if (definitionSetAside !== undefined) report.definitionSetAside = definitionSetAside;
     const definitionSha256 = definitionFingerprints.get(report.shortName);
     if (definitionSha256 !== undefined) report.definitionSha256 = definitionSha256;
+    const language = languages.get(report.shortName);
+    if (language !== undefined) report.language = language;
   }
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }
@@ -518,7 +527,7 @@ export async function readBodyOfLawForRegister(
   libraryDir: string,
   shortName: string,
 ): Promise<
-  | { kind: "read"; title: string; language: "es"; file: string; sha256: string; source: string; addresses: string[]; definitionSha256: string }
+  | { kind: "read"; title: string; language: Language; file: string; sha256: string; source: string; addresses: string[]; definitionSha256: string }
   | { kind: "problem"; problem: string }
 > {
   const dir = join(libraryDir, BODIES_FOLDER, shortName);
@@ -581,6 +590,10 @@ function checkDefinition(folder: string, definition: BodyOfLawDefinition): Retur
       throw new BuildError(`The definition of ${definition.shortName} declares a spacing fix on page ${fix.page}, but "${fix.reads}" is not "${fix.printed}" with gaps closed.`);
     }
   }
+  for (const { printed, marker } of definition.footnoteMarkers ?? []) {
+    const problem = markerFault(printed, marker);
+    if (problem) throw new BuildError(`The definition of ${definition.shortName} declares a footnote marker that cannot be dropped: ${problem}`);
+  }
   const patterns = checkPatterns(definition);
   checkDefinedTermRules(definition);
   return patterns;
@@ -627,6 +640,22 @@ function closesGapsOnly({ printed, reads }: SpacingFix): boolean {
     else if (character !== " ") return false;
   }
   return r === reads.length;
+}
+
+/**
+ * Why a declared footnote marker could take out more than a marker, or
+ * nothing when it cannot: it is only digits and the signs * † ‡, it ends its
+ * words, and it is glued to a character that is neither a digit nor a space,
+ * so no word or number of the text can be shortened by it.
+ */
+function markerFault(printed: string, marker: string): string | undefined {
+  if (!/^[\p{N}*†‡]+$/u.test(marker)) return `"${marker}" is not a footnote marker's form: a marker is only digits and the signs * † ‡.`;
+  if (!printed.endsWith(marker)) return `"${printed}" does not end with its marker "${marker}".`;
+  const before = printed.charAt(printed.length - marker.length - 1);
+  if (before === "" || /[\p{N}\s]/u.test(before)) return `the marker "${marker}" in "${printed}" is not glued to a word: the character before it must be neither a digit nor a space.`;
+  // "52.2" or "9:30": a point, comma or colon after a digit is inside a number.
+  if (/\p{N}[.,:]$/u.test(printed.slice(0, -marker.length))) return `the marker "${marker}" in "${printed}" is inside a number: a point, comma or colon after a digit stands before it.`;
+  return undefined;
 }
 
 /**
@@ -1076,13 +1105,14 @@ function splitBodyOfLaw(
       headings,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
+      ...(definition.footnoteMarkers ? { footnoteMarkers: definition.footnoteMarkers.map(({ page, printed, marker }) => ({ page, printed, marker })) } : {}),
       ...(compilersNotesInText.length > 0 ? { compilersNotesInText } : {}),
       ...(withoutSecondCite ? { withoutSecondCite } : {}),
     },
   };
 }
 
-/** The lines with each declared spacing fix made. Each fix must find its words once on its page. */
+/** The lines with each declared spacing fix made, then each declared footnote marker dropped. Each must find its words once on its page. */
 function withSpacingFixed(lines: Line[], definition: BodyOfLawDefinition): Line[] {
   const fixed = [...lines];
   for (const fix of definition.spacingFixes) {
@@ -1100,7 +1130,9 @@ function withSpacingFixed(lines: Line[], definition: BodyOfLawDefinition): Line[
     const i = found[0];
     fixed[i] = { ...fixed[i], words: fixed[i].words.replace(fix.printed, () => fix.reads) };
   }
-  return fixed;
+  const dropped = withFootnoteMarkersDropped(fixed, definition.footnoteMarkers ?? []);
+  if ("problem" in dropped) throw new BuildError(`${definition.shortName}: ${dropped.problem}`);
+  return dropped.lines;
 }
 
 /**

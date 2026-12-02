@@ -12,7 +12,7 @@
 // leaves a file untouched when its contents have not changed.
 
 import { describeWhereItApplies } from "./defined-terms.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { BaseTextReport, BuiltBodyOfLaw, CheckReport, LibraryBuild, NumberedText, StructureUnit } from "./build.ts";
@@ -21,6 +21,7 @@ import type { SetAsideRule } from "./definition.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import type { RegisterContents } from "./register.ts";
 import { describeTouch, LANGUAGES } from "./register.ts";
+import { writeInPlace } from "./trial.ts";
 
 export const PROVISION_LISTS_FOLDER = "provisions";
 export const CHECK_REPORT_FILE = "check-report.md";
@@ -43,16 +44,16 @@ async function writeIfChanged(path: string, contents: string): Promise<void> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  if (stored !== contents) await writeFile(path, contents);
+  if (stored !== contents) await writeInPlace(path, contents);
 }
 
-/** Every heading of one body of law as the build found it, in order, with the pages each provision came from. */
+/** Every heading of one body of law as the build found it, in order, with the pages each provision came from, or that a later law added it. */
 export function formatProvisionList(body: BuiltBodyOfLaw, file: string): string {
   const groupOf = new Map(body.ruleGroups.flatMap((group) => group.members.map((member) => [member, group])));
   const out: string[] = [
     `${body.title} (${body.shortName})`,
     "",
-    `Every heading the Library build found in ${file}, in order, with the pages each came from.`,
+    `Every heading the Library build found in ${file}, in order, with the pages each came from, or that a later law added it.`,
     "Review it once against the headings of the PDF.",
     "",
     "Headings found:",
@@ -105,10 +106,14 @@ function headingCounts(body: BuiltBodyOfLaw): string[] {
 }
 
 function heading(body: BuiltBodyOfLaw, numbered: NumberedText): string {
+  if (numbered.pages.length === 0) return `${body.provisionWord} ${numbered.address.number}. ${numbered.title} (${ADDED_LATER})`;
   const [first, last] = [numbered.pages[0], numbered.pages.at(-1) ?? numbered.pages[0]];
   const pages = first === last ? `p. ${first}` : `pp. ${pageRange(first, last)}`;
   return `${body.provisionWord} ${numbered.address.number}. ${numbered.title} (${pages})`;
 }
+
+/** What stands for the pages of a provision an approved amendment added: no page of the base text holds it. */
+const ADDED_LATER = "added by a later law; on no page of the base text";
 
 function pageRange(first: number, last: number): string {
   return first === last ? `${first}` : `${first}–${last}`;
@@ -168,6 +173,14 @@ export function formatBaseTextReport(report: BaseTextReport): string[] {
       "Words the base text prints with a gap inside, read whole by the definition's declared fixes. The mechanical check's second reading confirms each:",
       "",
       ...report.spacingFixes.map(({ page, printed, reads }) => `- page ${page}: "${printed}" read as "${reads}"`),
+    );
+  }
+  if (report.footnoteMarkers !== undefined) {
+    out.push(
+      "",
+      "Footnote markers the base text prints glued to a word, dropped by the definition's declared markers. The mechanical check's second reading shows each in the same place:",
+      "",
+      ...report.footnoteMarkers.map(({ page, printed, marker }) => `- page ${page}: "${marker}" dropped from "${printed}"`),
     );
   }
   if (report.compilersNotesInText !== undefined) {
@@ -238,7 +251,7 @@ function formatRegister(register: RegisterContents): string[] {
     "Laws it enters, latest last. What a law the base text does not include touches is served as superseded, or with no wording, until its operation is approved:",
     "",
     ...register.laws.map((law) => {
-      const included = LANGUAGES.map((language) => `${law.includedInBaseText[language] ? "in" : "not in"} the ${language} base text`)
+      const included = LANGUAGES.filter((language) => law.includedInBaseText[language] !== undefined).map((language) => `${law.includedInBaseText[language] ? "in" : "not in"} the ${language} base text`)
         .join(", ");
       return `- ${law.law} (${law.link}), ${included}: ${law.touches.map(describeTouch).join("; ")}`;
     }),

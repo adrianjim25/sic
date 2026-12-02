@@ -23,11 +23,13 @@
 // and an additions change never takes the suggestions file's lock, so two
 // such changes never wait on each other.
 
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { setTimeout as wait } from "node:timers/promises";
 import { join } from "node:path";
 
+import { ownerFrom, ownerState, thisProcess } from "../process-owner.ts";
 import { isObject } from "./record.ts";
 
 /**
@@ -153,7 +155,11 @@ export class PlainFiles<T> {
       await mkdir(this.dir, { recursive: true });
       const release = await lock(this.pathOf(shortName));
       if (!release) {
-        return refused(503, `Another copy of the tool has been changing the ${this.kind.calledInMessages} for ${shortName} for too long. Try again. Nothing was changed.`);
+        // A lock whose owner cannot be checked, such as one an older version left as a bare pid, is never taken over, so the lawyer is told how to clear it.
+        return refused(
+          503,
+          `Another copy of the tool has been changing the ${this.kind.calledInMessages} for ${shortName} for too long. Try again. Nothing was changed. If no other copy of the tool is running, the lock was left by one that stopped: delete ${this.pathOf(shortName)}.lock and try again.`,
+        );
       }
       try {
         const made = await this.changeLocked(shortName, apply);
@@ -194,12 +200,27 @@ export class PlainFiles<T> {
     // Written whole and then moved into place, so the file is never left half written.
     const temporary = `${path}.${process.pid}.writing`;
     const text = this.kind.layOut(file);
+    const tooLarge = this.tooLarge(shortName, text);
+    if (tooLarge) return tooLarge;
     await writeFile(temporary, text);
     await rename(temporary, path);
     // Held only once it is written, so a change that fails to be written is never shown.
     this.take(shortName, { file, seen: textSeen(text) });
     this.version++;
     return { kind: "made" };
+  }
+
+  /**
+   * The refusal of a file over the limit, which would be refused when read
+   * back (readText), so it is never written; undefined when it fits. A change
+   * that writes another file before this one (a suggestion accepted as an
+   * addition) asks first, with the file as it will be, so it never writes
+   * the other and then finds this one cannot be written.
+   */
+  tooLarge(shortName: string, file: T | string): Change | undefined {
+    const text = typeof file === "string" ? file : this.kind.layOut(file);
+    if (Buffer.byteLength(text) <= LARGEST_PLAIN_FILE) return undefined;
+    return refused(413, `The ${this.kind.calledInMessages} for ${shortName} would grow larger than ${LARGEST_PLAIN_FILE / 1024 / 1024} MB, the most a plain file of the tool may hold. Nothing was changed.`);
   }
 
   /** Holds a file as it was read: its contents, or, when it could not be read, why, with nothing from it held. */
@@ -302,47 +323,56 @@ const LONGEST_WAIT_FOR_LOCK_MS = 10_000;
 
 /**
  * Takes a file's lock: <file>.lock, created only if no other copy of the tool
- * holds it, naming this process. Returns what releases it, or undefined when
- * another copy held it for too long. A lock left by a process that has ended
- * is taken over; it is first moved aside and checked, so a lock another copy
- * has just taken is never removed.
+ * holds it, naming this process (process-owner.ts). Returns what releases it,
+ * or undefined when another copy held it for too long. The lock is written
+ * whole beside it and then linked into place, which fails if one is there, so
+ * it never exists without its owner even if this stops between the two. A
+ * lock whose owner has provably ended is taken over; it is first moved aside
+ * and checked, so a lock another copy has just taken is never removed. One
+ * whose owner cannot be told, such as one from another pid namespace, is
+ * waited on, never taken.
  */
 async function lock(path: string): Promise<(() => Promise<void>) | undefined> {
   const lockPath = `${path}.lock`;
-  const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;
-  while (Date.now() < deadline) {
-    try {
-      const handle = await open(lockPath, "wx");
-      await handle.writeFile(String(process.pid));
-      await handle.close();
-      return () => rm(lockPath, { force: true });
-    } catch (error) {
-      if (!isObject(error) || error.code !== "EEXIST") throw error;
-    }
-    const holder = await readFile(lockPath, "utf8").catch(() => "");
-    if (/^\d+$/.test(holder) && !isRunning(Number(holder))) {
-      const aside = `${lockPath}.${process.pid}.ended`;
+  const owner = JSON.stringify(await thisProcess());
+  // Named afresh each time, as a copy in another pid namespace may have this pid, and made new, so a link is never followed.
+  const written = `${lockPath}.${randomUUID()}.taking`;
+  await writeFile(written, owner, { flag: "wx" });
+  try {
+    const deadline = Date.now() + LONGEST_WAIT_FOR_LOCK_MS;
+    while (Date.now() < deadline) {
       try {
-        await rename(lockPath, aside);
-        // Another copy may have taken the lock between reading it and moving it: if so, it goes back.
-        if ((await readFile(aside, "utf8")) === holder) await rm(aside, { force: true });
-        else await rename(aside, lockPath);
-      } catch {
-        // Another copy moved it first; try again.
+        await link(written, lockPath);
+        return () => rm(lockPath, { force: true });
+      } catch (error) {
+        if (!isObject(error) || error.code !== "EEXIST") throw error;
       }
-      continue;
+      const holder = await readFile(lockPath, "utf8").catch(() => "");
+      const held = ownerFrom(parsedOrNothing(holder));
+      if (held && (await ownerState(held)) === "ended") {
+        const aside = `${lockPath}.${process.pid}.ended`;
+        try {
+          await rename(lockPath, aside);
+          // Another copy may have taken the lock between reading it and moving it: if so, it goes back.
+          if ((await readFile(aside, "utf8")) === holder) await rm(aside, { force: true });
+          else await rename(aside, lockPath);
+        } catch {
+          // Another copy moved it first; try again.
+        }
+        continue;
+      }
+      await wait(5 + Math.floor(Math.random() * 20));
     }
-    await wait(5 + Math.floor(Math.random() * 20));
+    return undefined;
+  } finally {
+    await rm(written, { force: true });
   }
-  return undefined;
 }
 
-/** Whether a process on this computer is still running. */
-function isRunning(pid: number): boolean {
+function parsedOrNothing(text: string): unknown {
   try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return isObject(error) && error.code === "EPERM";
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
 }

@@ -33,10 +33,11 @@ export async function signWithTestPassphrase(libraryDir: string, baseText: strin
  * test/commands/register.test.ts.
  */
 export async function signRegisterWithTestPassphrase(libraryDir: string, shortName: string, passphrase = TEST_PASSPHRASE): Promise<void> {
-  const read = await readRegisterDraft(libraryDir, shortName);
-  assert.equal(read.kind, "draft", `the test could not read the register of ${shortName}: ${read.kind === "problem" ? read.problem : ""}`);
   const body = await readBodyOfLawForRegister(libraryDir, shortName);
-  if (read.kind !== "draft" || body.kind !== "read") throw new Error(`the test could not sign the register of ${shortName}: ${body.kind === "problem" ? body.problem : ""}`);
+  if (body.kind !== "read") throw new Error(`the test could not sign the register of ${shortName}: ${body.problem}`);
+  const read = await readRegisterDraft(libraryDir, shortName, body.language);
+  assert.equal(read.kind, "draft", `the test could not read the register of ${shortName}: ${read.kind === "problem" ? read.problem : ""}`);
+  if (read.kind !== "draft") throw new Error(`the test could not read the register of ${shortName}`);
   const register = { ...registerToSign(read.draft, shortName, body, calendarDate(new Date())), definition: { file: DEFINITION_FILE, sha256: body.definitionSha256 } };
   const history = readThroughHistory(register, body.language, body.addresses, body.source);
   assert.equal(history.kind, "read", `the test could not sign the register of ${shortName}: ${history.kind === "problem" ? history.problem : ""}`);

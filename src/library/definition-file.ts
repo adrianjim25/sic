@@ -46,8 +46,10 @@ import type {
   SecondCiteForm,
   SetAsideRule,
   SpacingFix,
+  FootnoteMarker,
   StructureLevel,
 } from "./definition.ts";
+import { LANGUAGES } from "./register.ts";
 
 /** The file that holds a body of law's definition, in its folder. */
 export const DEFINITION_FILE = "definition.json";
@@ -145,6 +147,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     "markedCompilersNotes",
     "frontMatter",
     "spacingFixes",
+    "footnoteMarkers",
     "crossReferences",
     "definedTerms",
     "measureTitles",
@@ -169,6 +172,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     ...optional(d, "markedCompilersNotes", "", (v, path) => listOf(v, path, marksOf)),
     frontMatter: setAsideRulesOf(required(d, "frontMatter", ""), "frontMatter", pieces),
     spacingFixes: listField(d, "spacingFixes", "", spacingFixOf),
+    ...optional(d, "footnoteMarkers", "", (v, path) => listOf(v, path, footnoteMarkerOf)),
     crossReferences: crossReferencesOf(required(d, "crossReferences", ""), "crossReferences", pieces),
     definedTerms: listField(d, "definedTerms", "", definedTermOf),
     ...optional(d, "measureTitles", "", (v, path) => listOf(v, path, textOf)),
@@ -178,7 +182,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
 function baseTextOf(value: unknown, path: string): BodyOfLawDefinition["baseText"] {
   const b = objectOf(value, path, ["language", "file", "source", "compilation", "publisher", "upToDate", "official"]);
   return {
-    language: choiceField(b, "language", path, ["es"] as const),
+    language: choiceField(b, "language", path, LANGUAGES),
     file: textField(b, "file", path),
     source: textField(b, "source", path),
     compilation: textField(b, "compilation", path),
@@ -308,6 +312,15 @@ function spacingFixOf(value: unknown, path: string): SpacingFix {
     page: wholeField(f, "page", path),
     printed: textField(f, "printed", path),
     reads: textField(f, "reads", path),
+  };
+}
+
+function footnoteMarkerOf(value: unknown, path: string): FootnoteMarker {
+  const f = objectOf(value, path, ["page", "printed", "marker"]);
+  return {
+    page: wholeField(f, "page", path),
+    printed: textField(f, "printed", path),
+    marker: textField(f, "marker", path),
   };
 }
 

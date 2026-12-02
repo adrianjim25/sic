@@ -530,18 +530,21 @@ function renderBodyOfLaw(
       parts.push(renderStructureHeading(body, unit, depth));
     }
     previous = provision.structure;
-    const group = groupStartingAt.get(provision.address.number);
-    if (group) parts.push(renderRuleGroup(body, group, links, renumberings.filter((r) => r.identity === formatIdentity(group.identity)), register));
-    const moved = renumberings.filter((r) => r.identity === formatIdentity(provision.identity));
-    const comparison = links.comparisonOf(provision);
-    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied, comparison), links, hasPages, moved, register));
-    // An added provision follows the one the register names; one added after it follows it in turn.
+    // An added provision follows the provision or rule group the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {
         parts.push(added.card);
         follow(added.identity);
       }
     };
+    const group = groupStartingAt.get(provision.address.number);
+    if (group) {
+      parts.push(renderRuleGroup(body, group, links, renumberings.filter((r) => r.identity === formatIdentity(group.identity)), register));
+      follow(formatIdentity(group.identity));
+    }
+    const moved = renumberings.filter((r) => r.identity === formatIdentity(provision.identity));
+    const comparison = links.comparisonOf(provision);
+    parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied, comparison), links, hasPages, moved, register));
     follow(formatIdentity(provision.identity));
   }
   parts.push(`</section>`);
@@ -612,7 +615,8 @@ ${links.renderReferredToBy(group)}
 ${links.renderAlsoRead(group)}
 ${links.renderNote(group)}
 ${links.renderPinnedCases(group)}
-${links.renderSuggestions(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}${notes === "" ? "" : `\n${notes}`}
+${links.renderSuggestions(group)}
+${links.noticeOf(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}${notes === "" ? "" : `\n${notes}`}
 <p class="label">Members</p>
 <ul class="members">
 ${members.join("\n")}

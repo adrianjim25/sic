@@ -119,7 +119,8 @@ class AgentLibrary {
         title: "Fetch a provision",
         description:
           "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the definition of each defined term its words use, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. A provision whose heading prints a second cite, such as an L.P.R.A. cite, may be fetched by that cite instead, in a written style its body of law declares, such as \"3 L.P.R.A. sec. 9655\": the answer is exactly the one its address gives, and names it by its address. An unknown address, or a cite no provision carries, returns nothing.",
-        inputSchema: { address: z.string().describe('The address: "rpc 52.2", "rpc 52.2(e)"; or a provision\'s second cite: "3 L.P.R.A. sec. 9655".') },
+        // A very long address makes the inciso pattern in provision() run for seconds; no address is near 200 characters.
+        inputSchema: { address: z.string().max(200).describe('The address: "rpc 52.2", "rpc 52.2(e)"; or a provision\'s second cite: "3 L.P.R.A. sec. 9655".') },
         annotations: READ_ONLY,
       },
       ({ address }) => answers.provision(address),
@@ -145,7 +146,7 @@ class AgentLibrary {
         description:
           "Check quoted words against a provision or rule group, by its address or its second cite, as get_provision takes them: by second cite the answer is exactly the one its address gives. Differences in whitespace and in the style of quotation marks are ignored; any other difference, a capital, an accent, a comma, means the words are not there. Words that are there return a quote link that opens the Reader with them highlighted. Words that are not there return a plain statement and no link.",
         inputSchema: {
-          address: z.string().describe('The address: "rpc 52.2"; or a provision\'s second cite: "3 L.P.R.A. sec. 9655".'),
+          address: z.string().max(200).describe('The address: "rpc 52.2"; or a provision\'s second cite: "3 L.P.R.A. sec. 9655".'),
           words: z.string().describe("The quoted words, without the quotation marks around them."),
         },
         annotations: READ_ONLY,
@@ -187,6 +188,8 @@ class AgentLibrary {
     );
     // Every field but the kind is checked by the tool itself, so a suggestion missing one is refused with a plain reason.
     const field = (description: string) => z.string().optional().describe(description);
+    // A very long address makes the inciso pattern in provision() slow; no address is near 200 characters.
+    const addressField = (description: string) => z.string().max(200).optional().describe(description);
     server.registerTool(
       "leave_suggestion",
       {
@@ -195,7 +198,7 @@ class AgentLibrary {
           "Leave a suggestion for the lawyer to consider in the Reader: a case on a provision or rule group, or an also-read link from one provision or rule group to another. It is marked there as yours and unchecked; it is not an addition, and no answer of this tool will ever return it, to you or to any agent. For a case, give address, agent and every case field; the link must be to the opinion on CourtListener (courtlistener.com) or the Judiciary's site (poderjudicial.pr). For an also-read link, give address, to, agent and reason. Each field on one line. The answer says only that the suggestion was received, or why it was refused.",
         inputSchema: {
           kind: z.enum(["case", "also-read"]).describe('What is suggested: "case" or "also-read".'),
-          address: field('The address of the provision or rule group the suggestion is left on, as get_provision takes it, without an inciso: "rpc 52.2", "rpc 36". An also-read link starts from it.'),
+          address: addressField('The address of the provision or rule group the suggestion is left on, as get_provision takes it, without an inciso: "rpc 52.2", "rpc 36". An also-read link starts from it.'),
           agent: field('Your name, as the lawyer should see it: "Claude Code", "Codex".'),
           case_name: field("For a case: the case's name."),
           citation: field('For a case: its citation, "2026 TSPR 41".'),
@@ -204,7 +207,7 @@ class AgentLibrary {
           opinion_link: field("For a case: the link to the opinion on CourtListener or the Judiciary's site."),
           why_it_matters: field("For a case: one line on why it matters to that provision."),
           citation_check: field("For a case: what CourtListener's citation check returned for the citation, in one line."),
-          to: field('For an also-read link: the address of the provision or rule group it leads to, without an inciso: "rpc 36.3".'),
+          to: addressField('For an also-read link: the address of the provision or rule group it leads to, without an inciso: "rpc 36.3".'),
           reason: field("For an also-read link: one line on why the lawyer should read the two together, up to 300 characters."),
         },
         annotations: LEAVES_A_SUGGESTION,
@@ -307,7 +310,9 @@ function answerToLeaving(change: Change, shortName: string): CallToolResult {
   const why =
     change.status === 409
       ? `the suggestions file for ${shortName} cannot be read, and the lawyer is shown why in the Reader.`
-      : `another copy of the tool has been writing the suggestions file for ${shortName} for too long. Try again.`;
+      : change.status === 413
+        ? `the suggestions file for ${shortName} is full: it would grow larger than the most a plain file of the tool may hold. Tell the lawyer.`
+        : `another copy of the tool has been writing the suggestions file for ${shortName} for too long. Try again.`;
   return { content: [{ type: "text", text: `The suggestion could not be kept: ${why} Nothing was written.` }], isError: true };
 }
 

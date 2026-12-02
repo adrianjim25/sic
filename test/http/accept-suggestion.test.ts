@@ -857,3 +857,38 @@ test("a pinned case whose record of the suggestion it began as is not one the to
     await tool.stop();
   }
 });
+
+test("an acceptance whose decision would make the suggestions file larger than the most a plain file may hold is refused, and neither file is written", async (t) => {
+  const site = await standIn(t, { [OPINION_PATH]: OPINION });
+  const { tool, library } = await toolWith(t, site);
+  await suggest(await connect(tool, t));
+  await open(tool);
+
+  // The suggestions file, filled with dismissed cases to 30 bytes short of 8 MiB: too little room for the acceptance's decision.
+  const path = join(library, "suggestions", "huertos.json");
+  const stored = JSON.parse(await readFile(path, "utf8"));
+  const [left] = stored.cases;
+  const { keptCopy: _kept, ...plain } = left;
+  const layOut = (cases: unknown[]) => `${JSON.stringify({ ...stored, cases }, null, 2)}\n`;
+  const dismissed = (n: number, why: string) => ({ ...plain, citation: `2026 TSPR ${n}`, whyItMatters: why, decision: { made: "dismissed", on: "2026-03-12" } });
+  const target = 8 * 1024 * 1024 - 30;
+  const one = Buffer.byteLength(layOut([left, dismissed(10000, "x")]));
+  const each = Buffer.byteLength(layOut([left, dismissed(10000, "x"), dismissed(10001, "x")])) - one;
+  const count = 1 + Math.floor((target - one) / each);
+  // What is left over goes into the fillers' reasons, one ASCII letter a byte, up to 300 letters each.
+  let gap = target - (one + (count - 1) * each);
+  const fillers = Array.from({ length: count }, (_, i) => {
+    const extra = Math.min(gap, 299);
+    gap -= extra;
+    return dismissed(10000 + i, "x".repeat(1 + extra));
+  });
+  const full = layOut([left, ...fillers]);
+  assert.equal(Buffer.byteLength(full), target);
+  await writeFile(path, full);
+  const before = await written(library);
+
+  const response = await accept(tool);
+  assert.equal(response.status, 413);
+  assert.match(visibleText(await response.text()), /The suggestions file for huertos would grow larger than 8 MB, the most a plain file of the tool may hold\. Nothing was changed\./);
+  assert.deepEqual(await written(library), before, "the case is not pinned, and the suggestions file is as it was");
+});

@@ -57,7 +57,7 @@ export function checkHistory(register: Pick<RegisterContents, "bodyOfLaw" | "law
  * history must have passed `checkHistory`.
  */
 export function baseTextAddresses(register: Pick<RegisterContents, "bodyOfLaw" | "laws" | "identities">, language: Language): Map<string, string> | string {
-  const walked = walk(register, (law) => law.includedInBaseText[language], false);
+  const walked = walk(register, (law) => law.includedInBaseText[language] === true, false);
   if (typeof walked === "string") return walked;
   return new Map([...walked].map(([identity, address]) => [address, identity]));
 }

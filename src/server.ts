@@ -349,7 +349,7 @@ export async function serve(
       const pdf = await verifiedBasePdf(libraryDir, shortName, baseText.sha256);
       if (pdf.kind === "none") pageCheck = { kind: "none", why: `The page check cannot read the base PDF. ${pdf.why}` };
       else {
-        await pageChecks.open(shortName, { file: baseText.file, sha256: baseText.sha256, bytes: pdf.bytes });
+        await pageChecks.open(shortName, { file: baseText.file, sha256: baseText.sha256, bytes: pdf.bytes, language: baseText.language });
         const state = pageChecks.stateOf(shortName, baseText.sha256);
         // Another opening of the page may have started the check of a newer base PDF meanwhile.
         pageCheck = state ? { kind: "state", state } : { kind: "none", why: "The base PDF changed while this page was being opened. Open the review page again." };

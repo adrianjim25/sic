@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
+import { formatProvisionList } from "../../src/library/outputs.ts";
 import { signRegister } from "../../src/library/register.ts";
 import { approve } from "../fixtures/amendments.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
@@ -328,6 +329,11 @@ test("a law that renumbers a rule group and adds a member under its new number a
   assert.deepEqual(report(build)?.amendments?.problems, []);
   assert.equal(identityAt(build, "7.13"), "riego 7.13 from ley-8-2026");
   assert.deepEqual(riego(build)?.ruleGroups.find((g) => g.address.number === "7")?.members.slice(-2), ["7.12", "7.13"]);
+  // The provision list says the added provision is on no page of the base text, not "p. undefined".
+  const body = riego(build);
+  assert.ok(body);
+  const list = formatProvisionList(body, "texto.txt").split("\n").map((line) => line.trim());
+  assert.ok(list.includes("Norma 7.13. Turno de emergencia. (added by a later law; on no page of the base text)"), list.join("\n"));
 });
 
 test("a range that a renumbering left behind names each provision it covered that the renumbering moved out of it", async () => {
