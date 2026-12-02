@@ -25,7 +25,7 @@
 // warns on every page if it is later shown an older one.
 
 import type { Address } from "../library/address.ts";
-import { formatAddress, formatIdentity, provisionLink } from "../library/address.ts";
+import { formatAddress, formatIdentity, provisionLink, quoteLink } from "../library/address.ts";
 import type {
   CrossReference,
   LeftOut,
@@ -50,6 +50,7 @@ import type { Renumbering } from "../library/history.ts";
 import { checkQuote, type QuotedPlace } from "../library/quote.ts";
 import { definitionOf, describeWhereItApplies, governedTermsUsedIn, isGoverned, membersOf, mentionsOf, termPlacesIn, termPlacesInTitle, termsUsedIn, type DefinedTerm, type GovernedTerm } from "../library/defined-terms.ts";
 import { renumberingsInEffect } from "../library/history.ts";
+import { inferredOn, type Concept, type Quoted } from "../library/inferred.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
 import {
   billHeading,
@@ -154,7 +155,7 @@ export function renderReaderPage(
       suggestions: suggestions.problems().find((p) => p.shortName === body.shortName),
     };
     const registerLine = registersOf(build).find((line) => line.shortName === body.shortName);
-    shownBody = renderBodyOfLaw(body, report.check, report.register, registerLine, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName), problems, watchRunning);
+    shownBody = renderBodyOfLaw(body, report.check, report.register, registerLine, report.amendments?.applied ?? [], links, report.pdf !== undefined, watch.get(body.shortName), problems, watchRunning, report.reading?.inferredLeftOut?.length ?? 0);
   } else if (report) {
     shownBody = renderNotServed(report);
   }
@@ -165,6 +166,49 @@ export function renderReaderPage(
   // The side panel follows the provision in focus: the Reader's script fills it from that card's own panel.
   const sidePanel = `<aside id="side-panel" class="side-panel-following" aria-label="Side panel: the provision in focus" hidden></aside>`;
   return renderPage("Reader", content, registersOf(build), "", `${sidePanel}\n${links.renderPeeks()}`, mastheadOf(build, shortName));
+}
+
+/** Where a concept's page is: by its body of law and its fingerprint. */
+export function conceptHref(shortName: string, concept: Concept): string {
+  return `/concept?${new URLSearchParams({ in: shortName, fingerprint: concept.fingerprint }).toString()}`;
+}
+
+/**
+ * A concept's page (issue #163): its name and description, labelled as the
+ * agent's reading, and every provision under it, each with the words it
+ * rests on as a quote link. Undefined when the body of law serves no such
+ * concept, or the lawyer dismissed it.
+ */
+export function renderConceptPage(build: LibraryBuild, additions: Additions, shortName: string, fingerprint: string): string | undefined {
+  const body = servedBodiesOf(build).find((b) => b.shortName === shortName);
+  const concept = body?.concepts.find((c) => c.fingerprint === fingerprint);
+  if (!body || !concept || additions.isDismissed(shortName, fingerprint)) return undefined;
+  const first = firstBodyOf(build);
+  const numbered = [...body.ruleGroups, ...body.provisions];
+  const rows = concept.provisions.flatMap((q) => {
+    const n = numbered.find((x) => formatIdentity(x.identity) === formatIdentity(q.identity));
+    if (!n) return [];
+    const to = `<a href="${escapeHtml(cardHref(n.address, first))}">${escapeHtml(`${body.provisionWord} ${n.address.number}`)}</a>`;
+    const quote = `<a class="reading-quote" href="${escapeHtml(quoteLink(q.identity, n.address, body.baseText.language, q.quote))}">“${escapeHtml(q.quote)}”</a>`;
+    return [`<li>${to} <span class="title">${escapeHtml(n.title)}</span> <span class="rests-on">Rests on ${quote}</span></li>`];
+  });
+  const content = `<section class="concept-page agents-reading" data-whose="agent">
+<p class="label">A concept of the agent's reading <span class="whose">inferred by an agent, not the text of the law</span></p>
+<h1>${escapeHtml(concept.name)}</h1>
+<p class="description">${escapeHtml(concept.description)}</p>
+<p class="label">Provisions under it</p>
+<ul class="concept-provisions">
+${rows.join("\n")}
+</ul>
+<p><a href="${escapeHtml(readerHref(shortName, first))}">Back to ${escapeHtml(body.title)}</a></p>
+</section>`;
+  return renderPage("Concept", content, registersOf(build), "", "", mastheadOf(build, shortName));
+}
+
+/** The answer to a concept's page that is not there: none so named, or dismissed. */
+export function renderNoSuchConcept(build: LibraryBuild, shortName: string): string {
+  const back = holdsBody(build, shortName) ? readerHref(shortName, firstBodyOf(build)) : "/";
+  return renderPage("Concept", `<p class="nothing-found">The agent's reading has no such concept, or you dismissed it.</p>\n<p><a href="${escapeHtml(back)}">Back to the Reader</a></p>`, registersOf(build), "", "", mastheadOf(build));
 }
 
 /** The answer to a page asked for a body of law the Library does not hold: said plainly, with no nearest guess. */
@@ -494,6 +538,7 @@ function renderBodyOfLaw(
   watch: BodyOfLawWatch | undefined,
   problems: { additions: FileProblems | undefined; suggestions: FileProblems | undefined },
   watchRunning: boolean,
+  readingLeftOut: number,
 ): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
@@ -504,6 +549,10 @@ function renderBodyOfLaw(
     `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
   );
   parts.push(renderWatch(watch, watchRunning));
+  if (readingLeftOut > 0) {
+    const items = readingLeftOut === 1 ? "1 concept or implied meaning of the agent's reading does not match" : `${readingLeftOut} concepts and implied meanings of the agent's reading do not match`;
+    parts.push(`<p class="reading-left-out" role="status">${items} the text, and ${readingLeftOut === 1 ? "is" : "are"} not shown. The check report says why. Run the reading recipe again (docs/agents/read-a-body-of-law.md).</p>`);
+  }
   parts.push(renderFileProblems(problems.additions, "Your additions file", "additions"));
   parts.push(renderFileProblems(problems.suggestions, "The agents' suggestions file", "suggestions"));
   // Front matter and compiler's notes are shown apart from the provisions and have no address.
@@ -618,6 +667,7 @@ ${links.renderNote(group)}
 ${links.renderPinnedCases(group)}
 </div>
 ${links.renderSuggestions(group)}
+${links.renderAgentsReading(group)}
 ${links.noticeOf(group)}${flags === "" ? "" : `\n${flags}`}${links.renderQuoteNotFound(group)}${text}${notes === "" ? "" : `\n${notes}`}
 <p class="label">Members</p>
 <ul class="members">
@@ -761,6 +811,7 @@ ${links.renderNote(provision)}
 ${links.renderPinnedCases(provision)}
 </div>
 ${links.renderSuggestions(provision)}
+${links.renderAgentsReading(provision)}
 ${links.noticeOf(provision)}
 ${links.renderLeftBehind(provision)}${links.renderQuoteNotFound(provision)}
 <div class="text">
@@ -1284,6 +1335,43 @@ ${form("Try again")}`;
     }
     return `<div class="open-explained">Opening fetches the opinion's PDF from the link above and keeps it here with this suggestion. Only the opinion's address is sent.</div>
 ${form("Open the opinion")}`;
+  }
+
+  /**
+   * A provision's concepts and implied meanings (issue #163): apart from its
+   * words, headed as the agent's reading and in the agent's colour, each with
+   * the words it rests on as a quote link, which opens them highlighted, and a
+   * button that dismisses it. A dismissed item is not shown.
+   */
+  renderAgentsReading(numbered: NumberedText): string {
+    const held = this.byIdentity.get(formatIdentity(numbered.identity));
+    if (!held) return "";
+    const { body } = held;
+    const { concepts, impliedMeanings } = inferredOn(body, numbered, (fingerprint) => this.additions.isDismissed(body.shortName, fingerprint));
+    if (concepts.length + impliedMeanings.length === 0) return "";
+    const identity = formatIdentity(numbered.identity);
+    const quoted = (q: Quoted) => `<a class="reading-quote" href="${escapeHtml(quoteLink(q.identity, numbered.address, body.baseText.language, q.quote))}">“${escapeHtml(q.quote)}”</a>`;
+    const dismiss = (fingerprint: string) =>
+      `<form class="dismiss-reading" method="post" action="/additions/reading/dismiss"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="fingerprint" value="${escapeHtml(fingerprint)}"><button type="submit" title="Keeps it in your additions file as dismissed, so it is not shown again, even when an agent writes it again">Dismiss</button></form>`;
+    const items = [
+      ...concepts.map(
+        (c) =>
+          `<li class="concept"><span class="kind">Concept</span> <a class="concept-link" href="${escapeHtml(conceptHref(body.shortName, c))}">${escapeHtml(c.name)}</a> — ${escapeHtml(c.description)} <span class="rests-on">Rests on ${c.provisions
+            .filter((q) => formatIdentity(q.identity) === identity)
+            .map(quoted)
+            .join(", ")}</span>${dismiss(c.fingerprint)}</li>`,
+      ),
+      ...impliedMeanings.map(
+        (m) =>
+          `<li class="implied-meaning"><span class="kind">Implied meaning</span> <q class="words">${escapeHtml(m.words)}</q> — ${escapeHtml(m.meaning)} <span class="applies">(${m.appliesIn === "body of law" ? "for the whole body of law" : "in this provision"})</span> <span class="rests-on">Rests on ${quoted(m)}</span>${dismiss(m.fingerprint)}</li>`,
+      ),
+    ];
+    return `<div class="agents-reading" data-whose="agent">
+<p class="label">The agent's reading <span class="whose">inferred by an agent, not the text of the law</span></p>
+<ul>
+${items.join("\n")}
+</ul>
+</div>`;
   }
 
   /**

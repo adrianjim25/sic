@@ -452,6 +452,1306 @@
           ]
         }
       ],
+      "concepts": [
+        {
+          "fingerprint": "5528565dced6053c0b05b45f6f6e4d08d9308fdce7c9383b961775fef4ea0159",
+          "name": "Emplazamiento",
+          "description": "El acto formal de poner al demandado bajo el poder del tribunal: expedirlo, entregarlo con la demanda (personal, por edicto o con renuncia) y probar que se hizo.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "4.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "para su expedición inmediata por el Secretario o Secretaria"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "4.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "El emplazamiento y la demanda se diligenciarán conjuntamente"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "4.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá renunciar al emplazamiento bajo las circunstancias que se describen más adelante"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "4.6",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal podrá dictar una orden para disponer que el emplazamiento se haga por un edicto"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "4.7",
+                "source": "compilacion-2023"
+              },
+              "quote": "La omisión de presentar prueba del diligenciamiento no surtirá efectos en cuanto a su validez"
+            }
+          ]
+        },
+        {
+          "fingerprint": "74b76a95cc008bd66a12ba93eb55d15026dea928f478e591d2a378b253c0021d",
+          "name": "Alegaciones",
+          "description": "Los escritos con que las partes plantean y contestan sus reclamaciones y defensas; solo ciertas piezas son alegaciones y deben exponer hechos y remedio.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "5.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Las alegaciones permitidas serán la demanda, la reconvención"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "6.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Una alegación que exponga una solicitud de remedio contendrá"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "6.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "admitirá o negará las aseveraciones en que descanse la parte contraria"
+            }
+          ]
+        },
+        {
+          "fingerprint": "4dc2702145b61aec468dd59318fa7ac6995b54aa16cd7c4d8a1e32bd8cce7038",
+          "name": "Admisión por falta de negación",
+          "description": "Lo que la parte no niega en su alegación responsiva queda admitido, y lo que no admite alegación responsiva se tiene por negado.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "6.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "éstas se considerarán admitidas"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "6.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "se considerarán admitidas si no fueron negadas en la alegación responsiva"
+            }
+          ]
+        },
+        {
+          "fingerprint": "222751dfb0de6f76ceaafb9545483b9fe078c5bd461885801762d32a0ac67ade",
+          "name": "Defensas y objeciones",
+          "description": "Las defensas contra una reclamación: cuáles se alegan en la contestación, cuáles pueden plantearse por moción y cuáles se pierden por no plantearse a tiempo.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "6.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "deberán expresarse afirmativamente"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "10.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "Toda defensa de hechos o de derecho contra una reclamación se expondrá en la alegación responsiva"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "10.8",
+                "source": "compilacion-2023"
+              },
+              "quote": "se entenderá renunciada"
+            }
+          ]
+        },
+        {
+          "fingerprint": "2de7be782207cd98ed046b53955d739390489303a6c433bed472a325370576b4",
+          "name": "Reclamaciones entre partes y contra terceros",
+          "description": "Las vías para que una parte reclame contra su adversario, su coparte o un tercero dentro del mismo pleito: reconvención, demanda contra coparte y demanda contra tercero.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "11.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Una alegación contendrá por vía de reconvención cualquier reclamación"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "11.6",
+                "source": "compilacion-2023"
+              },
+              "quote": "Una demanda contra coparte podrá contener cualquier reclamación que surja del acto"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "12.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá notificar, como demandante contra tercero, un emplazamiento y demanda"
+            }
+          ]
+        },
+        {
+          "fingerprint": "8c05ee36aa6f3e0c2258cede352e24785e6e65169b0770d67cff80b9089ae868",
+          "name": "Acumulación de partes",
+          "description": "Quiénes deben, pueden o no deben figurar como partes en un mismo pleito, y cómo el tribunal corrige la inclusión de partes de más.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "16.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Las personas que tengan un interés común sin cuya presencia no pueda adjudicarse la controversia"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "16.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "deban ser acumuladas si se ha de conceder un remedio completo"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "17.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Podrá acumularse en un pleito cualquier número de personas"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "18",
+                "source": "compilacion-2023"
+              },
+              "quote": "La acumulación indebida de partes no constituirá un motivo para desestimar un pleito"
+            }
+          ]
+        },
+        {
+          "fingerprint": "f21c01451d81d370a589498b8c7ffe4b5b80de0aed1ca150286e1565532924d4",
+          "name": "Enmienda de las alegaciones",
+          "description": "Cómo una parte puede corregir o cambiar lo alegado, y el efecto de la enmienda frente a la alegación original.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "13.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Cualquier parte podrá enmendar sus alegaciones en cualquier momento antes"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "13.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "se considerarán para todos los efectos como si se hubieran suscitado en las alegaciones"
+            }
+          ]
+        },
+        {
+          "fingerprint": "8511e001d94f636613178e2683b72c43227bf0df7c48d519bf3c5476dd5c1228",
+          "name": "Descubrimiento de prueba",
+          "description": "El conjunto de métodos con que las partes obtienen información y prueba unas de otras antes del juicio, con sus límites, privilegios y deberes de preservar y actualizar.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "23.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Las partes podrán hacer descubrimiento sobre cualquier materia, no privilegiada"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "23.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá limitar el alcance de los métodos de descubrimiento de prueba"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "23.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "Cuando una parte retiene información requerida, reclamando que es materia privilegiada"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "23.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "Los métodos de descubrimiento de prueba podrán ser utilizados en cualquier orden"
+            }
+          ]
+        },
+        {
+          "fingerprint": "bd765319f01fb45d2365ad1d374f5439056f637a170767c64626d3d5bd8bc7d2",
+          "name": "Perpetuación de testimonio",
+          "description": "Asegurar un testimonio por deposición para uso futuro, antes de que exista el pleito o mientras está pendiente una apelación.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "24.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Quien desee perpetuar su propio testimonio o el de otra persona"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "24.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "Si se ha interpuesto una apelación contra una sentencia del tribunal"
+            }
+          ]
+        },
+        {
+          "fingerprint": "4cc8cc1d05cda21b160d1fd29af331c9b869ffd6f1c44bb8d1522f9b41cf21a2",
+          "name": "Pleito de clase",
+          "description": "El pleito en que unos pocos miembros representan a toda una clase, que requiere reconocimiento del tribunal y su consentimiento para terminarlo.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "20.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Uno o más miembros de una clase podrán demandar o ser demandados como representantes"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "20.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal, previa celebración de vista, determinará si se mantendrá como tal"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "20.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "Un pleito de clase no podrá ser desistido o transigido sin el consentimiento del tribunal"
+            }
+          ]
+        },
+        {
+          "fingerprint": "7cec44f5991e9f09656a1ef72cedbe9f4299a8242ca45de279dd48c1b5ff5a2d",
+          "name": "Sanciones a abogados y partes",
+          "description": "Las consecuencias que el tribunal puede imponer por escritos o conducta indebidos, también a quien se representa a sí mismo.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "9.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "impondrá a la persona quien lo firmó, a la parte representada o a ambas, cualquier sanción"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "9.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá, a iniciativa propia o a solicitud de parte, imponer sanciones económicas o de otra naturaleza"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "9.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "está sujeta a que se le impongan las mismas sanciones que la Regla 9.3 provee"
+            }
+          ]
+        },
+        {
+          "fingerprint": "5fbfb03cb55c2e8a19beaaff7f709077065ebb3b040e9c5596d3971300afea67",
+          "name": "Deposiciones",
+          "description": "Examen de un testigo o parte fuera del juicio, oral o por preguntas escritas, con su toma, certificación, firma y uso posterior.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "25.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "se tomarán las deposiciones ante una persona autorizada para tomar juramentos"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "27.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "mediante una deposición en forma de examen oral sin el permiso del tribunal"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "27.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "la deposición mediante examen oral se realice por teléfono"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "27.6",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá señalar como deponente a cualquier corporación privada"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "27.8",
+                "source": "compilacion-2023"
+              },
+              "quote": "se presentará al o a la deponente para su examen y lectura"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "28.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "tomar la deposición de alguna persona por medio de preguntas escritas"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "29.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá utilizarse contra cualquier parte que haya estado presente o representada"
+            }
+          ]
+        },
+        {
+          "fingerprint": "2f8be215920878ebacb8936e0f44552ecc2803ed56d2dfea4ee278ff0d9e2e34",
+          "name": "Objeciones en el descubrimiento",
+          "description": "Cómo se plantean objeciones a deposiciones, interrogatorios y requerimientos, y cuándo se entienden renunciadas.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "27.7",
+                "source": "compilacion-2023"
+              },
+              "quote": "sólo podrán presentarse y fundamentarse aquellas objeciones que estén relacionadas con materia protegida"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "29.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "se considerarán renunciados a menos que se entregue prontamente una objeción por escrito"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "30.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Si el interrogatorio es objetado, se expondrán mediante moción las razones"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "31.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "se permitirá la inspección a menos que ésta se objete"
+            }
+          ]
+        },
+        {
+          "fingerprint": "54e5dd78e45225107434ca76c5da3c03d76f10d48f1f4bc261c08ff83bc65139",
+          "name": "Interrogatorios y producción de documentos",
+          "description": "Mecanismos de descubrimiento dirigidos a las partes: preguntas escritas, inspección de documentos y cosas, y examen físico o mental.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "30.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Cada interrogatorio será contestado por escrito, en forma separada y completa"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "30.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "constituye suficiente contestación a dicho interrogatorio el precisar la parte específica"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "31.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "produzca y permita inspeccionar, copiar o fotografiar"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "32.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "se someta a un examen físico o mental"
+            }
+          ]
+        },
+        {
+          "fingerprint": "2d0fd09292327ec8edb1aedb8775a916956226595d952e63d68eefed2c15e436",
+          "name": "Incumplimiento del descubrimiento y sus consecuencias",
+          "description": "Moción para compeler, y gastos, sanciones y desacato cuando una parte no descubre, no admite o desobedece una orden.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "34.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá requerir al tribunal que dicte una orden para que se obligue a la parte promovida"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "34.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "todas aquellas órdenes que sean justas"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "34.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "el pago de los gastos razonables en que incurrió en obtener tal prueba"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "34.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "No será excusable el incumplimiento a que se refiere esta regla"
+            }
+          ]
+        },
+        {
+          "fingerprint": "47f3091b2d08bbf28a5d1fa9a4164678d441689354be1e467534cca4585e1f41",
+          "name": "Sentencia sumaria",
+          "description": "Resolución del pleito sin juicio cuando no hay controversia sustancial de hechos esenciales, con su moción, oposición y efectos.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "36.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "para que el tribunal dicte sentencia sumariamente a su favor"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "36.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "La moción de sentencia sumaria se notificará a la parte contraria"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "36.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "será obligatorio que el tribunal resuelva la moción mediante una determinación de los hechos"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "36.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "se basarán en el conocimiento personal del o de la declarante"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "36.7",
+                "source": "compilacion-2023"
+              },
+              "quote": "ha sido presentada de mala fe, o solamente con propósitos dilatorios"
+            }
+          ]
+        },
+        {
+          "fingerprint": "1a3fd4fa9ee47c5e9dc8861a25d01b275d46699b25dc26eda69acf1ce551f605",
+          "name": "Manejo del caso y conferencias",
+          "description": "Etapa de organización del pleito: reunión de abogados, informe, conferencias inicial y previa al juicio, y orden de calendarización.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "37.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "prepararán un documento conjunto titulado Informe para el manejo del caso"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "37.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal señalará una conferencia inicial"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "37.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal emitirá una orden para la calendarización del proceso"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "37.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "un Informe preliminar entre abogados y abogadas que incluya lo siguiente"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "37.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "La conferencia con antelación al juicio se celebrará"
+            }
+          ]
+        },
+        {
+          "fingerprint": "9f0dfc5fb544e8d79dc6e8384f29a1fad973de3d4eaf48fc6bd56ffc537a145d",
+          "name": "Citación",
+          "description": "Orden para que una persona comparezca, declare o produzca prueba: su forma, expedición, diligenciamiento, objeción y efectos.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "40.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Ordenará a la persona o entidad a la que vaya dirigida que comparezca"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "40.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "Se podrá expedir una citación por el Secretario o la Secretaria del tribunal"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "40.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "Una citación podrá ser diligenciada por el alguacil o alguacila"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "40.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "para evitar imponerle una carga o unos gastos onerosos"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "40.10",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá ser considerado como desacato al tribunal"
+            }
+          ]
+        },
+        {
+          "fingerprint": "a9375153bb99c1f97d3e9b9c471536e381363c8b7543fd61011ce8368feb9954",
+          "name": "Encomienda a un comisionado",
+          "description": "El tribunal delega a un comisionado especial recibir prueba o informar sobre asuntos, y luego adopta, modifica o rechaza su informe.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "41.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá nombrar un comisionado o una comisionada especial"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "41.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "será la excepción y no la regla"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "41.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "especificará con particularidad sus poderes"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "41.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá adoptar el informe, modificarlo o rechazarlo en todo o en parte"
+            }
+          ]
+        },
+        {
+          "fingerprint": "d1ca39cc29905bdf12a4245f4ca5f8b91b9c159ed9437b3b114816c7e1bae903",
+          "name": "Rebeldía",
+          "description": "Situación de la parte que no se defiende o no presenta alegaciones: se le anota la rebeldía y puede dictarse sentencia en su contra.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "45.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "el Secretario o la Secretaria anotará su rebeldía"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "45.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "Podrá dictarse sentencia en rebeldía en los casos siguientes"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "45.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá dejar sin efecto una anotación de rebeldía por causa justificada"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "45.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "no se dictará sentencia en rebeldía a menos que la parte reclamante pruebe"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "42.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "una sentencia en rebeldía no será de naturaleza distinta"
+            }
+          ]
+        },
+        {
+          "fingerprint": "6af683cc1cb9094cc05aa61e963bf0a2a3aac811036b808ad89e96a080980232",
+          "name": "Costas, gastos y honorarios de abogado",
+          "description": "Carga económica que el tribunal pone a la parte que pierde o que actúa mal, además de sanciones económicas e intereses.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "35.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "tendrá que pagar las costas, los gastos y los honorarios de abogado"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "44.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Las costas se concederán a la parte a cuyo favor se resuelva el pleito"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "44.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "El tribunal podrá imponer costas interlocutorias a las partes y sanciones económicas"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "39.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "para el pago de las costas u honorarios de abogado del pleito desistido"
+            }
+          ]
+        },
+        {
+          "fingerprint": "576f211f5bb7dbea1a0c5d39f9f02788c5961880056573b0f9d5c594a693198d",
+          "name": "Desistimiento y desestimación",
+          "description": "Formas en que el pleito termina sin llegar a sentencia sobre el fondo: por voluntad de la parte demandante o por decisión del tribunal.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "39.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "una parte demandante podrá desistir de un pleito sin una orden del tribunal"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "39.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá decretar la desestimación del pleito o de cualquier reclamación"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "39.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "Las disposiciones de la Regla 39 aplicarán al desistimiento y a la desestimación"
+            }
+          ]
+        },
+        {
+          "fingerprint": "4657ea9c565ea392d5b00df16a69d7cda3644847f1031c9ea159c43eea84d254",
+          "name": "Ejecución de sentencia",
+          "description": "Los medios con que se hace efectiva una sentencia: mandamiento de ejecución, embargo, actos específicos y venta judicial en subasta.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "51.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "El procedimiento para ejecutar una sentencia u orden para el pago de una suma de dinero"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "51.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal podrá ordenar que otra persona por él designada realice el acto"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "51.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "que haga efectiva la sentencia con intereses y costas en los bienes"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "51.7",
+                "source": "compilacion-2023"
+              },
+              "quote": "Deberá efectuarse por subasta al mejor postor"
+            }
+          ]
+        },
+        {
+          "fingerprint": "c84192602ca038b14338b0ab73adac55aecb5acb052b92a3caf158a31734d9d8",
+          "name": "Remedios provisionales",
+          "description": "Medidas dictadas mientras el pleito está pendiente, o tras la sentencia, para asegurar que la sentencia pueda cumplirse: embargo, prohibición de enajenar, hacer o no hacer, sindicatura.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "56.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "cualquier orden provisional que sea necesaria para asegurar la efectividad de la sentencia"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "56.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "una orden de embargo o de prohibición de enajenar"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "56.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "No se concederá ninguna orden bajo esta Regla 56.5 para hacer o desistir de hacer"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "56.6",
+                "source": "compilacion-2023"
+              },
+              "quote": "No será nombrado ningún síndico o síndica"
+            }
+          ]
+        },
+        {
+          "fingerprint": "1829f5bd5d1f39844ab0e9f2647bf7a1a4352664efcfb2e6ba50692ab05ae2b7",
+          "name": "Injunction y entredicho provisional",
+          "description": "Órdenes del tribunal que prohíben o exigen un acto para evitar un daño irreparable: entredicho provisional, injunction preliminar e injunction permanente, con sus criterios y requisitos.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "57.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Una orden de entredicho provisional podrá ser dictada sin notificación previa"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "57.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "No se expedirá ningún auto de injunction preliminar sin notificación previa"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "57.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "Al decidir si expide una orden de entredicho provisional o injunction preliminar"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "57.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "No se dictará ninguna orden de entredicho ni de injunction preliminar excepto mediante la prestación de fianza"
+            }
+          ]
+        },
+        {
+          "fingerprint": "a58479404d37612d8eeaaf0a251d5c16aabe440d8d720bcd1fce7fe82f525189",
+          "name": "Fianza",
+          "description": "Garantía que el tribunal exige a una parte para responder por daños, costas u otras obligaciones, y las reglas sobre quién la presta y cuándo se cancela.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "56.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal exigirá la prestación de una fianza suficiente"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "57.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "mediante la prestación de fianza por el solicitante"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "69.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "En todos los casos en que debe constituirse una fianza personal"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "69.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal requerirá que preste fianza para garantizar las costas"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "69.9",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal ordenará la cancelación de dicha fianza"
+            }
+          ]
+        },
+        {
+          "fingerprint": "c3db0e92c3621027d41b068d02bf65da16f8b07c7d9a82f00273150448c7f019",
+          "name": "Revisión de la sentencia por el propio tribunal",
+          "description": "Mecanismos ante el tribunal que dictó la sentencia para cambiarla, corregirla o dejarla sin efecto: reconsideración, nuevo juicio, corrección de errores y relevo.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "47",
+                "source": "compilacion-2023"
+              },
+              "quote": "una moción de reconsideración de la sentencia"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "48.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Se podrá ordenar la celebración de un nuevo juicio por cualquiera de los motivos siguientes"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "49.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Los errores de forma en las sentencias, órdenes u otras partes del expediente"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "49.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "el tribunal podrá relevar a una parte o a su representante legal de una sentencia"
+            }
+          ]
+        },
+        {
+          "fingerprint": "763a4f783a218e16cb82fb1e1f552fdaeb91cb6a52e0dd127d10d095805f318f",
+          "name": "Notificación a las partes",
+          "description": "Cómo y a quién se notifican las órdenes, resoluciones, sentencias y escritos: al abogado de la parte, por la Secretaría, con constancia en el expediente.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "67.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Se notificará a todas las partes toda orden emitida por el tribunal"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "67.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "la notificación será efectuada al abogado o abogada"
+            }
+          ]
+        },
+        {
+          "fingerprint": "5b3a1abafbfb9dd0642e34d314ce9e6d31921a120264be4c6784570b3f7e5fb7",
+          "name": "Expropiación forzosa",
+          "description": "Procedimiento por el que se adquiere propiedad para uso público mediante demanda, emplazamiento de los afectados, depósito y justa compensación.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "58.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "para la expropiación forzosa de propiedad mueble e inmueble"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "58.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "una relación breve y sencilla de la autoridad bajo la cual se expropia"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "58.9",
+                "source": "compilacion-2023"
+              },
+              "quote": "como una condición para el ejercicio del poder de expropiación forzosa"
+            }
+          ]
+        },
+        {
+          "fingerprint": "83e7b39cbdd19fe76c0708a40adff44d8c4f9e5e30b7ef996da86ed0a0e2d7c3",
+          "name": "Sentencia declaratoria",
+          "description": "Remedio por el que el tribunal declara derechos, estados o relaciones jurídicas y resuelve divergencias de interpretación o validez, sin exigir que se haya infringido nada.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "59.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "tendrá autoridad para declarar derechos, estados y otras relaciones jurídicas"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "59.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "podrá solicitar una decisión sobre cualquier divergencia en la interpretación o validez"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "59.4",
+                "source": "compilacion-2023"
+              },
+              "quote": "Podrán concederse remedios adicionales fundados en una sentencia o decreto declaratorio"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "59.5",
+                "source": "compilacion-2023"
+              },
+              "quote": "Cuando se solicite un remedio declaratorio, deberán incluirse como partes"
+            }
+          ]
+        },
+        {
+          "fingerprint": "05a520be4108530d7acc040cd0a5220e36cf9aa71ee70f72700afa051f8ca1b7",
+          "name": "Inhibición y recusación del juez",
+          "description": "Causas por las que un juez no debe actuar en un caso y el trámite para pedir que se aparte.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "63.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "un juez o una jueza se deberá inhibir de actuar en un pleito"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "63.2",
+                "source": "compilacion-2023"
+              },
+              "quote": "Toda solicitud de recusación será jurada"
+            }
+          ]
+        },
+        {
+          "fingerprint": "b139ad30d5273eeaa2aefcbd83062ce8044784398a0fcba665bb6542bf2676f6",
+          "name": "Revisión apelativa y suspensión de procedimientos",
+          "description": "Los recursos para que un tribunal superior revise decisiones, y sus efectos sobre los procedimientos y los injunctions en el tribunal de instancia.",
+          "provisions": [
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "52.1",
+                "source": "compilacion-2023"
+              },
+              "quote": "Todo procedimiento de apelación, certiorari, certificación"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "52.3",
+                "source": "compilacion-2023"
+              },
+              "quote": "se suspenderán todos los procedimientos en los tribunales inferiores"
+            },
+            {
+              "identity": {
+                "bodyOfLaw": "rpc",
+                "numberOnEntry": "57.7",
+                "source": "compilacion-2023"
+              },
+              "quote": "Cuando una parte apele o recurra de una orden o sentencia"
+            }
+          ]
+        }
+      ],
+      "impliedMeanings": [
+        {
+          "fingerprint": "33cdb74de379ab964cfa9f6d5150e86a7b6b8937229fb865c0dea36030e10e65",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "6.2",
+            "source": "compilacion-2023"
+          },
+          "quote": "La parte a quien corresponda presentar una alegación responsiva",
+          "words": "alegación responsiva",
+          "meaning": "La alegación con que una parte contesta a otra, admitiendo o negando sus aseveraciones y exponiendo sus defensas.",
+          "appliesIn": "body of law"
+        },
+        {
+          "fingerprint": "9ec6e74cedb9e2fc9d72af7dd056761a5f0366532ded6816385a437775d84c1e",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "4.4",
+            "source": "compilacion-2023"
+          },
+          "quote": "El emplazamiento y la demanda se diligenciarán conjuntamente",
+          "words": "diligenciar",
+          "meaning": "Llevar a cabo la entrega del emplazamiento y la demanda a la persona demandada y dejar constancia de ello.",
+          "appliesIn": "body of law"
+        },
+        {
+          "fingerprint": "877ba5dcad8cf5d176d6f27f262d03702e4e7c1f778be090fc3574e51fa64a65",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "37.7",
+            "source": "compilacion-2023"
+          },
+          "quote": "sin que medie justa causa",
+          "words": "justa causa",
+          "meaning": "Razón válida que excusa el incumplimiento; sin ella el tribunal impone la sanción económica.",
+          "appliesIn": "its provision"
+        },
+        {
+          "fingerprint": "5d62d557469519d8695cd0d81a3a2cdf536b1ac864a330bc9b51b914b1164133",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "44.1",
+            "source": "compilacion-2023"
+          },
+          "quote": "haya procedido con temeridad o frivolidad",
+          "words": "temeridad",
+          "meaning": "Conducta litigiosa terca o frívola que obliga a la otra parte a gastos innecesarios y por la cual se imponen honorarios.",
+          "appliesIn": "its provision"
+        },
+        {
+          "fingerprint": "7c1400cbf1e0014d81a9435da5eff66a3cb678aff59e36fcd216c4c99e0459df",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "39.1",
+            "source": "compilacion-2023"
+          },
+          "quote": "el desistimiento será sin perjuicio",
+          "words": "sin perjuicio",
+          "meaning": "El desistimiento no impide volver a presentar la misma reclamación, salvo que se disponga lo contrario o sea un segundo desistimiento.",
+          "appliesIn": "its provision"
+        },
+        {
+          "fingerprint": "4b4d56df5153d5a1c3948da95b3bd42ed8367bcceb5bbb92a4973bed7cc3fc9e",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "36.1",
+            "source": "compilacion-2023"
+          },
+          "quote": "la inexistencia de una controversia sustancial de hechos esenciales y pertinentes",
+          "words": "controversia sustancial de hechos esenciales y pertinentes",
+          "meaning": "Desacuerdo real sobre hechos que pueden cambiar el resultado; si no existe, procede resolver sin juicio.",
+          "appliesIn": "its provision"
+        },
+        {
+          "fingerprint": "f344a4bcc27a5eb6a5a3b4b27838465e1df76e3e0ce7a720fff96978a4a47b1b",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "56.5",
+            "source": "compilacion-2023"
+          },
+          "quote": "Dicha orden ex parte será efectiva al notificarse",
+          "words": "orden ex parte",
+          "meaning": "Orden dictada sin notificar ni oír antes a la parte adversa, que ésta puede luego pedir que se modifique o anule.",
+          "appliesIn": "its provision"
+        },
+        {
+          "fingerprint": "4d6b64b0570d43e93854e23e49ca3a11d5edfb3dc6c48ad06387cb6c4437438c",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "51.2",
+            "source": "compilacion-2023"
+          },
+          "quote": "el mandamiento debidamente diligenciado",
+          "words": "diligenciado",
+          "meaning": "Cumplido o ejecutado por el alguacil, con constancia de lo hecho, tratándose de un mandamiento.",
+          "appliesIn": "its provision"
+        },
+        {
+          "fingerprint": "382dab3d26f9258a935770cad4678d1917cfacdb4c743273b1b5a5e041745bfc",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "58.8",
+            "source": "compilacion-2023"
+          },
+          "quote": "todo desistimiento será sin perjuicio",
+          "words": "sin perjuicio",
+          "meaning": "El desistimiento no impide que el demandante vuelva a presentar la reclamación.",
+          "appliesIn": "its provision"
+        },
+        {
+          "fingerprint": "058856637c193aed0f093b354fca749826fd656060dff1a3e593fbb0cce3d948",
+          "identity": {
+            "bodyOfLaw": "rpc",
+            "numberOnEntry": "55.2",
+            "source": "compilacion-2023"
+          },
+          "quote": "La parte promovente presentará ante la sala correspondiente",
+          "words": "parte promovente",
+          "meaning": "La parte que inicia el trámite o presenta la solicitud ante el tribunal.",
+          "appliesIn": "its provision"
+        }
+      ],
       "ruleGroups": [
         {
           "address": {

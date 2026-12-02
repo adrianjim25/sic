@@ -38,6 +38,8 @@
         }
       ],
       "governedTerms": [],
+      "concepts": [],
+      "impliedMeanings": [],
       "ruleGroups": [],
       "provisions": [
         {
@@ -342,6 +344,8 @@
         }
       ],
       "governedTerms": [],
+      "concepts": [],
+      "impliedMeanings": [],
       "ruleGroups": [
         {
           "address": {

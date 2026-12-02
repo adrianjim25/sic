@@ -20,6 +20,7 @@ import { formatAddress, formatIdentity } from "./address.ts";
 import type { BuiltBodyOfLaw, NumberedText, Paragraph } from "./build.ts";
 import { BuildError } from "./build.ts";
 import { sameQuoted } from "./quote.ts";
+import type { ConceptRule, ImpliedMeaningRule } from "./inferred.ts";
 import type { Language } from "./register.ts";
 
 /** Where a defined term has its meaning: everywhere in the body of law, only in the provision that defines it, or only in the inciso that defines it. */
@@ -84,6 +85,10 @@ export interface AgentsReading {
   definedTerms: readonly DefinedTermRule[];
   governedTerms: readonly GovernedTermRule[];
   notDefinitions: readonly NotADefinition[];
+  /** The concepts it places provisions under (issue #163). The file may leave them out. */
+  concepts: readonly ConceptRule[];
+  /** The meanings it reads into words the text does not define (issue #163). The file may leave them out. */
+  impliedMeanings: readonly ImpliedMeaningRule[];
 }
 
 /** A defined term as the Library keeps it, once the build has found its defining provision. */
@@ -133,6 +138,10 @@ export interface ReadingReport {
   uses: { term: string; provisions: number }[];
   /** Each explained sentence left out, and why. */
   problems: string[];
+  /** The number of concepts and of implied meanings kept (issue #163). */
+  inferred?: { concepts: number; impliedMeanings: number };
+  /** Each concept and implied meaning left out, and why: a provision it names is not held, or its quoted words are not the served words. */
+  inferredLeftOut?: string[];
   /** Each sentence a defining phrase matches that no declared term accounts for and the reading does not explain. */
   unaccounted: { provision: string; words: string }[];
 }

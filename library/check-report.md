@@ -185,6 +185,8 @@ Each term kept, with the number of provisions that use it:
 - "certiorari": 8
 - "descubrimiento de prueba": 12
 
+Concepts kept: 32. Implied meanings kept: 10.
+
 Sentences that look like definitions and are not declared, each to be declared as a term or explained in the reading. They stop nothing:
 
 None.

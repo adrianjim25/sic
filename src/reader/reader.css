@@ -82,7 +82,7 @@ button:active { transform: scale(0.98); }
 form button[type="submit"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 500; }
 form button[type="submit"]:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); color: var(--accent-ink); }
 /* Removing, dismissing, checking and recording are quiet, never the filled button. */
-form[class^="remove"] button[type="submit"], form.dismiss-suggestion button, form.check-now button, form.record-comparison button, form.open-suggestion button {
+form[class^="remove"] button[type="submit"], form.dismiss-suggestion button, form.dismiss-reading button, form.check-now button, form.record-comparison button, form.open-suggestion button {
   background: var(--card);
   border-color: var(--rule-strong);
   color: var(--ink-2);
@@ -704,6 +704,26 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; b
 .suggestions form.accept-suggested-link input[name="reason"] { width: min(32rem, 100%); }
 main > p.suggestions-waiting { margin: 0 0 12px; padding: 4px 12px; border-left: 2px dashed var(--agents); color: var(--agents); }
 main > p.suggestions-waiting a { color: var(--accent); }
+
+/* The agent's reading (issue #163): concepts and implied meanings, apart from the words, in the agents'
+   ochre with a solid rule (a suggestion's is dashed), never in a defined term's marking. */
+.agents-reading { font: 14px/1.5 var(--ui); }
+div.agents-reading {
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border-left: 2px solid var(--agents);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--agents) 6%, transparent);
+}
+.agents-reading > .label { margin: 0 0 4px; font-weight: 600; font-size: 13px; color: var(--agents); }
+.agents-reading .whose { font-weight: 400; color: var(--muted); }
+.agents-reading ul { margin: 4px 0; padding-left: 20px; }
+.agents-reading li { margin: 0 0 8px; }
+.agents-reading .kind { font-weight: 600; color: var(--agents); }
+.agents-reading .rests-on, .agents-reading .applies { color: var(--muted); }
+.agents-reading form.dismiss-reading { display: inline; margin-left: 8px; }
+.concept-page .description { font-size: 16px; }
+main p.reading-left-out { font: 14px/1.5 var(--ui); padding: 4px 12px; border-left: 2px solid var(--agents); }
 
 /* Defined terms (issue #26): marked in the words with a dotted underline, in the words' own ink; their
    definitions are in the side panel. Violet is kept for what the lawyer wrote. */

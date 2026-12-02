@@ -18,4 +18,4 @@ To add a body of law to the Library, follow [the recipe](docs/agents/add-a-body-
 
 ### Reading a body of law
 
-To write or redo the agent's reading of a body of law the Library holds (its defined and governed terms), follow [the recipe](docs/agents/read-a-body-of-law.md). `library/bodies/<short name>/reading.json` is the only file you may write; the recipe says when to stop and tell the lawyer.
+To write or redo the agent's reading of a body of law the Library holds (its defined and governed terms, concepts and implied meanings), follow [the recipe](docs/agents/read-a-body-of-law.md). `library/bodies/<short name>/reading.json` is the only file you may write; the recipe says when to stop and tell the lawyer.

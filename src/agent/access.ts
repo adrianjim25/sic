@@ -33,12 +33,16 @@ import { findByAddress, searchWords } from "../library/query.ts";
 import { citeNotHeld, findByCite } from "../library/second-cite.ts";
 import { checkQuote } from "../library/quote.ts";
 import { definitionOf, describeWhereItApplies, governedTermsUsedIn, membersOf, mentionsOf, termsUsedIn } from "../library/defined-terms.ts";
+import { inferredOn, type Quoted } from "../library/inferred.ts";
 import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
 import type { Watch } from "../library/watch.ts";
 import { NOT_VOUCHED_FOR, type Additions, type AlsoReadLink, type PinnedCase } from "../library/additions.ts";
 import { suggestedCaseDetailsOf, suggestedAlsoReadDetailsOf, type SuggestedCase, type SuggestedCaseDetails, type SuggestedAlsoReadLink, type Suggestions } from "../library/suggestions.ts";
 import type { Change } from "../library/plain-files.ts";
+
+/** What the field that holds a provision's concepts and implied meanings says of itself (issue #163). */
+const AGENTS_READING_SAYS = "An agent's reading, inferred by an agent: not the text of the law. Use it to find provisions; never quote or cite it as the law.";
 
 /** The instructions every agent receives when it connects (issue #1, "Agent access"). */
 export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
@@ -49,7 +53,7 @@ Rules for every answer that uses it:
 - State the text status of every provision you quote: who published the text, whether that publisher calls it official, how current it is, and every later law, with whether it is applied. Give the amendment register's number and signing date.
 - Verbatim, or nothing. When this tool returns nothing, or returns no wording for a provision, say so plainly. Never supply wording from memory or any other source, and never offer a nearest provision as if it were the one asked for.
 - A fetched provision lists the defined terms its words use: words the body of law itself gives a meaning to, each with its definition in the defining provision's own words. Read the provision's words in that sense. A definition is the words of the provision that defines it: quote it as that provision's, with its own address.
-- A fetched provision's agentsReading rests on an agent's reading of the text, not on the text: the governed terms its words use, each with the provision an agent reads as governing it, and, for a governing provision, the provisions that mention its terms by name. Use them to find provisions. Never quote or cite them as the law, and never say the text names a governing provision.
+- A fetched provision may carry an agentsReading: concepts it is placed under and meanings read into its words, each resting on quoted words. It is an agent's inference, not the text of the law and not the lawyer's: use it to find provisions, and never quote or cite it as the law. It also carries governedTerms: phrases an agent reads as governed by a provision, each with that governing provision, and, for a governing provision, mentionedIn: the provisions that use its terms by name. Never say the text names a governing provision.
 - A fetched provision may carry the lawyer's own additions. Present the lawyer's also-read links, notes and pinned cases as the lawyer's judgment, never as the text of the law, and never quote a link's reason, a note or a pinned case's note on what it holds as words of a provision. A pinned case is the lawyer's choice: this tool does not know whether it is still good law or whether the court has corrected the opinion, so say that it must be checked elsewhere before you rely on it.
 - Compute no date, deadline or term without the trigger facts. Ask the lawyer for them. This tool computes no dates.
 - You may leave a suggestion with leave_suggestion: a case for the lawyer to consider on a provision or rule group, or an also-read link from one provision or rule group to another. Before suggesting a case, find it through CourtListener, run CourtListener's citation check, and state its result on the suggestion. Suggest only a case you have a link to the opinion for, on the Judiciary's site or CourtListener. Say in one line why it matters to that provision. For an also-read link, say in one line why the lawyer should read the two together. A suggestion is not an addition: the lawyer decides on it in the Reader, and you will not see it again. What the lawyer accepts comes back only as one of the lawyer's own additions: a pinned case, or an also-read link.
@@ -119,7 +123,7 @@ class AgentLibrary {
       {
         title: "Fetch a provision",
         description:
-          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the definition of each defined term its words use, an agent's reading (governed terms and mentions, never to be cited as the law), the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. A provision whose heading prints a second cite, such as an L.P.R.A. cite, may be fetched by that cite instead, in a written style its body of law declares, such as \"3 L.P.R.A. sec. 9655\": the answer is exactly the one its address gives, and names it by its address. An unknown address, or a cite no provision carries, returns nothing.",
+          "Fetch a provision or rule group by its address, as a lawyer cites it: the body of law's short name and the number as currently printed, such as \"rpc 52.2\", or \"rpc 52.2(e)\" for an inciso. Returns its exact words, its text status, the provisions it refers to with their words, the provisions that refer to it, the definition of each defined term its words use, any concepts, implied meanings, governed terms and mentions of the agent's reading, marked as such and never part of the words, the amendment register, and a link that opens the Reader at it. A rule group, such as \"rpc 36\", also returns its members in order, each with its own words and text status. A provision whose heading prints a second cite, such as an L.P.R.A. cite, may be fetched by that cite instead, in a written style its body of law declares, such as \"3 L.P.R.A. sec. 9655\": the answer is exactly the one its address gives, and names it by its address. An unknown address, or a cite no provision carries, returns nothing.",
         // A very long address makes the inciso pattern in provision() run for seconds; no address is near 200 characters.
         inputSchema: { address: z.string().max(200).describe('The address: "rpc 52.2", "rpc 52.2(e)"; or a provision\'s second cite: "3 L.P.R.A. sec. 9655".') },
         annotations: READ_ONLY,
@@ -254,6 +258,10 @@ class AgentLibrary {
 
   keptCopyMatches(sha256: string): boolean {
     return this.additions.keptCopies.stateOf(sha256) === "matches";
+  }
+
+  isDismissed(shortName: string, fingerprint: string): boolean {
+    return this.additions.isDismissed(shortName, fingerprint);
   }
 
   noteOn(numbered: NumberedText): string | null {
@@ -421,8 +429,8 @@ class Answers {
         // Like its references, the terms superseded words use are not given (issue #26).
         definedTerms: superseded ? [] : this.definedTerms(body, numbered),
         referredToBy: this.library.referringTo(numbered).map((entry) => this.referring(entry)),
-        agentsReading: this.agentsReading(body, numbered, superseded),
         lawyersAdditions: this.lawyersAdditions(numbered),
+        ...this.agentsReading(body, numbered, superseded),
         register: this.registerLine(body),
       });
     }
@@ -591,6 +599,36 @@ class Answers {
     });
   }
 
+  /**
+   * The concepts a provision is under and the meanings read into its words
+   * (issue #163), in a field of their own marked as an agent's reading, never
+   * inside its words; with the governed terms and mentions (issue #161) when
+   * there are any. Nothing when there are none, or the lawyer dismissed them.
+   */
+  private agentsReading(body: BuiltBodyOfLaw, numbered: NumberedText, superseded: boolean) {
+    const { concepts, impliedMeanings } = inferredOn(body, numbered, (fingerprint) => this.library.isDismissed(body.shortName, fingerprint));
+    const { governedTerms, mentionedIn } = this.governedReading(body, numbered, superseded);
+    if (concepts.length + impliedMeanings.length + governedTerms.length + mentionedIn.length === 0) return {};
+    const addressOf = (q: Quoted) => {
+      const held = this.library.withIdentity(formatIdentity(q.identity));
+      return held ? formatAddress(held.numbered.address) : formatIdentity(q.identity);
+    };
+    return {
+      agentsReading: {
+        whose: AGENTS_READING_SAYS,
+        concepts: concepts.map((c) => ({ name: c.name, description: c.description, provisions: c.provisions.map((q) => ({ address: addressOf(q), restsOn: q.quote })) })),
+        impliedMeanings: impliedMeanings.map((m) => ({
+          words: m.words,
+          meaning: m.meaning,
+          appliesIn: m.appliesIn === "body of law" ? "the whole body of law" : "this provision",
+          restsOn: m.quote,
+        })),
+        ...(governedTerms.length > 0 ? { governedTerms } : {}),
+        ...(mentionedIn.length > 0 ? { mentionedIn } : {}),
+      },
+    };
+  }
+
   /** A provision or rule group with its words and text status, or with no words and the reason, when a law's change to them is not approved. */
   private summary(body: BuiltBodyOfLaw, numbered: NumberedText) {
     const withheld = this.withheld(body, numbered);
@@ -721,12 +759,11 @@ class Answers {
    * is read from words not current, and no mention from a provision whose
    * words are not current.
    */
-  private agentsReading(body: BuiltBodyOfLaw, numbered: NumberedText, superseded: boolean) {
+  private governedReading(body: BuiltBodyOfLaw, numbered: NumberedText, superseded: boolean) {
     const current = (n: NumberedText) => this.withheld(body, n) === undefined;
     const members = membersOf(body, numbered).filter(current);
     const terms = superseded ? [] : [...new Set([numbered, ...members].flatMap((n) => governedTermsUsedIn(body, n)))];
     return {
-      restsOn: "An agent's reading of the text, never signed: use it to find provisions; never quote or cite it as the law.",
       governedTerms: terms.map((term) => ({
         term: term.term,
         governedBy: term.governedBy.flatMap((identity) => {
@@ -737,7 +774,9 @@ class Answers {
           return [{ address: formatAddress(governing.address), title: withheld ? null : governing.title, readerLink: this.linkTo(governing), ...(withheld ? { wordingWithheld: withheld } : {}) }];
         }),
       })),
-      mentionedIn: mentionsOf(body, numbered).map(({ term, provisions }) => ({ term: term.term, provisions: provisions.filter(current).map((p) => formatAddress(p.address)) })),
+      mentionedIn: mentionsOf(body, numbered)
+        .map(({ term, provisions }) => ({ term: term.term, provisions: provisions.filter(current).map((p) => formatAddress(p.address)) }))
+        .filter((m) => m.provisions.length > 0),
     };
   }
 

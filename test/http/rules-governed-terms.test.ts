@@ -80,10 +80,10 @@ test("get_provision gives a provision's governed terms and a governing rule's me
   const get = async (address: string) => {
     const result = await agent.callTool({ name: "get_provision", arguments: { address } });
     const content = Array.isArray(result.content) ? result.content : [];
-    return JSON.parse(String(content[0].text)) as { agentsReading: { restsOn: string; governedTerms: { term: string; governedBy: { address: string; title: string }[] }[]; mentionedIn: { term: string; provisions: string[] }[] } };
+    return JSON.parse(String(content[0].text)) as { agentsReading: { whose: string; governedTerms: { term: string; governedBy: { address: string; title: string }[] }[]; mentionedIn: { term: string; provisions: string[] }[] } };
   };
   const mentioning = await get("rpc 39.1");
-  assert.match(mentioning.agentsReading.restsOn, /agent's reading.*never quote or cite it as the law/);
+  assert.match(mentioning.agentsReading.whose, /agent's reading.*never quote or cite it as the law/);
   assert.deepEqual(
     mentioning.agentsReading.governedTerms.find((g) => g.term === "sentencia sumaria")?.governedBy.map(({ address, title }) => ({ address, title })),
     [{ address: "rpc 36", title: "Sentencia dictada sumariamente" }],
