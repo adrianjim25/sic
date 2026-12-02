@@ -1478,9 +1478,11 @@ ${words}
       .join(" and ");
     const words = governing
       .map(({ body, numbered: g }) => {
-        // A rule group with no words of its own opens with its first member's.
-        const first = g.text[0] ?? membersOf(body, g)[0]?.text[0];
-        return `<div class="governing-words"><span class="governing-title">${escapeHtml(g.title)}</span>${first ? ` ${escapeHtml(openingWords(first.words))}` : ""}</div>${this.noticeOf(g)}`;
+        // A rule group with no words of its own opens with its first member's, which carry that member's notice too.
+        const from = g.text.length > 0 ? g : membersOf(body, g)[0];
+        const first = from?.text[0];
+        const fromNotice = from && from !== g ? this.noticeOf(from) : "";
+        return `<div class="governing-words"><span class="governing-title">${escapeHtml(g.title)}</span>${first ? ` ${escapeHtml(openingWords(first.words))}` : ""}</div>${this.noticeOf(g)}${fromNotice}`;
       })
       .join("\n");
     return `<details class="governed" data-term="${escapeHtml(term.term)}">

@@ -731,7 +731,10 @@ class Answers {
         term: term.term,
         governedBy: term.governedBy.flatMap((identity) => {
           const governing = [...body.ruleGroups, ...body.provisions].find((n) => formatIdentity(n.identity) === formatIdentity(identity));
-          return governing ? [{ address: formatAddress(governing.address), title: governing.title, readerLink: this.linkTo(governing) }] : [];
+          if (!governing) return [];
+          // A title is the provision's words too: withheld, with the reason, when they are not current.
+          const withheld = this.withheld(body, governing);
+          return [{ address: formatAddress(governing.address), title: withheld ? null : governing.title, readerLink: this.linkTo(governing), ...(withheld ? { wordingWithheld: withheld } : {}) }];
         }),
       })),
       mentionedIn: mentionsOf(body, numbered).map(({ term, provisions }) => ({ term: term.term, provisions: provisions.filter(current).map((p) => formatAddress(p.address)) })),
