@@ -11,7 +11,8 @@
 
 import { relative, resolve } from "node:path";
 
-import { describeFailure, isShortName, notAShortName, trialBuild, writeTrialReport } from "./library/trial.ts";
+import { isShortName } from "./library/review.ts";
+import { describeFailure, notAShortName, trialBuild, writeTrialReport } from "./library/trial.ts";
 
 const DEFAULT_LIBRARY = "library";
 const USAGE = "Usage: npm run trial -- <short name> [library folder]";

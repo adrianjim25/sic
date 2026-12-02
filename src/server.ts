@@ -43,7 +43,7 @@ import { fetchOpinion } from "./library/opinions.ts";
 import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
-import { isPathPart, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
+import { isShortName, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
 import { basePdfPage, bodiesToReview, readForDefinitionReview, registerToSignFromReview, verifiedBasePdf } from "./library/definition-review.ts";
 import { signRegister } from "./library/register.ts";
@@ -492,7 +492,7 @@ export async function serve(
         request.resume();
         return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. Nothing was approved.\n");
       }
-      if (!isPathPart(named.shortName) || !isPathPart(named.name)) {
+      if (!isShortName(named.shortName) || !isShortName(named.name)) {
         request.resume();
         return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
       }

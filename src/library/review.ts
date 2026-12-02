@@ -23,7 +23,7 @@ export interface RecordName {
 export async function listRecords(libraryDir: string): Promise<(RecordName & { law?: string })[]> {
   const listed: (RecordName & { law?: string })[] = [];
   const folders = await namesIn(join(libraryDir, AMENDMENTS_FOLDER));
-  for (const shortName of folders.filter(isPathPart)) {
+  for (const shortName of folders.filter(isShortName)) {
     let files: string[];
     try {
       files = await recordFilesIn(join(libraryDir, AMENDMENTS_FOLDER, shortName));
@@ -32,7 +32,7 @@ export async function listRecords(libraryDir: string): Promise<(RecordName & { l
     }
     for (const file of files) {
       const name = file.slice(0, -".json".length);
-      if (!isPathPart(name)) continue;
+      if (!isShortName(name)) continue;
       const read = await readAmendmentRecord(recordPathOf(libraryDir, { shortName, name }));
       listed.push(read.kind === "record" ? { shortName, name, law: read.record.law } : { shortName, name });
     }
@@ -74,7 +74,7 @@ export type ReviewOutcome = RecordUnderReview | { kind: "not found" } | { kind: 
 
 /** Everything the review page of one record shows, read from disk now. */
 export async function readForReview(libraryDir: string, named: RecordName): Promise<ReviewOutcome> {
-  if (!isPathPart(named.shortName) || !isPathPart(named.name)) return { kind: "not found" };
+  if (!isShortName(named.shortName) || !isShortName(named.name)) return { kind: "not found" };
   const path = recordPathOf(libraryDir, named);
   const read = await readAmendmentRecord(path);
   if (read.kind === "problem") {
@@ -118,8 +118,11 @@ export async function pagesOf(scan: Buffer): Promise<number> {
   return pages ? Number(pages[1]) : 0;
 }
 
-/** A short name or a record's name, as it may appear in a review page's path. */
-export function isPathPart(value: string): boolean {
+/**
+ * Whether a name can be a body of law's short name. It names a folder in bodies/, the trial's report and a review
+ * page's path, so it is never a path. A record's name follows the same rule.
+ */
+export function isShortName(value: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,99}$/.test(value);
 }
 
