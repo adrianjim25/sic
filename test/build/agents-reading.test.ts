@@ -57,12 +57,12 @@ test("a change to reading.json leaves the register's signature valid and every p
 
 test("a reading.json with an unknown field is refused with the field named, and its body of law is served without a reading", async () => {
   const library = await copyOfFixture();
-  await writeReading(library, "huertos", reading({ concepts: [] }));
+  await writeReading(library, "huertos", reading({ glossary: [] }));
   const build = await buildLibrary(library);
-  assert.equal(reportOf(build, "huertos").reading?.refused, 'reading.json is refused: "concepts" is a field the schema does not know.');
+  assert.equal(reportOf(build, "huertos").reading?.refused, 'reading.json is refused: "glossary" is a field the schema does not know.');
   assert.equal(servedIn(build, "huertos").provisions.length, 7);
   assert.deepEqual(servedIn(build, "huertos").definedTerms, []);
-  assert.match(checkReportOf(build, "huertos"), /\*\*Refused\.\*\* reading\.json is refused: "concepts" is a field the schema does not know\. The body of law is served without a reading\./);
+  assert.match(checkReportOf(build, "huertos"), /\*\*Refused\.\*\* reading\.json is refused: "glossary" is a field the schema does not know\. The body of law is served without a reading\./);
 });
 
 test("a reading.json that is not JSON, holds a value of the wrong kind, a character a terminal could act on, or a reason too long is refused, and its body of law is still served", async () => {
@@ -167,6 +167,10 @@ test("the repository's own readings are read, nothing in them is left out, and t
     assert.deepEqual(report.definedTerms?.problems, [], report.shortName);
     assert.deepEqual(report.reading?.problems, [], report.shortName);
   }
+  // The Reglamento's concepts and implied meanings are all kept. (The Rules' quote words that approved
+  // amendments replaced, and this copy's test keys do not verify those approvals, so some are left out here.)
+  assert.deepEqual(reportOf(build, "rtspr").reading?.inferredLeftOut, []);
+  assert.ok((reportOf(build, "rtspr").reading?.inferred?.concepts ?? 0) > 0);
   // Each of the ten passages of the Rules that issue #159 names is a declared term, and nothing else is listed.
   assert.equal(reportOf(build, "rpc").definedTerms?.terms.length, 10);
   assert.deepEqual(reportOf(build, "rpc").reading?.unaccounted, []);

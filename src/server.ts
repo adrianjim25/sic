@@ -33,6 +33,7 @@ import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, jumpTarget, searchWords, type Jump } from "./library/query.ts";
+import { inferredOn } from "./library/inferred.ts";
 import { notTheCopySeen, samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
 import { CANNOT_BE_ACCEPTED_UNSEEN, noLongerWaiting, type Decision, type Opened, type Suggestions } from "./library/suggestions.ts";
 import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
@@ -61,6 +62,8 @@ import {
   renderAdditionAnswer,
   renderJumpAnswer,
   renderNoSuchBody,
+  renderConceptPage,
+  renderNoSuchConcept,
   renderNotServedAnswer,
   renderOpenedNotice,
   renderReaderPage,
@@ -156,7 +159,7 @@ export async function serve(
     if (markingPage) return onlyByPost(request, response, () => markPageCompared(request, response, markingPage[1]));
     const signing = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/sign$/.exec(target.pathname);
     if (signing) return onlyByPost(request, response, () => signOnReviewPage(request, response, signing[1]));
-    const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add)$/.exec(target.pathname);
+    const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add|reading\/dismiss)$/.exec(target.pathname);
     if (adding) return onlyByPost(request, response, () => writeAddition(request, response, adding[1]));
     if (target?.pathname === "/suggestions/open") return onlyByPost(request, response, () => openSuggestion(request, response));
     if (target?.pathname === "/suggestions/accept") return onlyByPost(request, response, () => acceptSuggestion(request, response));
@@ -195,6 +198,14 @@ export async function serve(
       void answerOrReportFailure(response, "a review page", () => (reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3]))));
     } else if (opinion) {
       void answerOrReportFailure(response, "a kept copy of an opinion", () => showKeptCopy(response, opinion[1]));
+    } else if (path === "/concept") {
+      void answerOrReportFailure(response, "a concept's page", async () => {
+        // The lawyer may have dismissed it from another copy of the tool.
+        await additions.refresh();
+        const shortName = target.searchParams.get("in") ?? "";
+        const page = renderConceptPage(build, additions, shortName, target.searchParams.get("fingerprint") ?? "");
+        send(response, page ? 200 : 404, "text/html; charset=utf-8", page ?? renderNoSuchConcept(build, shortName));
+      });
     } else if (path === "/provision") {
       openProvision(build, target.searchParams, response);
     } else if (path.startsWith("/page/")) {
@@ -469,7 +480,16 @@ export async function serve(
       const fromIdentity = formatIdentity(from.numbered.identity);
       if (what === "pinned/add") return await pinCase(response, form, from, refuse);
       let change: Change;
-      if (what === "also-read/add") {
+      if (what === "reading/dismiss") {
+        // Only an item shown on this provision's card is dismissed from it; the file names what it was.
+        const fingerprint = form.get("fingerprint") ?? "";
+        const { concepts, impliedMeanings } = inferredOn(from.body, from.numbered, () => false);
+        const concept = concepts.find((c) => c.fingerprint === fingerprint);
+        const meaning = impliedMeanings.find((m) => m.fingerprint === fingerprint);
+        const item = concept ? `the concept "${concept.name}"` : meaning ? `the implied meaning of "${meaning.words}"` : undefined;
+        if (item === undefined) return refuse(404, "The agent's reading has no such item on this provision. Nothing was changed.", from);
+        change = await additions.dismiss(fromBody, { fingerprint, what: `${item}, shown on ${formatAddress(from.numbered.address)}`, on: today() });
+      } else if (what === "also-read/add") {
         // A number is read as the page that sent it read it. A page shown before a renumbering could
         // otherwise give the link to the provision that has taken over the number since.
         if (form.get("numbering") !== numbering) {

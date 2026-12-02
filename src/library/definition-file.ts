@@ -54,6 +54,7 @@ import type {
   StructureLevel,
 } from "./definition.ts";
 import type { AgentsReading, DefinedTermRule, NotADefinition } from "./defined-terms.ts";
+import type { ConceptRule, ImpliedMeaningRule, QuotedRule } from "./inferred.ts";
 import { isCalendarDate } from "./calendar.ts";
 import { LANGUAGES } from "./register.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
@@ -414,7 +415,7 @@ function readingOf(value: unknown): AgentsReading {
   // As for an amendment record: the lawyer reads these words on a page and in the check report.
   const unshowable = unshowableIn(value);
   if (unshowable !== undefined) throw new Refusal(`it holds ${UNSHOWABLE_SAYS} (${unshowable}).`);
-  const r = objectOf(value, "", ["writtenBy", "writtenOn", "definedTerms", "notDefinitions"]);
+  const r = objectOf(value, "", ["writtenBy", "writtenOn", "definedTerms", "notDefinitions", "concepts", "impliedMeanings"]);
   const writtenOn = required(r, "writtenOn", "");
   if (!isCalendarDate(writtenOn)) throw new Refusal(`"writtenOn" must be a day written as 2026-12-02.`);
   return {
@@ -422,7 +423,32 @@ function readingOf(value: unknown): AgentsReading {
     writtenOn,
     definedTerms: listField(r, "definedTerms", "", definedTermOf),
     notDefinitions: listField(r, "notDefinitions", "", notADefinitionOf),
+    // A reading written before concepts and implied meanings (issue #163) has neither.
+    concepts: r.concepts === undefined ? [] : listField(r, "concepts", "", conceptOf),
+    impliedMeanings: r.impliedMeanings === undefined ? [] : listField(r, "impliedMeanings", "", impliedMeaningOf),
   };
+}
+
+function conceptOf(value: unknown, path: string): ConceptRule {
+  const c = objectOf(value, path, ["name", "description", "provisions"]);
+  const provisions = listField(c, "provisions", path, (p, at) => quotedOf(objectOf(p, at, ["provision", "quote"]), at));
+  if (provisions.length === 0) throw new Refusal(`"${fieldPath(path, "provisions")}" must name at least one provision.`);
+  return { name: lineOf(required(c, "name", path), fieldPath(path, "name")), description: lineOf(required(c, "description", path), fieldPath(path, "description")), provisions };
+}
+
+function impliedMeaningOf(value: unknown, path: string): ImpliedMeaningRule {
+  const m = objectOf(value, path, ["words", "meaning", "provision", "quote", "appliesIn"]);
+  return {
+    words: lineOf(required(m, "words", path), fieldPath(path, "words")),
+    meaning: lineOf(required(m, "meaning", path), fieldPath(path, "meaning")),
+    ...quotedOf(m, path),
+    appliesIn: choiceField(m, "appliesIn", path, ["body of law", "its provision"] as const),
+  };
+}
+
+/** Words quoted from a provision: the text's own, so up to the length of an explained sentence. */
+function quotedOf(q: Record<string, unknown>, path: string): QuotedRule {
+  return { provision: lineOf(required(q, "provision", path), fieldPath(path, "provision")), quote: lineOf(required(q, "quote", path), fieldPath(path, "quote"), LONGEST_SENTENCE) };
 }
 
 function definedTermOf(value: unknown, path: string): DefinedTermRule {
