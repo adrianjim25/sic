@@ -62,8 +62,24 @@ test("the Rules give the same library.json, check report and list of provisions 
   const committed = committedReport
     .replace(/^Read with: poppler pdftotext .*$/mu, `Read with: ${extraction}`)
     .replace(/^(Mechanical check: passed on [\d-]+, against )poppler pdftotext .*\.$/mu, (_, start: string) => `${start}${check.reading}.`);
-  assert.equal(await readFile(join(out, CHECK_REPORT_FILE), "utf8"), committed, "the check report is the same, byte for byte");
+  assert.equal(rulesPart(await readFile(join(out, CHECK_REPORT_FILE), "utf8")), rulesPart(committed), "the check report is the same, byte for byte");
 });
+
+/**
+ * The check report's opening and the Rules' section, every byte of them. A body
+ * of law added beside the Rules has a section of its own, before or after
+ * theirs, which is not the Rules' to compare (#139): its PR holds a base text
+ * not yet signed.
+ */
+function rulesPart(report: string): string {
+  const sectionEnd = (from: number) => {
+    const next = report.indexOf("\n## ", from + 1);
+    return next === -1 ? report.length : next;
+  };
+  const start = report.indexOf("\n## rpc: ");
+  assert.ok(start !== -1, "the check report has a section for the Rules");
+  return report.slice(0, sectionEnd(-1)) + report.slice(start, sectionEnd(start));
+}
 
 // Every cross-reference example of the Rules' definition when it was TypeScript, with the pattern it was given under
 // and the provision of the Rules it was copied from.
