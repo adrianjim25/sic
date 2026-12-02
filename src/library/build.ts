@@ -26,8 +26,8 @@
 // the patterns each definition gives, and resolved against the whole Library
 // (cross-references.ts).
 //
-// Each body of law's defined terms come from the hand-kept list in its
-// definition; the build keeps a term only when the provision the list names
+// Each body of law's defined terms come from the list in its agent's reading
+// (reading.json, ADR 0008); the build keeps a term only when the provision the list names
 // uses it, so its definition is always words of the text (defined-terms.ts).
 
 import { execFile } from "node:child_process";
@@ -48,15 +48,15 @@ import type {
   SetAsideRule,
   SpacingFix,
 } from "./definition.ts";
-import { readDefinition } from "./definition-file.ts";
+import { READING_FILE, readDefinition, readReading } from "./definition-file.ts";
 import { calendarDate } from "./calendar.ts";
 import { checkWords } from "./check.ts";
 import { runPoppler } from "./pdf.ts";
 import type { CrossReference, CrossReferenceReport, FoundReport } from "./cross-references.ts";
 import { checkCitesOfOtherBodies, checkPatterns, definitionFaults, itemPattern, linkCrossReferences } from "./cross-references.ts";
 import { DEFAULT_TIME_LIMIT_MS, tooSlowProblem, withinTimeLimit } from "./time-limit.ts";
-import type { DefinedTerm, DefinedTermsReport } from "./defined-terms.ts";
-import { checkDefinedTermRules, findDefinedTerms } from "./defined-terms.ts";
+import type { AgentsReading, DefinedTerm, DefinedTermsReport, ReadingReport } from "./defined-terms.ts";
+import { checkDefinedTermRules, findDefinedTerms, sweepForDefinitions } from "./defined-terms.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
@@ -229,6 +229,8 @@ export interface BaseTextReport {
   amendments?: AmendmentsReport;
   /** The defined terms kept, and any left out of the list and why, when its text is served. */
   definedTerms?: DefinedTermsReport;
+  /** What the build did with the agent's reading, and what its list of defined terms misses, when its text is served. */
+  reading?: ReadingReport;
 }
 
 /** A heading the split found, with the page it is printed on. */
@@ -402,13 +404,30 @@ export async function buildLibrary(
         // Defined terms are found in the text as served, once approved amendments are applied.
         // The step reads the body under a const, which the closure can see as set.
         const builtBody = built;
-        const defined = inTime(timeLimitMs, "finding its defined terms", () => findDefinedTerms(builtBody, definition));
-        bodiesOfLaw.push({ ...built, definedTerms: defined.terms });
+        // The agent's reading is outside the signature (ADR 0008): refused, the body of law is served without one.
+        const reading = await readingIn(join(bodiesDir, definition.shortName), definition.shortName);
+        const read = (from: typeof reading) =>
+          inTime(timeLimitMs, "finding its defined terms", () => {
+            const found = findDefinedTerms(builtBody, definition.baseText.source, from.reading?.definedTerms ?? []);
+            const withTerms = { ...builtBody, definedTerms: found.terms };
+            const swept = sweepForDefinitions(withTerms, definition.baseText.language, from.reading?.notDefinitions ?? []);
+            return { body: withTerms, report: found.report, reading: { ...from.report, ...swept } };
+          });
+        let defined: ReturnType<typeof read>;
+        try {
+          defined = read(reading);
+        } catch (error) {
+          // A reading that takes too long is refused like any other: it never sets its body of law aside.
+          if (!(error instanceof BuildError) || reading.reading === undefined) throw error;
+          defined = read({ report: { refused: `${READING_FILE} is refused: ${error.message}` } });
+        }
+        bodiesOfLaw.push(defined.body);
         reports.push({
           ...report,
           ...howRead,
           ...(register ? { register, amendments } : {}),
           definedTerms: defined.report,
+          reading: defined.reading,
           crossReferences: patterns,
           ...(baseText.pdf ? { pdf: baseText.pdf } : {}),
         });
@@ -594,9 +613,21 @@ function checkDefinition(folder: string, definition: BodyOfLawDefinition): Retur
     const problem = markerFault(printed, marker);
     if (problem) throw new BuildError(`The definition of ${definition.shortName} declares a footnote marker that cannot be dropped: ${problem}`);
   }
-  const patterns = checkPatterns(definition);
-  checkDefinedTermRules(definition);
-  return patterns;
+  return checkPatterns(definition);
+}
+
+/** The agent's reading in a body of law's folder, when there is one and it is not refused; and who wrote it, or why it is refused. */
+async function readingIn(dir: string, shortName: string): Promise<{ reading?: AgentsReading; report: Pick<ReadingReport, "written" | "refused"> }> {
+  const read = await readReading(dir);
+  if (read.kind === "none") return { report: {} };
+  if (read.kind === "refused") return { report: { refused: read.problem } };
+  try {
+    checkDefinedTermRules(shortName, read.reading.definedTerms);
+  } catch (error) {
+    if (!(error instanceof BuildError)) throw error;
+    return { report: { refused: error.message } };
+  }
+  return { reading: read.reading, report: { written: { by: read.reading.writtenBy, on: read.reading.writtenOn } } };
 }
 
 /** The report on a body of law of which nothing could be read or split, saying why. */

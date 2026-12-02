@@ -1,6 +1,6 @@
 // Test place one: the Library build keeps each body of law's defined terms
-// (issue #26) from the short hand-kept list in its definition, each with the
-// provision that defines it. Expected values are written by hand from the
+// (issue #26) from the list in its agent's reading (reading.json, issue #160),
+// each with the provision that defines it. Expected values are written by hand from the
 // fixtures' text and the Rules' PDF.
 
 import { test } from "node:test";
@@ -11,8 +11,7 @@ import { join } from "node:path";
 import { buildLibrary } from "../../src/library/build.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { assertRefused } from "../fixtures/definition-file.ts";
-import { signedCopyOfRepositoryLibrary, signDefinitionWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
 function bodyIn(build: LibraryBuild, shortName: string) {
   const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
@@ -27,17 +26,25 @@ function reportOf(build: LibraryBuild, shortName: string) {
 }
 
 async function rewrite(library: string, shortName: string, change: (text: string) => string): Promise<void> {
-  const path = join(library, "bodies", shortName, "definition.json");
+  // The reading is outside the signature (ADR 0008): nothing is signed again.
+  const path = join(library, "bodies", shortName, "reading.json");
   await writeFile(path, change(await readFile(path, "utf8")));
-  // A changed definition needs the lawyer's signature again (ADR 0007).
-  await signDefinitionWithTestPassphrase(library, shortName);
+}
+
+/** Checks that a build refused one body of law's reading, saying why, and still serves the body of law, without a term. */
+function assertReadingRefused(build: LibraryBuild, shortName: string, problem: RegExp): void {
+  assert.match(reportOf(build, shortName).reading?.refused ?? "", problem);
+  assert.deepEqual(bodyIn(build, shortName).definedTerms, []);
+  assert.equal(reportOf(build, shortName).problem, undefined);
+  assert.equal(build.library.bodiesOfLaw.length, 2);
 }
 
 test("Regla 42.1 is the source of the definitions of sentencia and resolución, for the whole Rules; Regla 20.6 of fondos sobrantes, for itself only", async () => {
   const build = await buildLibrary(await signedCopyOfRepositoryLibrary());
   const rule = (number: string) => ({ bodyOfLaw: "rpc", numberOnEntry: number, source: "compilacion-2023" });
+  // The three terms the Rules' list held before the agent's reading (issue #160), first and unchanged.
   assert.deepEqual(
-    bodyIn(build, "rpc").definedTerms.map(({ term, definedIn, appliesIn }) => ({ term, definedIn, appliesIn })),
+    bodyIn(build, "rpc").definedTerms.slice(0, 3).map(({ term, definedIn, appliesIn }) => ({ term, definedIn, appliesIn })),
     [
       { term: "sentencia", definedIn: rule("42.1"), appliesIn: "body of law" },
       { term: "resolución", definedIn: rule("42.1"), appliesIn: "body of law" },
@@ -49,6 +56,14 @@ test("Regla 42.1 is the source of the definitions of sentencia and resolución, 
       { term: "sentencia", definedIn: "rpc 42.1", appliesIn: "body of law" },
       { term: "resolución", definedIn: "rpc 42.1", appliesIn: "body of law" },
       { term: "fondos sobrantes", definedIn: "rpc 20.6", appliesIn: "defining provision" },
+      // The seven the run of the reading recipe added, each from a passage issue #159 names.
+      { term: "tercero demandado", definedIn: "rpc 12.1", appliesIn: "body of law" },
+      { term: "declaración prestada con anterioridad al juicio", definedIn: "rpc 23.1", appliesIn: "defining provision" },
+      { term: "tribunal ante el cual el pleito esté pendiente", definedIn: "rpc 24.1", appliesIn: "defining provision" },
+      { term: "respuesta evasiva o incompleta", definedIn: "rpc 34.2", inciso: "(b)", appliesIn: "defining inciso" },
+      { term: "comisionado", definedIn: "rpc 41.1", appliesIn: "defining provision" },
+      { term: "estudio de título reciente", definedIn: "rpc 58.3", inciso: "(c)(2)", appliesIn: "defining inciso" },
+      { term: "Entregar una copia", definedIn: "rpc 67.2", appliesIn: "defining provision" },
     ],
     problems: [],
   });
@@ -77,16 +92,16 @@ test("a term whose defining provision is not in the Library is left out and repo
   ]);
 });
 
-test("a list whose term is not one of its own forms refuses that definition, naming the body of law and the term; the other body of law is still served", async () => {
+test("a list whose term is not one of its own forms refuses that reading, naming the body of law and the term; both bodies of law are still served", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", (d) => d.replace('"forms": ["parcela", "parcelas"]', '"forms": ["parcelas"]'));
-  assertRefused(await buildLibrary(library), "riego", /riego, defined term "parcela": the term must be one of its forms/);
+  assertReadingRefused(await buildLibrary(library), "riego", /riego, defined term "parcela": the term must be one of its forms/);
 });
 
-test("a form given to two terms refuses that definition; the other body of law is still served", async () => {
+test("a form given to two terms refuses that reading; both bodies of law are still served", async () => {
   const library = await copyOfFixture();
   await rewrite(library, "riego", (d) =>
     d.replace('"definedTerms": [', '"definedTerms": [{ "term": "parcelas", "forms": ["parcelas"], "definedIn": "3", "appliesIn": "body of law" }, '),
   );
-  assertRefused(await buildLibrary(library), "riego", /riego, defined term "parcela": the form "parcelas" is also a form of "parcelas"/);
+  assertReadingRefused(await buildLibrary(library), "riego", /riego, defined term "parcela": the form "parcelas" is also a form of "parcelas"/);
 });

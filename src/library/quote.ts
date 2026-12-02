@@ -46,6 +46,12 @@ export function checkQuote(numbered: NumberedText, quoted: string): QuoteCheck {
   return { words, places };
 }
 
+/** Whether two runs of words are the same, differences in whitespace and in the style of quotation marks aside. */
+export function sameQuoted(a: string, b: string): boolean {
+  const loose = (words: string) => loosen(words.normalize("NFC").trim()).text;
+  return loose(a) === loose(b);
+}
+
 /** A range of the joined text, cut at paragraph breaks into a place in each paragraph it covers. */
 function inParagraphs(start: number, end: number, paragraphStarts: number[], numbered: NumberedText): QuotedPlace[] {
   const places: QuotedPlace[] = [];

@@ -17,7 +17,7 @@ import { visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 // sha256sum of the fixture's huertos definition.json, which its register names.
-const SIGNED_DEFINITION = "61a626c740371ce9b27c8b6656be72926b62b10f65141b6cbafde82ce9b5cb03";
+const SIGNED_DEFINITION = "c2280f11bb22b5bf2756c010c88e0a467dab6ba0e62cf6041dd1e09fce347130";
 // The fixture's huertos 1, as its texto.txt has it.
 const HUERTOS_1 = "Esta Ley se conocerá como la Ley de Huertos Comunitarios de Villa Inventada.";
 const FROM_THE_READER = (url: string) => ({ origin: new URL(url).origin, "sec-fetch-site": "same-origin", "content-type": "application/x-www-form-urlencoded" });

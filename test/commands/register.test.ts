@@ -17,7 +17,7 @@ import { runPassphraseCommand } from "./passphrase-command.ts";
 const REGISTER = (library: string) => join(library, "registers", "huertos.json");
 
 // sha256sum of the fixture's huertos definition.json, which its register names.
-const HUERTOS_DEFINITION = "61a626c740371ce9b27c8b6656be72926b62b10f65141b6cbafde82ce9b5cb03";
+const HUERTOS_DEFINITION = "c2280f11bb22b5bf2756c010c88e0a467dab6ba0e62cf6041dd1e09fce347130";
 
 // The fixture's provisions, from its text, each from the fixture's compilation.
 const HUERTOS_IDENTITIES = ["1", "2", "3", "4", "4-A", "5", "6"].map((n) => `huertos ${n} from compilacion-2025`);

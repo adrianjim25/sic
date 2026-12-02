@@ -253,8 +253,6 @@ export interface BodyOfLawDefinition {
   footnoteMarkers?: readonly FootnoteMarker[];
   /** How the body of law's text names other provisions (issue #14, ADR 0002). */
   crossReferences: CrossReferenceRules;
-  /** The words the body of law itself gives a meaning to: a short hand-kept list (issue #26). */
-  definedTerms: readonly DefinedTermRule[];
   /**
    * The words a measure's title on the legislature's site names the body of
    * law by, where titles name it more loosely than its title and `citedAs`
@@ -264,33 +262,6 @@ export interface BodyOfLawDefinition {
    */
   measureTitles?: readonly string[];
 }
-
-/**
- * A defined term, as the hand-kept list gives it. Its definition is the
- * paragraphs of the defining provision whose words use it, shown verbatim; the
- * build checks that there is at least one.
- */
-export interface DefinedTermRule {
-  /** The term as the defining provision prints it: "sentencia". It must be one of its forms. */
-  term: string;
-  /**
-   * Every form coloured where it appears, exactly as printed, singular and
-   * plural: ["sentencia", "sentencias"]. Capital letters and accents count;
-   * how much space there is between words does not. A form is found only as
-   * whole words.
-   */
-  forms: readonly string[];
-  /**
-   * The provision that defines it, by the number it had when it entered the
-   * Library from this base text: "42.1". It is part of the provision's
-   * identity, so a renumbering does not move the definition (ADR 0003).
-   */
-  definedIn: string;
-  appliesIn: WhereItApplies;
-}
-
-/** Where a defined term has its meaning: everywhere in the body of law, or only in the provision that defines it. */
-export type WhereItApplies = "body of law" | "defining provision";
 
 /**
  * The fixed patterns that find cross-references in a body of law's text. The

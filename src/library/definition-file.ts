@@ -21,6 +21,11 @@
 // - Any object may carry a `note`: an explanation for the people who read the
 //   file. The build keeps notes out of every rule.
 //
+// The agent's reading (issue #160, ADR 0008) is read here too, from
+// reading.json beside the definition, against a schema as fixed. It is outside
+// the lawyer's signature, so it is never trusted: a refused reading leaves its
+// body of law served, without a reading.
+//
 // No definition is ever run (issue #86). A definition.ts, as definitions were
 // written before they were data, is never loaded, whether or not a
 // definition.json is beside it: the read says it was set aside, and a folder
@@ -38,7 +43,6 @@ import type {
   CrossReferenceExample,
   CrossReferencePattern,
   CrossReferenceRules,
-  DefinedTermRule,
   HeadingForm,
   IncisoForm,
   IncisoSequence,
@@ -49,10 +53,19 @@ import type {
   FootnoteMarker,
   StructureLevel,
 } from "./definition.ts";
+import type { AgentsReading, DefinedTermRule, NotADefinition } from "./defined-terms.ts";
+import { isCalendarDate } from "./calendar.ts";
 import { LANGUAGES } from "./register.ts";
+import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
 
 /** The file that holds a body of law's definition, in its folder. */
 export const DEFINITION_FILE = "definition.json";
+/** The file that holds a body of law's agent's reading, in its folder. No signature covers it. */
+export const READING_FILE = "reading.json";
+/** The longest line of a reading: who wrote it, a reason, a term, a form. */
+const LONGEST_LINE = 300;
+/** The longest sentence of the text a reading may explain. */
+const LONGEST_SENTENCE = 5_000;
 /** The file a body of law's definition was a program in, before definitions were data. It is never loaded. */
 const PROGRAM_FILE = "definition.ts";
 /** The flags every pattern of a definition is compiled with. */
@@ -89,6 +102,26 @@ export async function readDefinition(bodyDir: string): Promise<DefinitionRead> {
   }
 }
 
+/** An agent's reading read, the folder having none, or why the one there is refused. */
+export type ReadingRead = { kind: "read"; reading: AgentsReading } | { kind: "none" } | { kind: "refused"; problem: string };
+
+/** Reads the agent's reading in a body of law's folder, or says why it is refused. */
+export async function readReading(bodyDir: string): Promise<ReadingRead> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(join(bodyDir, READING_FILE));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" };
+    return { kind: "refused", problem: `${READING_FILE} could not be read: ${messageOf(error)}` };
+  }
+  try {
+    return { kind: "read", reading: readingOf(parseJson(bytes)) };
+  } catch (error) {
+    if (error instanceof Refusal) return { kind: "refused", problem: `${READING_FILE} is refused: ${error.message}` };
+    throw error;
+  }
+}
+
 /** Whether a body of law's folder holds a definition.ts. Only its name is looked at: it is never read. */
 async function hasDefinitionTs(bodyDir: string): Promise<boolean> {
   try {
@@ -101,6 +134,11 @@ async function hasDefinitionTs(bodyDir: string): Promise<boolean> {
 
 /** A definition from the bytes of its file, checked against the schema. */
 function parseDefinition(bytes: Uint8Array): BodyOfLawDefinition {
+  return definitionOf(parseJson(bytes));
+}
+
+/** The JSON value in the bytes of a file, with no field given twice. */
+function parseJson(bytes: Uint8Array): unknown {
   let json: string;
   try {
     json = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -116,7 +154,7 @@ function parseDefinition(bytes: Uint8Array): BodyOfLawDefinition {
   }
   const twice = fieldGivenTwice(json);
   if (twice !== undefined) throw new Refusal(`"${twice}" is given twice.`);
-  return definitionOf(value);
+  return value;
 }
 
 class Refusal extends Error {
@@ -149,7 +187,6 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     "spacingFixes",
     "footnoteMarkers",
     "crossReferences",
-    "definedTerms",
     "measureTitles",
   ];
   const d = objectOf(value, "", fields);
@@ -174,7 +211,6 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     spacingFixes: listField(d, "spacingFixes", "", spacingFixOf),
     ...optional(d, "footnoteMarkers", "", (v, path) => listOf(v, path, footnoteMarkerOf)),
     crossReferences: crossReferencesOf(required(d, "crossReferences", ""), "crossReferences", pieces),
-    definedTerms: listField(d, "definedTerms", "", definedTermOf),
     ...optional(d, "measureTitles", "", (v, path) => listOf(v, path, textOf)),
   };
 }
@@ -370,14 +406,53 @@ function exampleOf(value: unknown, path: string): CrossReferenceExample {
   };
 }
 
+// ---------------------------------------------------------------------------
+// The agent's reading.
+
+function readingOf(value: unknown): AgentsReading {
+  if (!isRecord(value)) wrongKind("the reading", "an object", value);
+  // As for an amendment record: the lawyer reads these words on a page and in the check report.
+  const unshowable = unshowableIn(value);
+  if (unshowable !== undefined) throw new Refusal(`it holds ${UNSHOWABLE_SAYS} (${unshowable}).`);
+  const r = objectOf(value, "", ["writtenBy", "writtenOn", "definedTerms", "notDefinitions"]);
+  const writtenOn = required(r, "writtenOn", "");
+  if (!isCalendarDate(writtenOn)) throw new Refusal(`"writtenOn" must be a day written as 2026-12-02.`);
+  return {
+    writtenBy: lineOf(required(r, "writtenBy", ""), "writtenBy"),
+    writtenOn,
+    definedTerms: listField(r, "definedTerms", "", definedTermOf),
+    notDefinitions: listField(r, "notDefinitions", "", notADefinitionOf),
+  };
+}
+
 function definedTermOf(value: unknown, path: string): DefinedTermRule {
   const t = objectOf(value, path, ["term", "forms", "definedIn", "appliesIn"]);
-  return {
-    term: textField(t, "term", path),
-    forms: listField(t, "forms", path, textOf),
-    definedIn: textField(t, "definedIn", path),
-    appliesIn: choiceField(t, "appliesIn", path, ["body of law", "defining provision"] as const),
+  const rule = {
+    term: lineOf(required(t, "term", path), fieldPath(path, "term")),
+    forms: listField(t, "forms", path, lineOf),
+    definedIn: lineOf(required(t, "definedIn", path), fieldPath(path, "definedIn")),
+    appliesIn: choiceField(t, "appliesIn", path, ["body of law", "defining provision", "defining inciso"] as const),
   };
+  if (rule.appliesIn === "defining inciso" && !rule.definedIn.includes("(")) {
+    throw new Refusal(`"${fieldPath(path, "definedIn")}" names no inciso, as "34.2(b)" does, though the term applies in its defining inciso.`);
+  }
+  return rule;
+}
+
+function notADefinitionOf(value: unknown, path: string): NotADefinition {
+  const n = objectOf(value, path, ["provision", "words", "reason"]);
+  return {
+    provision: lineOf(required(n, "provision", path), fieldPath(path, "provision")),
+    words: lineOf(required(n, "words", path), fieldPath(path, "words"), LONGEST_SENTENCE),
+    reason: lineOf(required(n, "reason", path), fieldPath(path, "reason")),
+  };
+}
+
+/** A short line of a reading: every text in it is one, so nothing it holds can swell a report or a build. */
+function lineOf(value: unknown, path: string, longest = LONGEST_LINE): string {
+  const line = textOf(value, path);
+  if (line.trim() === "" || line.length > longest) throw new Refusal(`"${path}" must be one line of up to ${longest} characters.`);
+  return line;
 }
 
 // ---------------------------------------------------------------------------

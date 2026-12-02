@@ -8,6 +8,10 @@
       "sha256": "e466fb280bc49afbd6840f8930070a9a7742ec01b9ca69ceb2cbc7bb34dc7111"
     }
   },
+  "definition": {
+    "file": "definition.json",
+    "sha256": "6988d29df8f1c02edc584e1cadb5c8b44f42572b48551cb65ddb9b4f5eeda99d"
+  },
   "laws": [],
   "identities": [
     "riego 1 from reglamento-2025",
@@ -28,9 +32,5 @@
     "riego 4 from reglamento-2025",
     "riego 5 from reglamento-2025"
   ],
-  "definition": {
-    "file": "definition.json",
-    "sha256": "e45a0fde8fffe0a259b59da335ed7c7f3b8ab77748735c01179131e27d63c183"
-  },
-  "signature": "COPE4DxN9ngV8cJv0p8xM++DA9mipiUm/vSn3uesZR7LACpDH9QIQKqvTubNV0DGfP2JUdqZW4xPOEXqK+HGCg=="
+  "signature": "DO7yUlBHaC0nAIwLu9/ggOwjPzpimtgPRvdVt4HiJREPYF4mZK75LNpwY7KYy2c34QIXAWLWaPeDnLthP3FwDg=="
 }
