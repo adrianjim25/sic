@@ -4,23 +4,264 @@
     {
       "bill": "P. de la C. 887",
       "sentToGovernor": "2026-11-17",
-      "touches": [{ "identity": "rpc 40.2 from compilacion-2023", "addressAtTheTime": "rpc 40.2" }]
+      "touches": [
+        {
+          "identity": "rpc 40.2 from compilacion-2023",
+          "addressAtTheTime": "rpc 40.2"
+        }
+      ],
+      "page": "https://sutra.oslpr.org/medidas/158831",
+      "stage": "sent to the Governor"
     },
     {
       "bill": "P. del S. 53",
-      "touches": [{ "identity": "rpc 60 from compilacion-2023", "addressAtTheTime": "rpc 60" }]
+      "touches": [
+        {
+          "identity": "rpc 60 from compilacion-2023",
+          "addressAtTheTime": "rpc 60"
+        }
+      ]
     },
     {
       "bill": "P. de la C. 1393",
-      "touches": [{ "identity": "rpc 60 from compilacion-2023", "addressAtTheTime": "rpc 60" }]
+      "touches": [
+        {
+          "identity": "rpc 60 from compilacion-2023",
+          "addressAtTheTime": "rpc 60"
+        }
+      ]
     },
     {
       "bill": "P. de la C. 1397",
       "touches": [
-        { "identity": "rpc 37.2 from compilacion-2023", "addressAtTheTime": "rpc 37.2" },
-        { "identity": "rpc 37.5 from compilacion-2023", "addressAtTheTime": "rpc 37.5" },
-        { "identity": "rpc 37.6 from compilacion-2023", "addressAtTheTime": "rpc 37.6" }
+        {
+          "identity": "rpc 37.2 from compilacion-2023",
+          "addressAtTheTime": "rpc 37.2"
+        },
+        {
+          "identity": "rpc 37.5 from compilacion-2023",
+          "addressAtTheTime": "rpc 37.5"
+        },
+        {
+          "identity": "rpc 37.6 from compilacion-2023",
+          "addressAtTheTime": "rpc 37.6"
+        }
       ]
     }
-  ]
+  ],
+  "notices": [
+    {
+      "bill": "P. de la C. 13",
+      "page": "https://sutra.oslpr.org/medidas/152504",
+      "title": "Para enmendar la Regla 23.1 de las de Procedimiento Civil de 2009, según enmendadas, a fin de establecer limitaciones en el descubrimiento de prueba con respecto a: (1) borradores de informes de personas peritas anunciadas como testigos en un procedimiento judicial; (2) comunicaciones entre un representante legal de una parte y las personas peritas anunciadas como testigos en un procedimiento judicial; y para otros fines relacionados.",
+      "filedOn": "2025-01-02",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. de la C. 92",
+      "page": "https://sutra.oslpr.org/medidas/152716",
+      "title": "Para añadir un segundo párrafo al inciso “b” de la Regla 51.7 de Procedimiento Civil, a los fines de fijar un tipo mínimo en las subastas en venta pública de bienes inmuebles cuando la deuda por cobrar no esté garantizada por hipoteca.",
+      "filedOn": "2025-01-02",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. de la C. 171",
+      "page": "https://sutra.oslpr.org/medidas/152812",
+      "title": "Para enmendar la Regla 9.3 de las Reglas de Procedimiento Civil de Puerto Rico, según enmendadas, a los fines de añadir los criterios a ser considerados por el tribunal cuando una parte solicite la descalificación de un abogado; y, para otros fines relacionados.",
+      "filedOn": "2025-01-09",
+      "foundOn": "2026-11-29",
+      "stage": "law",
+      "sentToGovernor": "2026-02-13",
+      "becameLaw": {
+        "law": "Ley 22-2026",
+        "on": "2026-02-15"
+      }
+    },
+    {
+      "bill": "P. de la C. 173",
+      "page": "https://sutra.oslpr.org/medidas/152814",
+      "title": "Para añadir una nueva Regla 57.5 y renumerar las actuales Reglas 57.5, 57.6 y 57.7 como Reglas 57.6, 57.7 y 57.8 de las Reglas de Procedimiento Civil de Puerto Rico, según enmendadas, añadir un nuevo inciso (8) al Artículo 677 del Código de Enjuiciamiento Civil de 1933, según enmendado, a los fines de disponer los criterios que deberá considerar el h·ibunal antes de expedir un injunction permanente; y para otros fines relacionados.",
+      "filedOn": "2025-01-09",
+      "foundOn": "2026-11-29",
+      "stage": "law",
+      "sentToGovernor": "2025-11-07",
+      "becameLaw": {
+        "law": "Ley 132-2025",
+        "on": "2025-11-25"
+      }
+    },
+    {
+      "bill": "P. de la C. 343",
+      "page": "https://sutra.oslpr.org/medidas/153882",
+      "title": "Para añadir un nuevo inciso (c) a la Regla 44.3 de las de Procedimiento Civil, a los fines de establecer que, en los casos sobre despido injustificado, al amparo de la Ley Núm. 80 del 30 de mayo de 1976, según enmendada, cuando se dicte sentencia a favor del obrero y que el patrono venga obligado a pagar la mesada, los intereses a ser devengados se impondrán desde la fecha en que ocurrió el despido; y para otros fines relacionados.",
+      "filedOn": "2025-02-20",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. de la C. 682",
+      "page": "https://sutra.oslpr.org/medidas/155982",
+      "title": "Para crear a la “Ley de Publicidad de Edictos de Procedimientos Civiles en el Portal Oficial del Gobierno de Puerto Rico” a los fines de que los edictos y avisos de venta en procedimientos civiles sean publicados en el Portal Oficial del Gobierno de Puerto Rico; para añadir el inciso (d) a la Regla 4.6 de las Reglas de Procedimiento Civil de Puerto Rico de 2009, según enmendada a los fines de que sea mandatorio publicar en el Portal Oficial del Gobierno de Puerto Rico todo emplazamiento mediante edicto y para enmendar el inciso (a) de la Regla 51.7 de las Reglas de Procedimiento Civil de Puerto Rico de 2009, según enmendado a los fines de que todo aviso de venta deberá ser publicado en el Portal Oficial del Gobierno de Puerto Rico; y para otros fines.",
+      "filedOn": "2025-05-19",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. de la C. 793",
+      "page": "https://sutra.oslpr.org/medidas/158040",
+      "title": "Para enmendar el Artículo 2 de la Ley Núm. 9 de 9 de abril de 1954, según enmendada, conocida como “Ley para Fijar la Duración de las Sesiones Ordinarias y los Plazos para la Radicación y la Consideración de Proyectos, Resoluciones Conjuntas y Resoluciones Concurrentes”, a los fines de disponer que para el cálculo de los términos indicados en dicha legislación contará como día uno aquél que corresponda al día de inicio de cada sesión, con completa independencia de lo dispuesto en la Regla 68.1 de las de Procedimiento Civil de Puerto Rico; y para otros fines relacionados.",
+      "filedOn": "2025-08-19",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. de la C. 972",
+      "page": "https://sutra.oslpr.org/medidas/159403",
+      "title": "Para enmendar los Artículos 11 y 280 de la Ley 210-2015, según enmendada, conocida como la \"Ley de Registro de la Propiedad lmnobiliaria del Estado Libre Asociado de Puerto Rico\", y enmendar la Regla 55 de las Reglas de Procedimiento Civil de Puerto Rico, según enmendadas, a los fines de facilitar el tráfico jurídico y minimizar los costos de las transacciones jurídicas a la ciudadanía; actualizar los requisitos de un abogado(a) para ser nombrado(a) Registrador de la Propiedad; y para otros fines relacionados.",
+      "filedOn": "2025-11-12",
+      "foundOn": "2026-11-29",
+      "stage": "law",
+      "sentToGovernor": "2026-05-27",
+      "becameLaw": {
+        "law": "Ley 94-2026",
+        "on": "2026-05-27"
+      }
+    },
+    {
+      "bill": "P. de la C. 1098",
+      "page": "https://sutra.oslpr.org/medidas/160296",
+      "title": "Para enmendar las reglas 9.1 y 9.2 de las Reglas de Procedimiento Civil de 2009, según enmendadas, a los fines de remover la obligación de notificar el número de fax como medio de comunicación entre las partes y otras enmiendas técnicas; para enmendar la regla 37.4 de las Reglas de Procedimiento Civil de 2009, según enmendadas, a los fines de que requerir que se incluya en el informe preliminar entre abogados y abogadas las controversias sobre autenticidad y admisibilidad de evidencia creada mediante inteligencia artificial generativa; para enmendar la regla 47 de las Reglas de Procedimiento Civil de 2009, según enmendadas, a los fines de impedir que se utilice la reconsideración para presentar evidencia que se pudo o debió haber presentado en etapas previas judiciales, y que no fue evaluada por el tribunal.",
+      "filedOn": "2026-02-02",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 51",
+      "page": "https://sutra.oslpr.org/medidas/152439",
+      "title": "Para enmendar el sub-inciso 1 del inciso (c) de la Regla 23.1 de las Reglas de Procedimiento Civil de 2009, según enmendadas, a los fines de establecer que los borradores de los informes preparados por las personas peritas, así como las comunicaciones entre el abogado y la persona perita estén protegidos por la doctrina del producto del trabajo (work product) del abogado.",
+      "filedOn": "2025-01-02",
+      "foundOn": "2026-11-29",
+      "stage": "law",
+      "sentToGovernor": "2026-07-20",
+      "becameLaw": {
+        "law": "Ley 172-2026",
+        "on": "2026-08-06"
+      }
+    },
+    {
+      "bill": "P. del S. 712",
+      "page": "https://sutra.oslpr.org/medidas/158258",
+      "title": "“Para añadir la Regla 38.3 a las de Procedimiento Civil, a fin de implementar el derecho a solicitar juicios por jurado en casos de responsabilidad civil extracontractual donde la reclamación exceda los cien mil dólares ($100,000).”",
+      "filedOn": "2025-09-03",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 765",
+      "page": "https://sutra.oslpr.org/medidas/158948",
+      "title": "Para enmendar las Reglas 25.2 y 40.6 de las Reglas de Procedimiento Civil de 2009, según enmendadas, a los fines de establecer un mecanismo más eficiente para la citación de personas testigos que se encuentran fuera de la jurisdicción de Puerto Rico, pero dentro de otra jurisdicción de los Estados Unidos de América.",
+      "filedOn": "2025-10-07",
+      "foundOn": "2026-11-29",
+      "stage": "law",
+      "sentToGovernor": "2026-07-20",
+      "becameLaw": {
+        "law": "Ley 178-2026",
+        "on": "2026-08-13"
+      }
+    },
+    {
+      "bill": "P. del S. 1028",
+      "page": "https://sutra.oslpr.org/medidas/160225",
+      "title": "Para enmendar las Reglas 55.1, 55.2, 55.5 y 55.6 de las Reglas de Procedimiento Civil de 2009, según enmendadas, a los fines de disponer que las sentencias dictadas por los tribunales de los estados y territorios de los Estados Unidos Continentales sean reconocidas de manera automática en Puerto Rico en virtud de la Cláusula de Plena Fe y Crédito de la Constitución de Estados Unidos y el 28 U.S.C. § 1738, eximiendo dichas sentencias del procedimiento de exequátur, y limitar dicho procedimiento únicamente a las sentencias dictadas por tribunales extranjeros; y para otros fines relacionados.",
+      "filedOn": "2026-01-30",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1046",
+      "page": "https://sutra.oslpr.org/medidas/160278",
+      "title": "Para enmendar el inciso (c) de la regla 4.3 de las “Reglas de Procedimiento Civil de 2009”, según enmendadas, con el propósito de reducir a sesenta (60) días el término para diligenciar emplazamientos, prorrogable por treinta (30) días adicionales previa oportuna solicitud cuando medie justa causa a discreción del tribunal.",
+      "filedOn": "2026-02-02",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1209",
+      "page": "https://sutra.oslpr.org/medidas/161014",
+      "title": "Para enmendar la Regla 52.2 de Procedimiento Civil de Puerto Rico, a los fines de establecer que el Tribunal Supremo podrá expedir el auto de certiorari cuando el recurso reciba el voto favorable de no menos de cuatro (4) jueces o juezas del Tribunal Supremo de Puerto Rico; disponer igual norma para la expedición de autos de certificación; y para otros fines relacionados.",
+      "filedOn": "2026-04-22",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1336",
+      "page": "https://sutra.oslpr.org/medidas/161586",
+      "title": "Para enmendar el Artículo 13 y añadir un nuevo Artículo 13-A a la Ley 90-2020, según enmendada, conocida como “Ley para prohibir y prevenir el Acoso Laboral en Puerto Rico”, a los fines de establecer el procedimiento judicial aplicable a las reclamaciones de acoso laboral instadas por personas empleadas del sector público; disponer para la tramitación preferente de dichas reclamaciones conforme a las Reglas de Procedimiento Civil; y para otros fines relacionados.",
+      "filedOn": "2026-06-29",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1339",
+      "page": "https://sutra.oslpr.org/medidas/161589",
+      "title": "Para enmendar la Regla 22.1 de las Reglas de Procedimiento Civil de 2009, según enmendadas, a los fines de crear la figura del representante sucesoral provisional cuando una parte fallezca durante un pleito civil; permitir la continuación ordenada del procedimiento sin adjudicar derechos hereditarios; y para otros fines relacionados.",
+      "filedOn": "2026-06-29",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1422",
+      "page": "https://sutra.oslpr.org/medidas/162002",
+      "title": "“Para enmendar la Regla 60 de las Reglas de Procedimiento Civil de Puerto Rico de 2009, según enmendadas, a los fines de establecer que la devolución al remitente de una notificación-citación enviada por correo certificado, aun cuando contenga una marca o anotación postal de “Refused”, “Rechazada”, “No aceptada” o expresión análoga, no constituye diligenciamiento válido, no acredita que la parte demandada conoció la demanda o el señalamiento, no confiere jurisdicción sobre su persona y no podrá servir de fundamento para anotarle la rebeldía ni dictar sentencia en su contra; aclarar que ninguna presunción probatoria sobre el recibo de correspondencia podrá suplir el diligenciamiento requerido; disponer las alternativas procesales disponibles a la parte demandante, incluida la entrega personal, la conversión al procedimiento ordinario y, cuando proceda, el emplazamiento por edicto; salvaguardar el debido proceso de ley; y para otros fines relacionados.”",
+      "filedOn": "2026-08-20",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1426",
+      "page": "https://sutra.oslpr.org/medidas/162006",
+      "title": "“Para enmendar la Regla 37.2 de las Reglas de Procedimiento Civil para eliminar el inciso (q) y renumerar los incisos, (r ) y (s), para enmendar la Regla 37.5 de las Reglas de Procedimiento Civil para eliminar el inciso (a) y renumerar los incisos (b) y (c), y para enmendar la Regla 37.6 de las Reglas de Procedimiento Civil para disponer que la celebración de una conferencia para considerar la transacción del caso debe ser celebrada por un juez distinto al que habrá de celebrar el juicio en su fondo, y para otros fines relacionados:",
+      "filedOn": "2026-08-20",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1456",
+      "page": "https://sutra.oslpr.org/medidas/162093",
+      "title": "Para enmendar las Reglas 6.1 y 10.2 de las Reglas de Procedimiento Civil de Puerto Rico, según enmendadas, a los fines de fijar expresamente el estándar de plausibilidad aplicable a las alegaciones contenidas en las alegaciones y para otros fines relacionados.",
+      "filedOn": "2026-09-09",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1485",
+      "page": "https://sutra.oslpr.org/medidas/162342",
+      "title": "Para enmendar el inciso (a) y añadir los incisos (d), (e) y (f) a la Regla 4.6, enmendar la Regla 4.7, el inciso (a) de la Regla 51.7, el subinciso (2) del inciso (c) de la Regla 58.4 y el inciso (c) de la Regla 65.3 de las Reglas de Procedimiento Civil de Puerto Rico de 2009, según enmendadas; añadir los incisos (p), (q) y (r) a la Sección 1.3 y enmendar la Sección 2.1, el inciso (d) de la Sección 2.8, la Sección 2.9 y el inciso (ii) de la Sección 2.19 de la Ley 38-2017, según enmendada, conocida como “Ley de Procedimiento Administrativo Uniforme del Gobierno de Puerto Rico”; a los fines de autorizar la publicación de edictos judiciales y avisos sobre reglamentación en periódicos digitales como alternativa a la publicación impresa; definir los conceptos de periódico de circulación general, periódico digital y periódico regional, según corresponda; establecer requisitos de actividad periodística, responsabilidad editorial y difusión efectiva; regular el acceso gratuito, la disponibilidad, la integridad, la conservación y la acreditación de las publicaciones digitales; preservar los términos y las garantías de notificación y participación ciudadana aplicables; facultar al Secretario de Estado para adoptar normas uniformes sobre las publicaciones digitales; establecer su vigencia; y para otros fines relacionados.",
+      "filedOn": "2026-09-24",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "P. del S. 1612",
+      "page": "https://sutra.oslpr.org/medidas/162804",
+      "title": "Para enmendar la Regla 53 y añadir una nueva Regla 60A al Capítulo IX de las Reglas de Procedimiento Civil de Puerto Rico de 2009, según enmendadas, a los fines de establecer un procedimiento judicial especial para la liquidación y partición de bienes hereditarios; disponer un mecanismo ordenado y expedito para la identificación de los herederos y demás personas con interés en el caudal, la determinación de sus derechos y participaciones, la preparación del inventario, el avalúo, la liquidación de obligaciones y la adjudicación de los bienes hereditarios; establecer términos y mecanismos de manejo judicial, divulgación de información, rendición de cuentas y solución de controversias; autorizar adjudicaciones parciales sujetas a las garantías correspondientes; facilitar la ejecución de las determinaciones judiciales; salvaguardar los derechos de los herederos, legatarios, acreedores y terceros interesados; disponer sobre su implantación, aplicación y vigencia; y para otros fines relacionados.",
+      "filedOn": "2026-10-29",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    },
+    {
+      "bill": "RC0139",
+      "page": "https://sutra.oslpr.org/medidas/153749",
+      "title": "Para ordenar a la Comisión de lo Jurídico realizar una investigación sobre todo asunto relacionado con el Sistema Judicial, incluyendo entes de naturaleza cuasi judicial de la Rama Ejecutiva, los jueces y tribunales, el ejercicio de la profesión de la abogacía, los servicios sociales en los tribunales, los servicios legales para el gobierno estatal, municipal y los ciudadanos indigentes y la profesión de la notaría; el Departamento de Justicia, el Procurador General de Puerto Rico, el Registro de la Propiedad y los registradores; el cuerpo legal que rige el sistema civil, tales como el Código Civil, las Reglas de Procedimiento Civil, la “Ley Hipotecaria” y su Reglamento, entre otros; el cuerpo legal que rige el sistema penal, tales como el Código Penal y las Reglas de Procedimiento Criminal; las Reglas de Evidencia; la Comisión de Derechos Civiles; la protección de los derechos civiles de los ciudadanos y las asignaciones de fondos y recursos para programas de acceso a la justicia; y para otros fines legales relacionados.",
+      "filedOn": "2025-02-06",
+      "foundOn": "2026-11-29",
+      "stage": "in the legislature"
+    }
+  ],
+  "lastCheck": {
+    "at": "2026-11-30T01:25:47.946Z",
+    "failed": "P. del S. 53 is entered as sent to the Governor, but its page, https://sutra.oslpr.org/medidas/152442, shows no event sending it there, so it was left as entered. Read its page, and set its \"stage\" by hand if it is still in the legislature. P. de la C. 1393 is entered as sent to the Governor, but its page, https://sutra.oslpr.org/medidas/161966, shows no event sending it there, so it was left as entered. Read its page, and set its \"stage\" by hand if it is still in the legislature. (and 1 more)"
+  }
 }
