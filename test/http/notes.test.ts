@@ -347,3 +347,19 @@ test("after another copy of the tool changes a note, a refused change lets the l
   assert.equal(retried.status, 303);
   assert.deepEqual((await storedNotes(library, "huertos")).map((n) => n.text), ["Un borrador en la segunda copia."]);
 });
+
+test("a note filed under another body of law is reported, kept in its file and not shown: each file vouches for its own body of law", async (t) => {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "additions"));
+  const written = JSON.stringify({ notes: [{ identity: "riego 3 from reglamento-2025", addressAtTheTime: "riego 3", text: "Una nota fuera de lugar." }] });
+  await writeFile(join(library, "additions", "huertos.json"), written);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  assert.match(visibleText(await readerPage(tool)), /The note on riego 3 is in the additions file for huertos, but names riego 3 from reglamento-2025, a provision of riego\. It is not shown\./);
+  const riegoCard = cardOf(await readerPage(tool, "riego"), "riego 3");
+  assert.equal(noteOf(riegoCard), "", "the misplaced note is not shown, since it could be neither edited nor removed from here");
+  // The lawyer can still write a note of their own, in riego's own file.
+  assert.equal((await submit(tool, formOn(riegoCard, "add-note"), { text: "Nueva." })).status, 303);
+  assert.equal(await readFile(join(library, "additions", "huertos.json"), "utf8"), written, "the misplaced note is kept in its file");
+});

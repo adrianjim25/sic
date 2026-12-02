@@ -344,9 +344,13 @@ export class Suggestions {
       if (!suggested || this.held.get(identity) !== shortName) return refused(404, `No suggestion of ${citation} waits on that provision any longer. Nothing was accepted.`);
       if (suggested.decision) return refused(409, `The suggestion of ${citation} was already ${suggested.decision.made} on ${suggested.decision.on}. Nothing was accepted.`);
       if (suggested.keptCopy?.sha256 !== sha256) return refused(409, `The kept copy of ${citation} has changed since this page showed it. Read it again before you accept the suggestion. Nothing was accepted.`);
+      const decision: Decision = { made: "accepted", on };
+      // Checked before the case is pinned, so a file too full to take the decision leaves both files as they were.
+      const tooLarge = this.files.tooLarge(shortName, { ...file, cases: file.cases.map((c) => (c === suggested ? { ...c, decision } : c)) });
+      if (tooLarge) return tooLarge;
       const pinned = await pin(suggested);
       if (pinned.kind === "refused") return pinned;
-      suggested.decision = { made: "accepted", on };
+      suggested.decision = decision;
       return undefined;
     });
   }
@@ -372,6 +376,12 @@ export class Suggestions {
   ): Promise<Change> {
     return this.files.change(shortName, async (file) => {
       const link = file.alsoRead.find(sameAlsoRead(from, to));
+      if (link) {
+        // Checked before `alongside` may change the additions, with the longest decision it may return (its date is always ten characters).
+        const longest: Decision = { made: "dismissed", on: "0000-00-00" };
+        const tooLarge = this.files.tooLarge(shortName, { ...file, alsoRead: file.alsoRead.map((l) => (l === link ? { ...l, decision: longest } : l)) });
+        if (tooLarge) return tooLarge;
+      }
       const outcome = await alongside(link === undefined ? undefined : { ...link });
       if ("kind" in outcome) return outcome;
       if (!link) throw new Error("a decision was returned for a suggested also-read link that is not in the suggestions file");

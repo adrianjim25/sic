@@ -120,7 +120,8 @@ export type AdditionsProblems = FileProblems;
  * by both at once.
  */
 export class Additions {
-  private readonly held: Set<string>;
+  /** Every provision and rule group the Library holds, by identity, with the short name of its body of law. */
+  private readonly held: Map<string, string>;
   private readonly files: PlainFiles<AdditionsFile>;
   /** The short name of every body of law the Library holds, each with a file. */
   private readonly shortNames: string[];
@@ -130,14 +131,14 @@ export class Additions {
   private constructor(libraryDir: string, library: Library) {
     this.keptCopies = new KeptCopies(join(libraryDir, ADDITIONS_FOLDER));
     this.shortNames = library.bodiesOfLaw.map((body) => body.shortName);
-    this.held = new Set(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => formatIdentity(n.identity))));
+    this.held = new Map(library.bodiesOfLaw.flatMap((body) => [...body.ruleGroups, ...body.provisions].map((n) => [formatIdentity(n.identity), body.shortName] as const)));
     this.files = new PlainFiles(libraryDir, {
       folder: ADDITIONS_FOLDER,
       calledInMessages: "additions file",
       empty: () => ({ alsoRead: [], notes: [], pinnedCases: [], comparedWithPage: [] }),
       parse: parseAdditionsFile,
       layOut: laidOut,
-      problemsIn: (file) => this.unheld(file),
+      problemsIn: (file, shortName) => this.unheld(file, shortName),
     });
   }
 
@@ -172,23 +173,17 @@ export class Additions {
 
   /** The also-read links that start from a provision, in the order they were added. */
   alsoReadFrom(identity: string): AlsoReadLink[] {
-    return this.files.readable().flatMap((file) => file.alsoRead.filter((link) => link.from.identity === identity && this.held.has(identity)));
+    return this.fileOf(identity)?.alsoRead.filter((link) => link.from.identity === identity) ?? [];
   }
 
   /** The lawyer's note on a provision, if they have written one. */
   noteOn(identity: string): Note | undefined {
-    if (!this.held.has(identity)) return undefined;
-    for (const file of this.files.readable()) {
-      const found = file.notes.find((note) => note.identity === identity);
-      if (found) return found;
-    }
-    return undefined;
+    return this.fileOf(identity)?.notes.find((note) => note.identity === identity);
   }
 
   /** The cases pinned to a provision, in the order they were pinned. */
   pinnedTo(identity: string): PinnedCase[] {
-    if (!this.held.has(identity)) return [];
-    return this.files.readable().flatMap((file) => file.pinnedCases.filter((pinned) => pinned.identity === identity));
+    return this.fileOf(identity)?.pinnedCases.filter((pinned) => pinned.identity === identity) ?? [];
   }
 
   /**
@@ -203,17 +198,14 @@ export class Additions {
 
   /** The fingerprint of every kept copy a pinned case shown names. */
   keptFingerprints(): string[] {
-    return this.files.readable().flatMap((file) => file.pinnedCases.flatMap((pinned) => (pinned.keptCopy && this.held.has(pinned.identity) ? [pinned.keptCopy.sha256] : [])));
+    return this.shortNames.flatMap((shortName) =>
+      (this.files.readableFor(shortName)?.pinnedCases ?? []).flatMap((pinned) => (pinned.keptCopy && this.held.get(pinned.identity) === shortName ? [pinned.keptCopy.sha256] : [])),
+    );
   }
 
   /** The lawyer's last record of comparing a provision with its page, if they have made one. */
   comparisonOf(identity: string): PageComparison | undefined {
-    if (!this.held.has(identity)) return undefined;
-    for (const file of this.files.readable()) {
-      const found = file.comparedWithPage.find((c) => c.identity === identity);
-      if (found) return found;
-    }
-    return undefined;
+    return this.fileOf(identity)?.comparedWithPage.find((c) => c.identity === identity);
   }
 
   /**
@@ -378,7 +370,17 @@ export class Additions {
   }
 
   /** An entry that names a provision the Library does not hold, as a problem. */
-  private unheld(file: AdditionsFile): string[] {
+  /**
+   * The file of the body of law a provision belongs to, the only one read for
+   * it: an entry in another body's file is reported (unheld) and not shown,
+   * since every change to it is made in its own body's file.
+   */
+  private fileOf(identity: string): AdditionsFile | undefined {
+    const shortName = this.held.get(identity);
+    return shortName === undefined ? undefined : this.files.readableFor(shortName);
+  }
+
+  private unheld(file: AdditionsFile, shortName: string): string[] {
     const problems: string[] = [];
     for (const link of file.alsoRead) {
       for (const end of [link.from, link.to]) {
@@ -387,15 +389,17 @@ export class Additions {
         }
       }
     }
-    for (const note of file.notes) {
-      if (!this.held.has(note.identity)) problems.push(`The note on ${note.addressAtTheTime} names ${note.identity}, which is not in the Library.`);
+    const misplaced = (named: string, identity: string) => {
+      const belongsTo = this.held.get(identity);
+      if (belongsTo === undefined) return [`${named} names ${identity}, which is not in the Library.`];
+      return belongsTo === shortName ? [] : [`${named} is in the additions file for ${shortName}, but names ${identity}, a provision of ${belongsTo}. It is not shown.`];
+    };
+    for (const link of file.alsoRead) {
+      if (this.held.has(link.from.identity)) problems.push(...misplaced(`The also-read link from ${link.from.addressAtTheTime} to ${link.to.addressAtTheTime}`, link.from.identity));
     }
-    for (const pinned of file.pinnedCases) {
-      if (!this.held.has(pinned.identity)) problems.push(`The pinned case ${pinned.citation} names ${pinned.identity}, which is not in the Library.`);
-    }
-    for (const comparison of file.comparedWithPage) {
-      if (!this.held.has(comparison.identity)) problems.push(`The comparison recorded on ${comparison.on} names ${comparison.identity}, which is not in the Library.`);
-    }
+    for (const note of file.notes) problems.push(...misplaced(`The note on ${note.addressAtTheTime}`, note.identity));
+    for (const pinned of file.pinnedCases) problems.push(...misplaced(`The pinned case ${pinned.citation}`, pinned.identity));
+    for (const comparison of file.comparedWithPage) problems.push(...misplaced(`The comparison recorded on ${comparison.on}`, comparison.identity));
     return problems;
   }
 }

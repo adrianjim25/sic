@@ -1,6 +1,6 @@
 Reglas de Procedimiento Civil de Puerto Rico (rpc)
 
-Every heading the Library build found in reglas-de-procedimiento-civil-marzo-2023.es.pdf, in order, with the pages each came from.
+Every heading the Library build found in reglas-de-procedimiento-civil-marzo-2023.es.pdf, in order, with the pages each came from, or that a later law added it.
 Review it once against the headings of the PDF.
 
 Headings found:
@@ -275,7 +275,7 @@ Capítulo IX. REMEDIOS PROVISIONALES, RECURSOS EXTRAORDINARIOS Y PROCEDIMIENTOS 
     Regla 55.4. Notificación (pp. 100–101)
     Regla 55.5. Procedimiento (p. 101)
     Regla 55.6. Ejecución (p. 101)
-    Regla 55.7. Excepciones (p. undefined)
+    Regla 55.7. Excepciones (added by a later law; on no page of the base text)
   Regla 56. Remedios Provisionales (p. 101), a rule group
     Regla 56.1. Principios generales (pp. 101–102)
     Regla 56.2. Notificación (p. 102)
@@ -290,7 +290,7 @@ Capítulo IX. REMEDIOS PROVISIONALES, RECURSOS EXTRAORDINARIOS Y PROCEDIMIENTOS 
     Regla 57.2. Injunction preliminar (p. 105)
     Regla 57.3. Criterios para expedir una orden de entredicho provisional o injunction preliminar (p. 105)
     Regla 57.4. Fianza (p. 106)
-    Regla 57.5. Criterios para expedir un injunction permanente (p. undefined)
+    Regla 57.5. Criterios para expedir un injunction permanente (added by a later law; on no page of the base text)
     Regla 57.6. Forma y alcance de la orden de entredicho provisional y del injunction preliminar o permanente (p. 106)
     Regla 57.7. Disputas obreras (p. 106)
     Regla 57.8. Injunction pendiente la apelación, o certiorari (pp. 106–107)

@@ -12,7 +12,7 @@
 // leaves a file untouched when its contents have not changed.
 
 import { describeWhereItApplies } from "./defined-terms.ts";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { BaseTextReport, BuiltBodyOfLaw, CheckReport, LibraryBuild, NumberedText, StructureUnit } from "./build.ts";
@@ -21,6 +21,7 @@ import type { SetAsideRule } from "./definition.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import type { RegisterContents } from "./register.ts";
 import { describeTouch, LANGUAGES } from "./register.ts";
+import { writeInPlace } from "./trial.ts";
 
 export const PROVISION_LISTS_FOLDER = "provisions";
 export const CHECK_REPORT_FILE = "check-report.md";
@@ -43,16 +44,16 @@ async function writeIfChanged(path: string, contents: string): Promise<void> {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
-  if (stored !== contents) await writeFile(path, contents);
+  if (stored !== contents) await writeInPlace(path, contents);
 }
 
-/** Every heading of one body of law as the build found it, in order, with the pages each provision came from. */
+/** Every heading of one body of law as the build found it, in order, with the pages each provision came from, or that a later law added it. */
 export function formatProvisionList(body: BuiltBodyOfLaw, file: string): string {
   const groupOf = new Map(body.ruleGroups.flatMap((group) => group.members.map((member) => [member, group])));
   const out: string[] = [
     `${body.title} (${body.shortName})`,
     "",
-    `Every heading the Library build found in ${file}, in order, with the pages each came from.`,
+    `Every heading the Library build found in ${file}, in order, with the pages each came from, or that a later law added it.`,
     "Review it once against the headings of the PDF.",
     "",
     "Headings found:",
@@ -105,10 +106,14 @@ function headingCounts(body: BuiltBodyOfLaw): string[] {
 }
 
 function heading(body: BuiltBodyOfLaw, numbered: NumberedText): string {
+  if (numbered.pages.length === 0) return `${body.provisionWord} ${numbered.address.number}. ${numbered.title} (${ADDED_LATER})`;
   const [first, last] = [numbered.pages[0], numbered.pages.at(-1) ?? numbered.pages[0]];
   const pages = first === last ? `p. ${first}` : `pp. ${pageRange(first, last)}`;
   return `${body.provisionWord} ${numbered.address.number}. ${numbered.title} (${pages})`;
 }
+
+/** What stands for the pages of a provision an approved amendment added: no page of the base text holds it. */
+const ADDED_LATER = "added by a later law; on no page of the base text";
 
 function pageRange(first: number, last: number): string {
   return first === last ? `${first}` : `${first}–${last}`;
