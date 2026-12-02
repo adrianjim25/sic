@@ -52,13 +52,15 @@ export interface LegislatureStandIn {
   ignoresPage: boolean;
   /** When set, its search lists this many measures to a page whatever per_page asks for, as a site that ignores per_page would. */
   perPage?: number;
+  /** Search pages it cuts short, by page number: it sends the page's shell, with the filter form, and nothing streamed in below it. */
+  cutShort: Set<number>;
   /** Measures whose page it writes as the measure stands when asked for, but sends only once the promise settles, as a slow site would, by measure id. */
   slowPages: Map<number, Promise<void>>;
 }
 
 /** Starts a stand-in holding these measures, stopped when the test ends. */
 export async function legislatureStandIn(t: TestContext, measures: StandInMeasure[]): Promise<LegislatureStandIn> {
-  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set(), linkAttributes: new Map(), linkAddresses: new Map(), wrongPages: new Map(), ignoresPage: false, slowPages: new Map() };
+  const site: LegislatureStandIn = { origin: "", requests: [], measures, failing: false, garbled: new Set(), linkAttributes: new Map(), linkAddresses: new Map(), wrongPages: new Map(), ignoresPage: false, slowPages: new Map(), cutShort: new Set() };
   const server = createServer((request, response) => {
     const target = new URL(request.url ?? "/", "http://stand-in");
     site.requests.push(`${target.pathname}${target.search}`);
@@ -71,7 +73,8 @@ export async function legislatureStandIn(t: TestContext, measures: StandInMeasur
       // SUTRA matches the phrase loosely; the stand-in matches any one of its words, so it also lists measures the watch must pass over.
       const words = phrase.split(" ").filter((w) => w.length > 3);
       const found = site.measures.filter((m) => words.some((w) => folded(m.title).includes(w)));
-      return html(searchPage(found.slice((page - 1) * perPage, page * perPage), site.linkAttributes, site.linkAddresses, page > 1));
+      const sent = searchPage(found.slice((page - 1) * perPage, page * perPage), site.linkAttributes, site.linkAddresses, { total: found.length, page, perPage });
+      return html(site.cutShort.has(page) ? sent.slice(0, sent.indexOf("</form>") + "</form>".length) : sent);
     }
     const measure = /^\/medidas\/(\d+)$/.exec(target.pathname);
     const held = measure && (site.wrongPages.get(Number(measure[1])) ?? site.measures.find((m) => m.id === Number(measure[1])));
@@ -102,19 +105,19 @@ const HEAD = `<!DOCTYPE html><html lang="en"><head><meta charSet="utf-8"/><title
 const FOOT = `<footer class="hidden bg-zinc-100 mt-2 sm:block"><p>Sistema Único de Trámite Legislativo</p><p>Oficina de Servicios Legislativos de Puerto Rico</p></footer></body></html>`;
 
 /** SUTRA's search page, with its filter form and the measures found streamed in below it. */
-function searchPage(found: StandInMeasure[], linkAttributes: Map<number, string>, linkAddresses: Map<number, string>, pastTheFirst: boolean): string {
+function searchPage(found: StandInMeasure[], linkAttributes: Map<number, string>, linkAddresses: Map<number, string>, count: { total: number; page: number; perPage: number }): string {
   const form = `<form><input name="frase_titulo" type="text"/><input name="num_medida" type="text"/><select name="per_page"><option>10</option><option>50</option></select><button type="button">Buscar </button></form>`;
   const results =
     found.length === 0
       ? // As SUTRA does (checked on 2026-12-02), a page past the last lists nothing and does not say so.
-        pastTheFirst ? "" : `<div class="text-center">No se encontró información</div>`
+        count.page > 1 ? "" : `<div class="text-center">No se encontró información</div>`
       : found
           .map(
             (m) =>
               `<a ${linkAttributes.has(m.id) ? `${linkAttributes.get(m.id)} ` : ""}href="${linkAddresses.get(m.id) ?? `/medidas/${m.id}`}"><li class="relative border border-zinc-400 shadow-md"><div class="flex flex-col px-4 pb-5"><div class=" flex justify-between"><div class="flex min-w-0 gap-x-4"><div class="min-w-0 flex-auto"><span class="max-w-prose"><span class="absolute inset-x-0 -top-px bottom-0"></span><h1 class="block text-sm"><span class="font-bold">Medida:</span> <!-- -->${m.code}</h1></span></div></div><div class="flex items-center gap-x-4"><button type="button"><svg viewBox="0 0 24 24"><path d="M7.875 1.5"></path></svg><span>Detalle</span></button></div></div><div class="flex"><p data-slot="text" class="text-sm"><strong>Radicada</strong>${m.filed}</p><p data-slot="text"><strong>Autor(es): </strong><span>Persona  Inventada</span></p></div><div><span><p data-slot="text" class="text-sm"><strong>Título: </strong> <!-- -->${escaped(m.title)}</p></span></div></div><div><nav aria-label="Progress"><ol role="list"><li><span>Radicado</span></li></ol></nav></div></li></a>`,
           )
           .join("");
-  return `${HEAD}<main><div class="filters">${form}</div><div><!--$?--><template id="B:0"></template><!--/$--></div></main>${FOOT}<div hidden id="S:0"><ul>${results}</ul></div>`;
+  return `${HEAD}<main><div class="filters">${form}</div><div><!--$?--><template id="B:0"></template><!--/$--></div></main>${FOOT}<script>self.__next_f.push([1,"22:[\\"$\\",\\"$L24\\",null,{\\"total\\":${count.total},\\"page\\":${count.page},\\"perPage\\":${count.perPage}}]\\n"])</script><div hidden id="S:0"><ul>${results}</ul></div>`;
 }
 
 /** SUTRA's page for one measure: its heading, filing date and title, then its events in order. */

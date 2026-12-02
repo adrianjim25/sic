@@ -11,7 +11,8 @@
 //   which lists each measure found as a link to its page, /medidas/<id>, with
 //   its number ("PC0300"), the date it was filed and its title, fifty to a
 //   page, or says "No se encontró información"; a page past the last lists
-//   nothing and does not say so (checked on 2026-12-02);
+//   nothing and does not say so, and every page carries SUTRA's own count of
+//   what the search found, with the page's number (checked on 2026-12-02);
 // - a measure's page, /medidas/<id>, headed with its kind and number,
 //   "Proyecto de la Cámara (PC0300)", and listing its events in order, each a
 //   name and a date: "Enviado a la Gobernadora", "Ley 132-2025", "Veto de
@@ -89,14 +90,20 @@ export class Legislature {
       if (read.kind === "failed") return { kind: "failed", reason: `the search for “${phrase}”: ${read.reason}` };
       const listed = parseSearchPage(read.value, page > 1);
       if (typeof listed === "string") return { kind: "failed", reason: `the search for “${phrase}”: ${listed}` };
-      // SUTRA gives no count of what it found. A page that repeats a measure already listed may be the same page
+      // A page that repeats a measure already listed may be the same page
       // sent again, by a site that ignores the page asked for or by a stale cache, and the rest would go unseen.
       if (listed.some((measure) => found.has(measure.page))) {
         return { kind: "failed", reason: `the search for “${phrase}”: page ${page} of the search lists measures already listed, so the site may not be sending the pages asked for, and the list was not read to the end.` };
       }
       for (const measure of listed) found.set(measure.page, measure);
-      // Only a page that lists nothing ends the list: a short page may be a site that ignores per_page.
-      if (listed.length === 0) return { kind: "read", value: [...found.values()] };
+      // Only a page that lists nothing ends the list: a short page may be a site that ignores per_page. A page cut
+      // short also lists nothing, so a later page ends it only when SUTRA's count, for that page, is what was read.
+      if (listed.length === 0) {
+        if (page > 1 && countOf(read.value, page) !== found.size) {
+          return { kind: "failed", reason: `the search for “${phrase}”: page ${page} of the search lists nothing, and does not say that the ${found.size} measures already listed are all it found, so the list was not read to the end.` };
+        }
+        return { kind: "read", value: [...found.values()] };
+      }
     }
     return { kind: "failed", reason: `the search for “${phrase}” ran to more than ${MOST_PAGES} pages, so it was not read to the end.` };
   }
@@ -160,6 +167,15 @@ function parseSearchPage(html: string, pastTheFirst: boolean): FoundMeasure[] | 
     found.push({ code, page: `${LEGISLATURE}/medidas/${id}`, title, ...(filedOn === undefined ? {} : { filedOn }) });
   }
   return found;
+}
+
+/** How many measures SUTRA says the search found, when the page says it once and for the page asked for. */
+function countOf(html: string, page: number): number | undefined {
+  const said = new Set([...html.matchAll(/\\?"total\\?":(\d{1,7}),\\?"page\\?":(\d{1,4}),/g)].map((m) => `${m[1]} ${m[2]}`));
+  const [only] = said;
+  if (said.size !== 1 || only === undefined) return undefined;
+  const [total, on] = only.split(" ").map(Number);
+  return on === page ? total : undefined;
 }
 
 /** Where the measure on a page stands, or why the page cannot be read. */

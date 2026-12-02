@@ -582,6 +582,24 @@ test("a search whose site lists fewer measures to a page than asked for is still
   assert.ok(site.requests.includes("/medidas/9659"), "the last measure, on the third page, is read");
 });
 
+test("a later search page cut short, with no results and no count of them, fails the check instead of ending the list", async (t) => {
+  // Codex adversarial review: a page that stops after its filter form lists nothing, as the page past the last does.
+  const many: StandInMeasure[] = Array.from({ length: 60 }, (_, i) => ({
+    id: 9600 + i,
+    code: `PC${String(600 + i).padStart(4, "0")}`,
+    kind: "Proyecto de la Cámara",
+    title: `Para enmendar la Ley de Huertos Comunitarios de Villa Inventada, sobre el huerto número ${i + 1}.`,
+    filed: "10/01/2026",
+    events: [{ name: "Radicado", date: "10/01/2026" }],
+  }));
+  const site = await legislatureStandIn(t, many);
+  site.cutShort.add(2);
+  const { tool, library } = await toolWith(t, site, { ...watchFileFollowing300(HOUR), pendingBills: [] });
+  await checkNow(tool);
+  assert.match(watchLinesOf(await readerPage(tool)), /failed: the search for “Huertos Comunitarios”: page 2 of the search lists nothing, and does not say that the 50 measures already listed are all it found/);
+  assert.equal((await watchFileOf(library)).amendmentsCheckedThrough, "2026-11-20");
+});
+
 test("a check whose outcome cannot be written to the watch's file still tells the Reader it failed, for each body of law", { skip: process.getuid?.() === 0 && "a read-only folder does not stop root from writing" }, async (t) => {
   // Codex review, round 1, finding 4: a failed write was only logged, and the Reader went on showing the check before.
   const site = await legislatureStandIn(t, [bill300()]);
