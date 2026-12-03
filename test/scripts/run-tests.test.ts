@@ -103,7 +103,7 @@ async function endedProcess() {
 /** Makes a run folder as a run would leave it, with an owner record if given, last written to `age` ago. */
 async function leftRunFolder(dir: string, name: string, owner: string | object | undefined, age: number) {
   const folder = join(dir, name);
-  await mkdir(join(folder, "lex-workbench-abc123"), { recursive: true });
+  await mkdir(join(folder, "sic-abc123"), { recursive: true });
   if (owner !== undefined) {
     await writeFile(join(folder, "owner.json"), typeof owner === "string" ? owner : JSON.stringify(owner));
   }
@@ -132,30 +132,30 @@ test("a run removes another run's folder only when that run's process is gone, o
   const ended = await endedProcess();
 
   // Kept: this test process is alive, however long ago its folder was written to.
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-Alive1", me, 8 * DAY);
+  await leftRunFolder(temporaryDirectory, "sic-run-Alive1", me, 8 * DAY);
   // Removed: its process has ended.
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-Ended1", ended, MINUTE);
+  await leftRunFolder(temporaryDirectory, "sic-run-Ended1", ended, MINUTE);
   // Removed: a live process has its pid, but started at another time, so it is not the owner.
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-Reuse1", { ...me, startTime: "1" }, MINUTE);
+  await leftRunFolder(temporaryDirectory, "sic-run-Reuse1", { ...me, startTime: "1" }, MINUTE);
   // Kept: its owner ran in another pid namespace, such as another sandbox, where this run cannot see it.
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-Other1", { ...ended, pidNamespace: "pid:[1]" }, 7 * HOUR);
+  await leftRunFolder(temporaryDirectory, "sic-run-Other1", { ...ended, pidNamespace: "pid:[1]" }, 7 * HOUR);
   // Kept, then removed: no owner record, or one that cannot be read, waits a week.
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-NoOwn1", undefined, 6 * DAY);
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-NoOwn2", undefined, 8 * DAY);
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-Junk01", "not a record", 6 * DAY);
-  await leftRunFolder(temporaryDirectory, "lex-workbench-run-Junk02", { pid: -1 }, 8 * DAY);
+  await leftRunFolder(temporaryDirectory, "sic-run-NoOwn1", undefined, 6 * DAY);
+  await leftRunFolder(temporaryDirectory, "sic-run-NoOwn2", undefined, 8 * DAY);
+  await leftRunFolder(temporaryDirectory, "sic-run-Junk01", "not a record", 6 * DAY);
+  await leftRunFolder(temporaryDirectory, "sic-run-Junk02", { pid: -1 }, 8 * DAY);
   // Kept: not a run folder.
-  await leftRunFolder(temporaryDirectory, "lex-workbench-kept99", undefined, 8 * DAY);
+  await leftRunFolder(temporaryDirectory, "sic-kept99", undefined, 8 * DAY);
 
   const { code, output } = await runTests(await exampleTest(""), temporaryDirectory);
 
   assert.equal(code, 0, output);
   assert.match(output, /^ℹ pass 1$/m, "the example test ran");
   assert.deepEqual((await readdir(temporaryDirectory)).sort(), [
-    "lex-workbench-kept99",
-    "lex-workbench-run-Alive1",
-    "lex-workbench-run-Junk01",
-    "lex-workbench-run-NoOwn1",
-    "lex-workbench-run-Other1",
+    "sic-kept99",
+    "sic-run-Alive1",
+    "sic-run-Junk01",
+    "sic-run-NoOwn1",
+    "sic-run-Other1",
   ]);
 });

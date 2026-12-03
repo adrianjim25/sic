@@ -1,10 +1,10 @@
-# lex-workbench
+# Sic
 
 A private legal research tool for a Puerto Rico litigator. It keeps the law you litigate under on your own computer, lets you read it, and gives your AI agents (Claude Code, Codex) the **same exact words** to quote from, so they cannot make up or misquote a rule.
 
 It runs only on your computer. Nothing is hosted online, and no AI model ever writes the law's text.
 
-You add the statutes, rules and regulations you work with, from their official PDFs, and the tool keeps each one with the later laws that amend it. The full plan is in [issue #1](https://github.com/adrianjim25/lex-workbench/issues/1).
+You add the statutes, rules and regulations you work with, from their official PDFs, and the tool keeps each one with the later laws that amend it. The full plan is in [issue #1](https://github.com/adrianjim25/sic/issues/1).
 
 ## How it works
 
@@ -37,11 +37,11 @@ The passphrase is never saved anywhere. Only you can sign.
 ## Installation
 
 ```bash
-git clone https://github.com/adrianjim25/lex-workbench.git
+git clone https://github.com/adrianjim25/sic.git
 ```
 
 ```bash
-cd lex-workbench
+cd sic
 ```
 
 ```bash
@@ -109,20 +109,20 @@ Start the tool first (`npm start`). Agents reach it only while it is running.
 **Claude Code**, run once from this folder:
 
 ```bash
-claude mcp add --transport http lex-workbench http://127.0.0.1:4317/mcp
+claude mcp add --transport http sic http://127.0.0.1:4317/mcp
 ```
 
 **Codex**, run once:
 
 ```bash
-codex mcp add lex-workbench --url http://127.0.0.1:4317/mcp
+codex mcp add sic --url http://127.0.0.1:4317/mcp
 ```
 
 Codex may say the server "may or may not require login"; it does not, so skip `codex mcp login`.
 
-To confirm, type `/mcp` inside Claude Code or Codex: `lex-workbench` should be listed with eight tools. Then ask, for example: *"Quote Regla 52.2 from lex-workbench."*
+To confirm, type `/mcp` inside Claude Code or Codex: `sic` should be listed with eight tools. Then ask, for example: *"Quote Regla 52.2 from Sic."*
 
-To disconnect: `claude mcp remove lex-workbench` or `codex mcp remove lex-workbench`.
+To disconnect: `claude mcp remove sic` or `codex mcp remove sic`.
 
 ## Add another body of law
 
@@ -153,4 +153,4 @@ To try the tool on an invented test body of law instead of the real one:
 npm run start:fixture
 ```
 
-To use a different port: `npm start -- --port 5000`. Rules for code reviews are in [`CODING_STANDARDS.md`](CODING_STANDARDS.md). Work is tracked as [GitHub issues](https://github.com/adrianjim25/lex-workbench/issues).
+To use a different port: `npm start -- --port 5000`. Rules for code reviews are in [`CODING_STANDARDS.md`](CODING_STANDARDS.md). Work is tracked as [GitHub issues](https://github.com/adrianjim25/sic/issues).

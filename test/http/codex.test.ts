@@ -120,7 +120,7 @@ test("Codex connects to the running tool and lists the same tools as Claude Code
 
 test("Codex gets the same agent instructions as Claude Code", async (t) => {
   const fromCodex = await codex();
-  assert.match(fromCodex.initializeAnswer.instructions ?? "", /^Lex Workbench serves the lawyer's Library/);
+  assert.match(fromCodex.initializeAnswer.instructions ?? "", /^Sic serves the lawyer's Library/);
   assert.match(fromCodex.initializeAnswer.instructions ?? "", /Check every quotation with check_quote before you give it/);
   assert.equal(fromCodex.initializeAnswer.protocolVersion, "2025-06-18", "the tool speaks the protocol version Codex asked for");
 

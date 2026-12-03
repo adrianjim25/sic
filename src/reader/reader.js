@@ -155,6 +155,7 @@ document.addEventListener("keydown", (event) => {
 // register that someone put back. Every such page shows the warning; the
 // browser never lowers what it remembers.
 
+// The tool's former name stays in this key: changing it would make the browser forget what it has seen.
 const REGISTERS_SEEN = "lex-workbench:newest-registers";
 
 function warnOfOlderRegisters() {

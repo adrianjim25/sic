@@ -153,6 +153,7 @@ function statement(register: RegisterContents): string {
     })),
     identities: [...register.identities],
   };
+  // The tool's former name stays in what is signed: changing it would void every signature already made.
   return `lex-workbench: the lawyer signs this amendment register\n${JSON.stringify(fixed)}\n`;
 }
 

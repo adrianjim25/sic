@@ -37,6 +37,7 @@ interface SignedFingerprint extends SignedOn {
 
 /** What the lawyer signs: the base text's fingerprint and the day, under words that say what they vouch for. */
 function statement(sha256: string, signedOn: string): string {
+  // The tool's former name stays in what is signed: changing it would void every signature already made.
   return `lex-workbench: the lawyer vouches for this base text\nsha256 ${sha256}\nsigned on ${signedOn}\n`;
 }
 
