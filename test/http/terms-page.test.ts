@@ -92,7 +92,7 @@ test("the Reader's rail links to the terms page of the body of law being read", 
   const tool = await started(await libraryWith(withTerms), t);
   const html = await (await fetch(tool.url)).text();
   const rail = /<nav class="rail"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
-  assert.match(rail, /<a class="rail-terms" href="\/terms\?in=huertos">Terms<\/a>/);
+  assert.match(rail, /<a class="rail-terms button" href="\/terms\?in=huertos">Terms<\/a>/);
 });
 
 test("a body of law with no reading shows the page with a plain line saying it has none", async (t) => {

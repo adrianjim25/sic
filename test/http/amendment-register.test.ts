@@ -151,6 +151,9 @@ test("a body of law with no register serves no text, and the page and the tool s
   assert.doesNotMatch(section, /<article\b/);
   assert.match(visibleText(section), /No text of this body of law is served\. There is no amendment register \(registers\/huertos\.json\)\. The lawyer creates and signs it on the definition's review page, \/definition-review\/huertos in the Reader\./);
   assert.match(other.output(), /No text of huertos is served: There is no amendment register/);
+  const rail = /<nav class="rail"[\s\S]*?<\/nav>/.exec(html)?.[0] ?? "";
+  assert.match(rail, /<a class="button" href="\/definition-review\/huertos">Finish setting up<\/a>/, "the rail note links to the review page that finishes setting it up");
+  assert.match(section, /<a class="button" href="\/definition-review\/huertos">Finish setting up<\/a>/, "so does the note on its page");
   assert.equal(registerLine(html, "huertos"), "", "there is no register to show");
 });
 
