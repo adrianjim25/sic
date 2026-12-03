@@ -287,7 +287,7 @@ ${usedIn(term)}</li>`;
   const unaccounted = (report.reading?.unaccounted ?? []).map(({ provision, words }) => {
     const n = numbered.find((x) => formatAddress(x.address) === provision);
     // The sentence is the provision's words, so their superseded notice goes with them, as on its card.
-    return `<li>${n ? link(n) : escapeHtml(provision)} <q>${escapeHtml(words)}</q>${n ? (notices.get(formatIdentity(n.identity)) ?? "") : ""}</li>`;
+    return `<li>${n ? link(n) : escapeHtml(shownAddress(body, provision))} <q>${escapeHtml(words)}</q>${n ? (notices.get(formatIdentity(n.identity)) ?? "") : ""}</li>`;
   });
 
   const reading = report.reading;
@@ -351,7 +351,7 @@ export function renderNotServedAnswer(build: LibraryBuild, place: "Jump" | "Sear
 
 /** That the Library holds no body of law with a short name, and which it holds. */
 function noSuchBody(build: LibraryBuild, shortName: string): string {
-  const held = build.checkReport.bodiesOfLaw.map((report) => report.shortName);
+  const held = build.checkReport.bodiesOfLaw.map((report) => report.title);
   const holds = held.length === 0 ? "It holds none." : `It holds ${held.length === 1 ? held[0] : `${held.slice(0, -1).join(", ")} and ${held.at(-1)}`}.`;
   return `The Library holds no body of law with the short name “${escapeHtml(shortName)}”. ${escapeHtml(holds)}`;
 }
@@ -910,8 +910,25 @@ function renderRenumbered(body: BuiltBodyOfLaw, moved: Renumbering[], register: 
     .join("\n");
 }
 
+/** An address as a page prints it, by the body of law's title, never its short name (issue #176): "<word> 52.2, <title>". */
+export function shownAddress(body: { shortName: string; provisionWord: string; title: string }, address: string): string {
+  return `${body.provisionWord} ${numberIn(body, address)}, ${body.title}`;
+}
+
+/**
+ * An address as copied text cites it: "<word> 52.2 de las <title>", with the article the title's first word takes.
+ * shortcut: the article is guessed from the title's first word, so a title that starts with its own article reads "de El …"; upgrade to a stated article if a title needs one.
+ */
+export function citationOf(body: { provisionWord: string; title: string }, address: Address): string {
+  const word = (body.title.split(" ")[0] ?? "").toLowerCase();
+  const plural = word.endsWith("s");
+  const feminine = word === "ley" || word === "leyes" || /(a|as|ión|iones|dad|dades)$/.test(word);
+  const of = plural ? (feminine ? "de las" : "de los") : feminine ? "de la" : "del";
+  return `${body.provisionWord} ${address.number}${address.inciso ?? ""} ${of} ${body.title}`;
+}
+
 /** The number in an address of this body of law: "3" in "riego 3". */
-function numberIn(body: BuiltBodyOfLaw, address: string): string {
+function numberIn(body: { shortName: string }, address: string): string {
   return address.startsWith(`${body.shortName} `) ? address.slice(body.shortName.length + 1) : address;
 }
 
@@ -927,7 +944,7 @@ function renderCard(
   const paragraphs = renderParagraphs(provision, links);
   const renumbered = moved.length > 0 ? `${renderRenumbered(body, moved, register)}\n` : "";
   const mark = markOf(status);
-  const statusMark = renderStatus(status, formatAddress(provision.address), formatIdentity(provision.identity));
+  const statusMark = renderStatus(body, status, formatAddress(provision.address), formatIdentity(provision.identity));
   const band = mark === "clear" ? "" : `<div class="status-band">\n${statusMark}\n</div>\n`;
   return `<article class="provision" id="${escapeHtml(idOf(provision.address))}" data-mark="${mark}" data-address="${escapeHtml(formatAddress(provision.address))}" data-identity="${escapeHtml(formatIdentity(provision.identity))}">
 <header class="card-head">
@@ -1006,7 +1023,7 @@ function copyText(body: BuiltBodyOfLaw, provision: Provision, status: TextStatus
     "",
     provision.text.map((p) => "    ".repeat(p.depth) + p.words).join("\n\n"),
     "",
-    formatAddress(provision.address),
+    citationOf(body, provision.address),
     describeStatus(status),
   ].join("\n");
 }
@@ -1099,7 +1116,7 @@ const MARK_LABEL: Record<StatusMark, string> = {
  * and the lawyer's own record of comparing the words with their page, with
  * the button that records a comparison made today.
  */
-function renderStatus(status: TextStatus, address: string, identity: string): string {
+function renderStatus(body: BuiltBodyOfLaw, status: TextStatus, address: string, identity: string): string {
   const mark = markOf(status);
   const { source } = status;
   // Each row is a term and its value as HTML.
@@ -1131,7 +1148,7 @@ function renderStatus(status: TextStatus, address: string, identity: string): st
       ? [text("Later laws", `No law in amendment register no. ${status.register.number} touches this provision.`)]
       : status.laterLaws.map((law): [string, string] => ["Later laws", `${renderLawLink(law.law, law.link)}: ${escapeHtml(describeLaterLaw(law))}`])),
     ...status.pendingBills.map((flag) =>
-      text(billHeading(flag), describeBill(flag) + (flag.addressAtTheTime === address ? "" : ` (it named this provision ${flag.addressAtTheTime})`)),
+      text(billHeading(flag), describeBill(flag) + (flag.addressAtTheTime === address ? "" : ` (it named this provision ${shownAddress(body, flag.addressAtTheTime)})`)),
     ),
   ];
   const list = rows.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${value}</dd>`).join("\n");
@@ -1166,9 +1183,11 @@ ${list}
  * button that dismisses it (issue #70), naming it as the file does: its
  * provision and its citation.
  */
-function renderSuggestedCase(suggested: SuggestedCase, addressToday: string, opening: string): string {
+function renderSuggestedCase(shown: (address: string) => string, suggested: SuggestedCase, addressToday: string, opening: string): string {
   const moved =
-    suggested.addressAtTheTime === addressToday ? "" : `\n<div class="left-on">Left on ${escapeHtml(suggested.addressAtTheTime)}, which is ${escapeHtml(addressToday)} today.</div>`;
+    suggested.addressAtTheTime === addressToday
+      ? ""
+      : `\n<div class="left-on">Left on ${escapeHtml(shown(suggested.addressAtTheTime))}, which is ${escapeHtml(shown(addressToday))} today.</div>`;
   const site = siteOf(suggested.link) === "judiciary" ? "The opinion on the Judiciary's site" : "The opinion on CourtListener";
   return `<li class="suggestion" data-whose="agent">
 <div class="mark">An agent's suggestion, unchecked.</div> <div class="left-by">Left by <span class="agent">${escapeHtml(suggested.agent)}</span> at ${renderMoment(suggested.leftAt)}.</div>${moved}
@@ -1338,7 +1357,7 @@ ${items.join("\n")}
       const held = this.byIdentity.get(link.to.identity);
       const target = held
         ? this.linkToCard(held.body, held.numbered.address)
-        : `<span class="gone">${escapeHtml(link.to.addressAtTheTime)}, which is no longer in the Library</span>`;
+        : `<span class="gone">${escapeHtml(this.shownAddress(link.to.addressAtTheTime))}, which is no longer in the Library</span>`;
       return `<li>${target} <span class="reason">${escapeHtml(link.reason)}</span>
 <details class="change-also-read"><summary class="button">Edit</summary>
 <form class="edit-also-read" method="post" action="/additions/also-read/edit">${hidden("from", from)}${hidden("to", link.to.identity)}${reasonBox(link.reason)} <button type="submit">Save</button></form>
@@ -1525,7 +1544,7 @@ ${items.join("\n")}
     if (count === 0) return "";
     const addressToday = formatAddress(numbered.address);
     const items = [
-      ...cases.map((suggested) => renderSuggestedCase(suggested, addressToday, this.renderOpening(suggested, identity))),
+      ...cases.map((suggested) => renderSuggestedCase((a) => this.shownAddress(a), suggested, addressToday, this.renderOpening(suggested, identity))),
       ...links.map((link) => this.renderSuggestedAlsoRead(link, addressToday)),
     ];
     const explained = [
@@ -1555,11 +1574,11 @@ ${items.join("\n")}
    */
   private renderSuggestedAlsoRead(link: SuggestedAlsoReadLink, addressToday: string): string {
     const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
-    const moved = link.from.addressAtTheTime === addressToday ? "" : `\n<div class="left-on">Left on ${escapeHtml(link.from.addressAtTheTime)}, which is ${escapeHtml(addressToday)} today.</div>`;
+    const moved = link.from.addressAtTheTime === addressToday ? "" : `\n<div class="left-on">Left on ${escapeHtml(this.shownAddress(link.from.addressAtTheTime))}, which is ${escapeHtml(this.shownAddress(addressToday))} today.</div>`;
     const held = this.byIdentity.get(link.to.identity);
     const target = held
-      ? `${this.linkToCard(held.body, held.numbered.address)}${formatAddress(held.numbered.address) === link.to.addressAtTheTime ? "" : ` <span class="named-then">(${escapeHtml(link.to.addressAtTheTime)} when it was left)</span>`}`
-      : `<span class="gone">${escapeHtml(link.to.addressAtTheTime)}, which is no longer in the Library</span>`;
+      ? `${this.linkToCard(held.body, held.numbered.address)}${formatAddress(held.numbered.address) === link.to.addressAtTheTime ? "" : ` <span class="named-then">(${escapeHtml(this.shownAddress(link.to.addressAtTheTime))} when it was left)</span>`}`
+      : `<span class="gone">${escapeHtml(this.shownAddress(link.to.addressAtTheTime))}, which is no longer in the Library</span>`;
     const naming = `${hidden("from", link.from.identity)}${hidden("to", link.to.identity)}`;
     return `<li class="suggestion suggested-link" data-whose="agent">
 <div class="mark">An agent's suggestion, unchecked.</div> <div class="left-by">Left by <span class="agent">${escapeHtml(link.agent)}</span> at ${renderMoment(link.leftAt)}.</div>${moved}
@@ -1630,7 +1649,7 @@ ${items.join("\n")}
       const target = this.byIdentity.get(link.to.identity);
       const to = target
         ? this.linkToCard(target.body, target.numbered.address)
-        : `<span class="gone">${escapeHtml(link.to.addressAtTheTime)}, which is no longer in the Library</span>`;
+        : `<span class="gone">${escapeHtml(this.shownAddress(link.to.addressAtTheTime))}, which is no longer in the Library</span>`;
       return `<li>${to} <span class="reason">— ${escapeHtml(link.reason)}</span></li>`;
     });
     if (reasons.length > 0) {
@@ -1653,7 +1672,7 @@ ${cases.join("\n")}
 <div class="not-vouched">${NOT_VOUCHED_FOR}</div>
 </div>`);
     }
-    const name = held ? this.nameOf(held.body, numbered.address) : formatAddress(numbered.address);
+    const name = held ? this.nameOf(held.body, numbered.address) : this.shownAddress(numbered.address);
     const content = sections.length > 0 ? sections.join("\n") : `<div class="panel-empty">No defined terms, also-read links or pinned cases for ${escapeHtml(name)}.</div>`;
     return `<aside class="side-panel" data-for="${escapeHtml(formatAddress(numbered.address))}" aria-label="${escapeHtml(`Side panel for ${name}`)}">
 <div class="panel-for">${escapeHtml(name)}</div>
@@ -1833,9 +1852,9 @@ ${items.join("\n")}
       // A provision a range covered when its words were written, which a renumbering moved out of it.
       for (const out of reference.leftOut ?? []) {
         const now = this.numbered.get(formatAddress(out.now));
-        const today = now ? this.linkToCard(now.body, out.now) : escapeHtml(formatAddress(out.now));
+        const today = now ? this.linkToCard(now.body, out.now) : escapeHtml(this.shownAddress(out.now));
         flags.push(
-          `<p class="left-behind">Renumbering flag: “${escapeHtml(reference.words)}” was written before ${escapeHtml(out.law)} renumbered the provisions. It covered ${escapeHtml(out.from)}, which is ${today} today and outside it.</p>`,
+          `<p class="left-behind">Renumbering flag: “${escapeHtml(reference.words)}” was written before ${escapeHtml(out.law)} renumbered the provisions. It covered ${escapeHtml(this.shownAddress(out.from))}, which is ${today} today and outside it.</p>`,
         );
       }
       const seen = new Set<string>();
@@ -1848,7 +1867,7 @@ ${items.join("\n")}
           const holder = this.numbered.get(formatAddress(today));
           const former = this.numbered.get(formatAddress(left.formerly));
           const nowHeld = holder ? `It may name ${this.linkToCard(holder.body, today)}, which holds the number today, or ` : "No provision holds the number today; it may name ";
-          const before = `${former ? this.linkToCard(former.body, left.formerly) : escapeHtml(formatAddress(left.formerly))}, which held it before`;
+          const before = `${former ? this.linkToCard(former.body, left.formerly) : escapeHtml(this.shownAddress(left.formerly))}, which held it before`;
           flags.push(
             `<p class="left-behind">Renumbering flag: “${escapeHtml(reference.words)}” was written before ${escapeHtml(left.law)} renumbered the provisions. ${nowHeld}${before}.</p>`,
           );
@@ -1969,14 +1988,14 @@ ${renderParagraphs(numbered)}
     const held = targets.filter((t) => t.status !== "missing");
     const first = held[0];
     if (!first) {
-      const missing = targets.map((t) => formatAddress(t.address)).join(", ");
+      const missing = targets.map((t) => this.shownAddress(t.address)).join("; ");
       return `<span class="xref missing" title="${escapeHtml(`No provision has the address ${missing}.`)}">${escapeHtml(words)}</span>`;
     }
-    const flags = held.flatMap((t) => flagOf(t) ?? []);
+    const flags = held.flatMap((t) => flagOf(t, (a) => this.shownAddress(a)) ?? []);
     const left = targets.flatMap((t) => t.leftBehind ?? []);
     const renumbered = [
-      ...left.map((l) => `${l.law} renumbered the provisions after these words were written; the provision that held the number is ${formatAddress(l.formerly)} today.`),
-      ...leftOut.map((l) => `${l.law} renumbered ${l.from}, which these words covered, as ${formatAddress(l.now)}.`),
+      ...left.map((l) => `${l.law} renumbered the provisions after these words were written; the provision that held the number is ${this.shownAddress(l.formerly)} today.`),
+      ...leftOut.map((l) => `${l.law} renumbered ${this.shownAddress(l.from)}, which these words covered, as ${this.shownAddress(l.now)}.`),
     ];
     const classes = [
       "xref",
@@ -1985,7 +2004,7 @@ ${renderParagraphs(numbered)}
       ...(renumbered.length > 0 ? ["left-behind"] : []),
     ];
     const notes = [...flags, ...renumbered];
-    const title = notes.length > 0 ? notes.join(" ") : formatAddress(first.address);
+    const title = notes.length > 0 ? notes.join(" ") : this.shownAddress(first.address);
     const link = `<a class="${classes.join(" ")}" href="${escapeHtml(this.hrefTo(first.address))}" title="${escapeHtml(title)}">${escapeHtml(words)}</a>`;
     // Both candidates can be peeked at: the provision that holds the number today, and the one that held it.
     const named = [
@@ -1999,6 +2018,13 @@ ${renderParagraphs(numbered)}
       return `<button type="button" class="peek-button" popovertarget="${escapeHtml(peekIdOf(address))}" aria-label="${escapeHtml(`Peek at ${this.nameOf(found.body, address)}`)}" title="${escapeHtml(`Peek at ${this.nameOf(found.body, address)}`)}"></button>`;
     });
     return link + peeks.join("");
+  }
+
+  /** An address printed as text, by its body of law's title; one in a body the Library no longer holds stays as stored. */
+  private shownAddress(address: Address | string): string {
+    const text = typeof address === "string" ? address : formatAddress(address);
+    const body = this.bodies.find((b) => text.startsWith(`${b.shortName} `));
+    return body ? shownAddress(body, text) : text;
   }
 
   /** How the Reader names a provision: its heading word and number. */

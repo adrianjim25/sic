@@ -80,7 +80,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
   const sections = [
     // A body of law already served is being signed again, not turned on.
     ...(body?.served === false ? [renderChecklist(review, body.title, pageCheck)] : []),
-    renderTrial(review),
+    renderTrial(review, body?.title ?? shortName),
     renderHeadings(review),
     renderSetAside(report),
     renderNotes(review),
@@ -91,7 +91,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
     renderRegister(review),
     renderSigning(review),
   ];
-  return renderPage(`Review the definition of ${shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", masthead);
+  return renderPage(`Review the definition of ${body?.title ?? shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", masthead);
 }
 
 /**
@@ -135,11 +135,11 @@ function list(heading: string, items: string[]): string {
   return `<h3>${heading}</h3>\n${shown}`;
 }
 
-function renderTrial({ shortName, trial, offeredBecause }: DefinitionUnderReview): string {
+function renderTrial({ trial, offeredBecause }: DefinitionUnderReview, title: string): string {
   const failures =
     trial.failures.length === 0 ? "" : `\n<ul class="failures">\n${trial.failures.map((failure) => `<li>${escapeHtml(describeFailure(failure))}</li>`).join("\n")}\n</ul>`;
   return `<section class="trial" id="trial">
-<h2>Trial build of ${escapeHtml(shortName)}</h2>
+<h2>Trial build of ${escapeHtml(title)}</h2>
 <p class="${trial.passed ? "approved" : "problem"}">Trial build: ${trial.passed ? "passed" : "failed"}.</p>${failures}
 <p class="not-library">Run again now, when this page was opened. It vouches for nothing and serves nothing; nothing on this page is in the Library.</p>
 <p>This page is offered because:</p>

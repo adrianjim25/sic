@@ -208,7 +208,7 @@ test("a range a renumbering moved a provision out of carries a flag naming it, i
   const flag = /<p\b[^>]*class="left-behind"[^>]*>([\s\S]*?)<\/p>/.exec(card)?.[1] ?? "";
   assert.equal(
     visibleText(flag).replace(/ ,/g, ","),
-    "Renumbering flag: “Normas 2.1 a 2.12” was written before Ley 8-2026 renumbered the provisions. It covered riego 2.5, which is Norma 7 today and outside it.",
+    "Renumbering flag: “Normas 2.1 a 2.12” was written before Ley 8-2026 renumbered the provisions. It covered Norma 2.5, Reglamento de Riego de los Huertos de Villa Inventada, which is Norma 7 today and outside it.",
   );
   assert.match(flag, /<a\b[^>]*href="#riego-7"[^>]*>Norma 7<\/a>/);
 

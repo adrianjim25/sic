@@ -108,8 +108,8 @@ export function referredToAsWholeOf(bodies: BuiltBodyOfLaw[]): Map<string, Refer
  * part: an inciso its provision lacks, or an inciso of a rule group whose
  * member is not determined (issue #19). Nothing for a target found whole.
  */
-export function flagOf(target: Target): string | undefined {
-  const whole = formatAddress(wholeOf(target.address));
+export function flagOf(target: Target, name: (address: Address) => string = formatAddress): string | undefined {
+  const whole = name(wholeOf(target.address));
   if (target.status === "inciso not found") return `${whole} has no inciso ${target.inciso}.`;
   if (target.status === "member not determined") return `${whole} is a rule group: which of its members has the inciso ${target.inciso} is not determined.`;
   return undefined;
