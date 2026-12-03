@@ -28,9 +28,9 @@ Operations applied by hand, each approved by the lawyer against the law's scan. 
 - Ley 178-2026 replaces the wording of rpc 25.2 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
 - Ley 178-2026 replaces the wording of rpc 40.6 from compilacion-2023 (es), model draft, approved on 2026-12-02; PDF: https://sutra.oslpr.org/SutraFilesGen/158948/Ley%20178-2026.pdf
 
-Read with: poppler pdftotext 26.10.0, -layout -enc UTF-8
+Read with: poppler pdftotext 26.03.0, -layout -enc UTF-8
 
-Mechanical check: passed on 2026-12-02, against poppler pdftotext 26.10.0, -raw -remove-hyphens none -enc UTF-8.
+Mechanical check: passed on 2026-12-03, against poppler pdftotext 26.03.0, -raw -enc UTF-8.
 
 Lines set aside by the definition's declared rules, never part of a provision:
 
@@ -193,4 +193,4 @@ None.
 
 ## rtspr: reglamento-del-tribunal-supremo-2011.es.pdf
 
-**Not built.** No text of rtspr is in the Library: reglamento-del-tribunal-supremo-2011.es.pdf has no signed fingerprint (reglamento-del-tribunal-supremo-2011.es.pdf.signature.json). The lawyer signs it with: npm run passphrase -- sign <path to reglamento-del-tribunal-supremo-2011.es.pdf>
+**Not built.** No text of rtspr is in the Library: There is no amendment register (registers/rtspr.json). The lawyer creates and signs it on the definition's review page, /definition-review/rtspr in the Reader.
