@@ -136,7 +136,7 @@ export async function serve(
   const first = firstBodyOf(build);
   const cardAt = (held: Held | undefined, fields: [string, string][] = []) => (held ? cardHref(held.numbered.address, first, fields) : undefined);
   const registers = registersOf(build);
-  const masthead = mastheadOf(build);
+  const masthead = mastheadOf(build, undefined, "all");
   const notices = supersededNoticesOf(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");

@@ -165,6 +165,8 @@ test("the masthead's dropdown lists every body of law by its title on every page
   for (const path of ["/review", "/search?q=huerto&in=all", "/terms?in=riego", "/definition-review/riego"]) {
     assert.deepEqual(pickerOf(await pageAt(path)).bodies.map(({ title }) => title), [HUERTOS, RIEGO], path);
   }
+  // A review page is about no one body, so its search still covers every body by default.
+  assert.match(await pageAt("/definition-review/riego"), /<option value="all" selected>In every body of law<\/option>/);
 });
 
 test("a body of law that is not served is in the dropdown with its status, and opens its definition's review page (issue #175)", async (t: TestContext) => {
