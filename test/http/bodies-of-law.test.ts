@@ -286,7 +286,7 @@ test("a link to a card in the other body of law opens that body's page: also-rea
   assert.equal(onRiego.headers.get("location"), "/?body=riego#riego-3");
   const refused = await post("/additions/also-read/add", { from: "riego 3 from reglamento-2025", numbering, to: "riego 99", reason: "Nada." });
   assert.equal(refused.status, 404);
-  assert.match(await refused.text(), /<a href="\/\?body=riego#riego-3">Back to the card<\/a>/);
+  assert.match(await refused.text(), /<a class="button" href="\/\?body=riego#riego-3">Back to the card<\/a>/);
 
   // A suggestion waiting on riego is counted on huertos's page too, and the count leads to riego's page.
   const agent = new Client({ name: "test-agent", version: "1.0.0" });

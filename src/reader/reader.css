@@ -62,8 +62,8 @@ a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
 /* Buttons and boxes: one size, one radius, one hairline. A form's own submit is the one filled button. */
-button, input, select, textarea { font: 13px/1.4 var(--ui); color: var(--ink); }
-button, .card-tools a.copy-link, .card-tools a.courtlistener {
+button, .button, input, select, textarea { font: 13px/1.4 var(--ui); color: var(--ink); }
+button, .button, .card-tools a.copy-link, .card-tools a.courtlistener {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -77,12 +77,12 @@ button, .card-tools a.copy-link, .card-tools a.courtlistener {
   cursor: pointer;
   transition: background-color 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
 }
-button:hover, .card-tools a.copy-link:hover, .card-tools a.courtlistener:hover { background: var(--hover); color: var(--ink); border-color: var(--muted); }
+button:hover, .button:hover, .card-tools a.copy-link:hover, .card-tools a.courtlistener:hover { background: var(--hover); color: var(--ink); border-color: var(--muted); }
 button:active { transform: scale(0.98); }
 form button[type="submit"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 500; }
 form button[type="submit"]:hover { background: color-mix(in srgb, var(--accent) 88%, var(--ink)); color: var(--accent-ink); }
 /* Removing, dismissing, checking and recording are quiet, never the filled button. */
-form[class^="remove"] button[type="submit"], form.dismiss-suggestion button, form.dismiss-reading button, form.check-now button, form.record-comparison button, form.open-suggestion button {
+.masthead form button[type="submit"], form[class^="remove"] button[type="submit"], form.dismiss-suggestion button, form.dismiss-reading button, form.check-now button, form.record-comparison button, form.open-suggestion button {
   background: var(--card);
   border-color: var(--rule-strong);
   color: var(--ink-2);
@@ -104,6 +104,9 @@ label { color: var(--ink-2); }
 
 details > summary { cursor: pointer; }
 details > summary:hover { color: var(--ink); }
+/* A summary that opens a form is a button: no disclosure triangle. */
+summary.button { list-style: none; width: fit-content; }
+summary.button::-webkit-details-marker { display: none; }
 
 /* The masthead: the tool's name and where the lawyer is, then the two boxes, then the review link; the registers under them. */
 .masthead {
@@ -129,8 +132,6 @@ details > summary:hover { color: var(--ink); }
 .masthead input[name="to"] { width: 80px; }
 .masthead input[name="q"] { width: 224px; }
 .masthead form.search select { max-width: 360px; margin: 0; }
-.masthead .review-link { color: var(--accent); font-weight: 500; text-decoration: none; }
-.masthead .review-link:hover { text-decoration: underline; }
 .masthead .registers {
   flex-basis: 100%;
   margin: 0;
@@ -637,7 +638,7 @@ mark.quote { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 .also-read .reason::before { content: "— "; color: var(--muted); }
 .also-read .gone { color: var(--muted); }
 .also-read li details { display: inline; }
-.also-read li details > summary { display: inline; font-size: 12px; margin-left: 8px; }
+.also-read li details > summary { display: inline-flex; font-size: 12px; margin-left: 8px; }
 .also-read li details[open] { display: block; margin: 4px 0; }
 .also-read input[name="reason"] { flex: 1 1 16rem; }
 
@@ -724,7 +725,7 @@ div.agents-reading {
 .agents-reading form.dismiss-reading { display: inline; margin-left: 8px; }
 .concept-page .description { font-size: 16px; }
 /* The terms page (issue #162): each term with its provision, its definition or governing words, and where it is used. */
-.rail .rail-body > a.rail-terms { font-weight: 400; color: var(--accent); }
+.rail .rail-body > a.button { display: inline-flex; margin: 4px 8px; padding: 0 10px; font-weight: 400; }
 .terms-page ul { list-style: none; padding-left: 0; }
 .terms-page li.term { margin: 0 0 16px; }
 .terms-page li.term > .term { font-weight: 600; }
