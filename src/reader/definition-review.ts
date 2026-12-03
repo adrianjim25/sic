@@ -285,7 +285,7 @@ export function renderSigningAnswer(shortName: string, outcome: { signed: boolea
   return renderPage(
     outcome.signed ? "Signed" : "Not signed",
     `<p class="${outcome.signed ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>
-<p><a href="${escapeHtml(definitionReviewPathOf(shortName))}">Back to the review page</a></p>`,
+<p><a class="button" href="${escapeHtml(definitionReviewPathOf(shortName))}">Back to the review page</a></p>`,
     registers,
   );
 }

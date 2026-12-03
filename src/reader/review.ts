@@ -85,7 +85,7 @@ ${
 export function renderApprovalAnswer(review: RecordName & { law?: string }, outcome: { approved: boolean; message: string }, registers: RegisterLine[]): string {
   return renderPage(
     outcome.approved ? "Approved" : "Not approved",
-    `<p class="${outcome.approved ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>\n<p><a href="${escapeHtml(reviewPathOf(review))}">Back to the review page</a></p>`,
+    `<p class="${outcome.approved ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>\n<p><a class="button" href="${escapeHtml(reviewPathOf(review))}">Back to the review page</a></p>`,
     registers,
   );
 }

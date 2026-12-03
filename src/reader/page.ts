@@ -44,7 +44,7 @@ import { unitsEntered } from "../library/build.ts";
 import { inTextOrder, type Hit, type Jump, type SearchAnswer } from "../library/query.ts";
 import { citeNotHeld } from "../library/second-cite.ts";
 import type { AppliedOperation } from "../library/amendments.ts";
-import type { RegisterContents } from "../library/register.ts";
+import { reviewPageFor, type RegisterContents } from "../library/register.ts";
 import { addedNotApprovedOf, flagOf, numberingFingerprintOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
 import { checkQuote, type QuotedPlace } from "../library/quote.ts";
@@ -213,7 +213,7 @@ export function renderConceptPage(build: LibraryBuild, additions: Additions, sho
 <ul class="concept-provisions">
 ${rows.join("\n")}
 </ul>
-<p><a href="${escapeHtml(readerHref(shortName, first))}">Back to ${escapeHtml(body.title)}</a></p>
+<p><a class="button" href="${escapeHtml(readerHref(shortName, first))}">Back to ${escapeHtml(body.title)}</a></p>
 </section>`;
   return renderPage("Concept", content, registersOf(build), "", "", mastheadOf(build, shortName));
 }
@@ -221,7 +221,7 @@ ${rows.join("\n")}
 /** The answer to a concept's page that is not there: none so named, or dismissed. */
 export function renderNoSuchConcept(build: LibraryBuild, shortName: string): string {
   const back = holdsBody(build, shortName) ? readerHref(shortName, firstBodyOf(build)) : "/";
-  return renderPage("Concept", `<p class="nothing-found">The agent's reading has no such concept, or you dismissed it.</p>\n<p><a href="${escapeHtml(back)}">Back to the Reader</a></p>`, registersOf(build), "", "", mastheadOf(build));
+  return renderPage("Concept", `<p class="nothing-found">The agent's reading has no such concept, or you dismissed it.</p>\n<p><a class="button" href="${escapeHtml(back)}">Back to the Reader</a></p>`, registersOf(build), "", "", mastheadOf(build));
 }
 
 /** Where a body of law's terms page is. */
@@ -318,7 +318,7 @@ ${noneIfEmpty(concepts)}
 <ul class="unaccounted">
 ${noneIfEmpty(unaccounted)}
 </ul>
-<p><a href="${escapeHtml(readerHref(shortName, first))}">Back to ${title}</a></p>
+<p><a class="button" href="${escapeHtml(readerHref(shortName, first))}">Back to ${title}</a></p>
 </section>`);
 }
 
@@ -411,8 +411,8 @@ function renderRail({ checkReport }: LibraryBuild, served: BuiltBodyOfLaw[], rea
     const body = served.find((b) => b.shortName === report.shortName);
     const current = report.shortName === reading;
     const name = `<a href="${escapeHtml(readerHref(report.shortName, first))}"${current ? ` aria-current="page"` : ""}>${escapeHtml(report.title)}</a>`;
-    const note = body ? "" : `\n<p class="rail-note">No text of this body of law is served. ${escapeHtml(report.problem ?? "Its base text was not checked.")}</p>`;
-    const chapters = body && current ? `\n<a class="rail-terms" href="${escapeHtml(termsHref(body.shortName))}">Terms</a>\n${renderChapters(body)}` : "";
+    const note = body ? "" : `\n<p class="rail-note">No text of this body of law is served. ${escapeHtml(report.problem ?? "Its base text was not checked.")}</p>${finishSettingUp(report)}`;
+    const chapters = body && current ? `\n<a class="rail-terms button" href="${escapeHtml(termsHref(body.shortName))}">Terms</a>\n${renderChapters(body)}` : "";
     return `<li class="rail-body${current ? " current" : ""}">${name}${note}${chapters}</li>`;
   });
   return `<nav class="rail" aria-label="Bodies of law and chapters">\n<ul>\n${items.join("\n")}\n</ul>\n</nav>`;
@@ -498,7 +498,7 @@ export function renderJumpAnswer(build: LibraryBuild, jumped: Exclude<Jump, { ki
           : jumped.kind === "not reached"
             ? `“${escapeHtml(jumped.typed)}” is not a provision number in ${escapeHtml(jumped.body.title)}, an address, or a second cite in a written style the Library accepts.`
             : `No provision is numbered “${escapeHtml(jumped.number)}” in ${escapeHtml(jumped.body.title)}.`;
-  const back = reading === undefined ? backToReader : `<p><a href="${escapeHtml(readerHref(reading, firstBodyOf(build)))}">Back to the Reader</a></p>`;
+  const back = reading === undefined ? backToReader : `<p><a class="button" href="${escapeHtml(readerHref(reading, firstBodyOf(build)))}">Back to the Reader</a></p>`;
   return renderPage("Jump", `<p class="nothing-found">${what} The Reader has not moved.</p>\n${back}`, registersOf(build), "", "", mastheadOf(build, reading));
 }
 
@@ -512,7 +512,7 @@ export function renderSearchAnswer(build: LibraryBuild, { words, hits }: SearchA
   const registers = registersOf(build);
   // The page's boxes stay on the body of law that was being read, whatever the search covered.
   const masthead = mastheadOf(build, only ?? reading, only ?? "all");
-  const back = masthead.reading === undefined ? backToReader : `<p><a href="${escapeHtml(readerHref(masthead.reading, firstBodyOf(build)))}">Back to the Reader</a></p>`;
+  const back = masthead.reading === undefined ? backToReader : `<p><a class="button" href="${escapeHtml(readerHref(masthead.reading, firstBodyOf(build)))}">Back to the Reader</a></p>`;
   if (words === "") return renderPage("Search", `<p class="nothing-found">Nothing was found: no words were searched for.</p>\n${back}`, registers, words, "", masthead);
   if (hits.length === 0) {
     return renderPage("Search", `<p class="nothing-found">Nothing was found for “${escapeHtml(words)}”.</p>\n${back}`, registers, words, "", masthead);
@@ -545,7 +545,7 @@ function renderHit({ body, numbered, sentence, matches }: Hit, notices: Supersed
   return `<li class="result"><a href="${escapeHtml(cardHref(numbered.address, first))}">${heading}</a>${inBody}${notice}<p class="sentence">${marked}</p></li>`;
 }
 
-const backToReader = `<p><a href="/">Back to the Reader</a></p>`;
+const backToReader = `<p><a class="button" href="/">Back to the Reader</a></p>`;
 
 /** The answer to a change to the lawyer's additions that was refused: why, and the way back to the card. */
 export function renderAdditionAnswer(message: string, back: string | undefined, registers: RegisterLine[], draft?: string): string {
@@ -562,7 +562,7 @@ export function renderSuggestionAnswer(message: string, back: string | undefined
 
 /** The link from an answer back to the card it came from (`back`, as cardHref gives it), or to the Reader when there is none. */
 function backToCard(back: string | undefined): string {
-  return back === undefined ? backToReader : `<p><a href="${escapeHtml(back)}">Back to the card</a></p>`;
+  return back === undefined ? backToReader : `<p><a class="button" href="${escapeHtml(back)}">Back to the card</a></p>`;
 }
 
 /** What the masthead's jump and search boxes know: the body of law being read, every body whose text is served, and what a search covered. */
@@ -602,9 +602,9 @@ export function renderPage(place: string, content: string, registers: RegisterLi
 <body>
 <header class="masthead">
 <a class="tool" href="/">Lex Workbench</a> <span class="place">${escapeHtml(place)}</span>
-<form class="jump" action="/jump" method="get" role="search"><label>Go to <input name="to" size="8" placeholder="52.2" autocomplete="off"></label>${reading}</form>
-<form class="search" action="/search" method="get" role="search"><label>Search <input type="search" name="q" value="${escapeHtml(searched)}" placeholder="apelación" autocomplete="off"></label>${scope}</form>
-<a class="review-link" href="/review">Review amendments</a>
+<form class="jump" action="/jump" method="get" role="search"><label>Go to <input name="to" size="8" placeholder="52.2" autocomplete="off"></label>${reading}<button type="submit">Go</button></form>
+<form class="search" action="/search" method="get" role="search"><label>Search <input type="search" name="q" value="${escapeHtml(searched)}" placeholder="apelación" autocomplete="off"></label>${scope}<button type="submit">Search</button></form>
+<a class="review-link button" href="/review">Review amendments</a>
 ${renderRegisters(registers)}
 </header>
 <main>
@@ -634,8 +634,14 @@ function renderRegisters(registers: RegisterLine[]): string {
 function renderNotServed(report: BaseTextReport): string {
   return `<section class="body-of-law not-served" data-body-of-law="${escapeHtml(report.shortName)}">
 <h1>${escapeHtml(report.title)}</h1>
-<p class="problem">No text of this body of law is served. ${escapeHtml(report.problem ?? "Its base text was not checked.")}</p>
+<p class="problem">No text of this body of law is served. ${escapeHtml(report.problem ?? "Its base text was not checked.")}</p>${finishSettingUp(report)}
 </section>`;
+}
+
+/** A link to the review page that a body's problem sends the lawyer to, so its address is not left as text to retype. */
+function finishSettingUp(report: BaseTextReport): string {
+  const page = reviewPageFor(report.shortName);
+  return report.problem?.includes(page) ? `\n<a class="button" href="${escapeHtml(page)}">Finish setting up</a>` : "";
 }
 
 function renderBodyOfLaw(
@@ -1188,7 +1194,7 @@ ${field("What it holds", "holds", `required maxlength="${CASE_LIMITS.holds}"`)}`
 function renderAcceptForm(suggested: SuggestedCase, identity: string): string {
   const site = siteOf(suggested.link) === "judiciary" ? "judiciary" : "courtListener";
   const fields = renderCaseFields({ name: suggested.name, citation: suggested.citation, court: suggested.court, decided: suggested.decided, [site]: suggested.link });
-  return `<details class="accept-suggestion-form"><summary>Accept as a pinned case</summary>
+  return `<details class="accept-suggestion-form"><summary class="button">Accept as a pinned case</summary>
 <form class="accept-suggestion" method="post" action="/suggestions/accept"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="suggestedCitation" value="${escapeHtml(suggested.citation)}">${suggested.keptCopy ? `<input type="hidden" name="keptCopy" value="${suggested.keptCopy.sha256}">` : ""}
 ${fields}
 <div class="accept-explained">Accepting pins this case to the provision with the copy kept above, and records that it began as this agent's suggestion. Correct anything the agent got wrong. Write what it holds yourself: the agent's line on why it matters is not carried over.</div>
@@ -1316,7 +1322,7 @@ ${items.join("\n")}
         ? this.linkToCard(held.body, held.numbered.address)
         : `<span class="gone">${escapeHtml(link.to.addressAtTheTime)}, which is no longer in the Library</span>`;
       return `<li>${target} <span class="reason">${escapeHtml(link.reason)}</span>
-<details class="change-also-read"><summary>Edit</summary>
+<details class="change-also-read"><summary class="button">Edit</summary>
 <form class="edit-also-read" method="post" action="/additions/also-read/edit">${hidden("from", from)}${hidden("to", link.to.identity)}${reasonBox(link.reason)} <button type="submit">Save</button></form>
 <form class="remove-also-read" method="post" action="/additions/also-read/remove">${hidden("from", from)}${hidden("to", link.to.identity)}<button type="submit">Remove this link</button></form>
 </details></li>`;
@@ -1324,7 +1330,7 @@ ${items.join("\n")}
     const list = items.length === 0 ? "" : `\n<ul>\n${items.join("\n")}\n</ul>`;
     return `<div class="also-read addition" data-whose="lawyer"${items.length === 0 ? " data-empty" : ""}>
 <span class="label">Also read <span class="whose">your links, not the text</span></span>${list}
-<details class="add-also-read-form"><summary>Add an also-read link</summary>
+<details class="add-also-read-form"><summary class="button">Add an also-read link</summary>
 <form class="add-also-read" method="post" action="/additions/also-read/add">${hidden("from", from)}${hidden("numbering", this.numbering)}<label>To <input name="to" size="10" placeholder="52.2" required autocomplete="off"></label> ${reasonBox("")} <button type="submit">Add</button></form>
 </details>
 </div>`;
@@ -1344,7 +1350,7 @@ ${items.join("\n")}
     const note = this.additions.noteOn(identity);
     if (!note) {
       return `<div class="note addition" data-whose="lawyer" data-empty>
-<details class="add-note-form"><summary>Add a note</summary>
+<details class="add-note-form"><summary class="button">Add a note</summary>
 <form class="add-note" method="post" action="/additions/note/add">${hidden}${textBox("")} <button type="submit">Add</button></form>
 </details>
 </div>`;
@@ -1354,7 +1360,7 @@ ${items.join("\n")}
     return `<div class="note addition" data-whose="lawyer">
 <span class="label">Note <span class="whose">yours, not the text</span></span>
 <p class="note-text">${escapeHtml(note.text)}</p>
-<details class="change-note"><summary>Edit</summary>
+<details class="change-note"><summary class="button">Edit</summary>
 <form class="edit-note" method="post" action="/additions/note/edit">${hidden}${seen}${textBox(note.text)} <button type="submit">Save</button></form>
 <form class="remove-note" method="post" action="/additions/note/remove">${hidden}${seen}<button type="submit">Remove this note</button></form>
 </details>
@@ -1374,7 +1380,7 @@ ${items.join("\n")}
     const list = items.length === 0 ? "" : `\n<ul>\n${items.join("\n")}\n</ul>`;
     return `<div class="pinned-cases addition" data-whose="lawyer"${items.length === 0 ? " data-empty" : ""}>
 <span class="label">Pinned cases <span class="whose">your choice, not vouched for</span></span>${list}
-<details class="pin-case-form"><summary>Pin a case</summary>
+<details class="pin-case-form"><summary class="button">Pin a case</summary>
 <form class="pin-case" method="post" action="/additions/pinned/add"><input type="hidden" name="identity" value="${escapeHtml(identity)}">
 ${renderCaseFields({})}
 <div class="pin-explained">Pinning fetches the opinion's PDF from the Judiciary's link, or else the CourtListener link, and keeps it here with this case. Only the opinion's address is sent.</div>
@@ -1541,7 +1547,7 @@ ${items.join("\n")}
 <div class="mark">An agent's suggestion, unchecked.</div> <div class="left-by">Left by <span class="agent">${escapeHtml(link.agent)}</span> at ${renderMoment(link.leftAt)}.</div>${moved}
 <div class="link-to">Also read ${target}</div>
 <div class="why">Why, as the agent says: ${escapeHtml(link.reason)}</div>
-<details class="accept-suggested-link-form"><summary>Accept</summary>
+<details class="accept-suggested-link-form"><summary class="button">Accept</summary>
 <div class="accept-explained">Accepting adds this also-read link as yours, with the reason as you leave it here.</div>
 <form class="accept-suggested-link" method="post" action="/suggestions/also-read/accept">${naming}${hidden("numbering", this.numbering)}<label>Reason <input name="reason" value="${escapeHtml(link.reason)}" maxlength="${LONGEST_REASON}" required autocomplete="off"></label> <button type="submit">Add the also-read link</button></form>
 </details>
@@ -1581,7 +1587,7 @@ ${items.join("\n")}
     }
     if (count === 0 || first === undefined) return "";
     const waiting = count === 1 ? "1 suggestion from an agent is waiting" : `${count} suggestions from agents are waiting`;
-    return `<p class="suggestions-waiting">${waiting}, unchecked. <a href="${escapeHtml(this.hrefTo(first))}">Go to the first</a></p>\n`;
+    return `<p class="suggestions-waiting">${waiting}, unchecked. <a class="button" href="${escapeHtml(this.hrefTo(first))}">Go to the first</a></p>\n`;
   }
 
   /**
@@ -1886,7 +1892,7 @@ ${this.noticeOf(numbered)}
 <div class="text">
 ${renderParagraphs(numbered)}
 </div>
-<p class="go"><a href="${escapeHtml(this.hrefTo(numbered.address))}">Go to ${escapeHtml(this.nameOf(body, numbered.address))}</a></p>
+<p class="go"><a class="button" href="${escapeHtml(this.hrefTo(numbered.address))}">Go to ${escapeHtml(this.nameOf(body, numbered.address))}</a></p>
 </div>`;
     });
     return peeks.join("\n");
