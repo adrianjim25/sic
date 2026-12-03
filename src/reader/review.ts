@@ -25,13 +25,15 @@ export function renderRecordList(records: (RecordName & { law?: string })[], def
   const content =
     records.length === 0
       ? `<p class="nothing-found">No amendment record is in the library's amendments folder.</p>`
-      : `<p>Each record holds one law's transcribed wording. Open one to read it against the law's scan and approve it.</p>
-<ul class="records">
+      : `<ul class="records">
 ${records
   .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(titleOf(masthead, r.shortName))}${r.law === undefined ? " (could not be read)" : ""}</li>`)
   .join("\n")}
 </ul>`;
-  return renderPage("Review amendments", `${content}\n${renderDefinitionList(definitions, masthead.bodies)}`, registers, "", "", masthead);
+  const head = `<div class="page-head"><h1>Review</h1></div>
+<p class="summary-line">What waits for you before it is served: open a record to read it against the law's scan and approve it, or a body of law to check and sign it.</p>
+<h2>Amendment records</h2>`;
+  return renderPage("Review", `${head}\n${content}\n${renderDefinitionList(definitions, masthead.bodies)}`, registers, "", "", { ...masthead, review: true });
 }
 
 /** One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it. */
@@ -83,7 +85,7 @@ ${
 }
 </section>`;
 
-  return renderPage(`Review ${record.law}`, `<div class="review">\n${draft}\n${scan}\n</div>`, registers, "", "", masthead);
+  return renderPage(`Review ${record.law}`, `<div class="review">\n${draft}\n${scan}\n</div>`, registers, "", "", { ...masthead, review: true });
 }
 
 /** The answer to an approval: what was done, or why nothing was. */
@@ -94,15 +96,15 @@ export function renderApprovalAnswer(review: RecordName & { law?: string }, outc
     registers,
     "",
     "",
-    masthead,
+    { ...masthead, review: true },
   );
 }
 
 function renderOperation({ operation, fingerprint, approvedOn, second }: OperationUnderReview): string {
   const state =
     approvedOn === undefined
-      ? `<p class="state not-approved">Not approved: this ${operation.operation === "renumber" ? "renumbering" : "wording"} is a draft.</p>`
-      : `<p class="state approved">Approved against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</p>`;
+      ? `<p class="state not-approved"><span class="chip waiting">Waiting for approval</span> Not approved: this ${operation.operation === "renumber" ? "renumbering" : "wording"} is a draft.</p>`
+      : `<p class="state approved"><span class="chip served">Approved</span> against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</p>`;
   if (operation.operation === "renumber") {
     // The whole map, since approving it signs the whole map (issue #15).
     const moves = operation.map.map(

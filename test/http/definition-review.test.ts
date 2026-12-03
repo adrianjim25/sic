@@ -53,7 +53,7 @@ test("a rule that sets aside a line of a provision passes the mechanical check, 
 
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(visibleText(sectionOf(html, "trial")), /Trial build: passed\./);
+  assert.match(visibleText(sectionOf(html, "trial")), /Trial build Passed/);
   assert.deepEqual(linesTakenBy(html, "Running header"), [
     `Page 1, line 1: ${HEADER}`,
     `Page 2, line 1: ${HEADER}`,
@@ -154,7 +154,7 @@ test("the compiler's notes and the front matter are shown in full, and so are th
 
   const html = await (await fetch(new URL(REVIEW("mercados"), tool.url))).text();
 
-  assert.match(visibleText(sectionOf(html, "trial")), /Trial build: passed\./);
+  assert.match(visibleText(sectionOf(html, "trial")), /Trial build Passed/);
   assert.deepEqual(listedUnder(html, "notes", "Front matter"), ["EXPOSICIÓN DE MOTIVOS La Villa quiere mercados ordenados."]);
   assert.deepEqual(listedUnder(html, "notes", "Compiler's notes set aside by whole lines"), ["[Nota: La Sección 1.4 se añadió en 2025.]"]);
   assert.deepEqual(listedUnder(html, "notes", "Compiler's notes found inside provisions"), ["mercados 1.4, page 2 (Nota entre corchetes): [Nota: Véase la Ley 9-2025.]"]);
@@ -176,7 +176,7 @@ test("each spacing fix is listed, even where the trial build fails because a tex
 
   const html = await (await fetch(new URL(REVIEW("mercados"), tool.url))).text();
 
-  assert.match(visibleText(sectionOf(html, "trial")), /Trial build: failed\./);
+  assert.match(visibleText(sectionOf(html, "trial")), /Trial build Failed/);
   assert.deepEqual(listedUnder(html, "to-check", "Spacing fixes"), ['Page 2: "asig nan" read as "asignan"']);
 });
 
@@ -210,7 +210,7 @@ test("the references to bodies of law the Library does not hold are counted by b
 
   const html = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
 
-  assert.match(visibleText(sectionOf(html, "trial")), /Trial build: passed\./);
+  assert.match(visibleText(sectionOf(html, "trial")), /Trial build Passed/);
   // The Library holds the Ley de Huertos Comunitarios, so it is not counted.
   const counted = [...sectionOf(html, "outside").matchAll(/<li\b[^>]*>([\s\S]*?)<\/li>/g)].map((m) => visibleText(m[1]));
   assert.deepEqual(counted, ["Ley de Municipios: 2 references", "Ley de Aguas: 1 reference"]);
@@ -282,9 +282,9 @@ test("a newly signed base PDF under an unchanged definition, whose layout gives 
   assert.deepEqual(await filesIn(library), before);
 });
 
-/** The bodies of law /review lists under the heading given, by their visible titles. */
-function definitionsUnder(html: string, heading: string): string[] {
-  const group = new RegExp(`<h3>${heading}</h3>[\\s\\S]*?<ul class="definitions">([\\s\\S]*?)</ul>`).exec(html)?.[1] ?? "";
+/** The bodies of law /review lists, each as its visible title and chip. */
+function definitionsListed(html: string): string[] {
+  const group = /<h2>Bodies of law<\/h2>\s*<ul class="definitions">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
   return [...group.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => visibleText(m[1]));
 }
 
@@ -293,11 +293,15 @@ test("/review lists a body of law with no register apart from those already turn
   t.after(() => tool.stop());
 
   const list = await (await fetch(new URL("/review", tool.url))).text();
-  assert.deepEqual(definitionsUnder(list, "Waiting to be turned on"), ["Reglamento de Plazas de Villa Inventada"]);
-  assert.deepEqual(definitionsUnder(list, "Turned on, can be signed again"), ["Ley de Huertos Comunitarios de Villa Inventada", "Reglamento de Riego de los Huertos de Villa Inventada"]);
+  assert.deepEqual(definitionsListed(list), [
+    "Reglamento de Plazas de Villa Inventada Not turned on",
+    "Ley de Huertos Comunitarios de Villa Inventada Served",
+    "Reglamento de Riego de los Huertos de Villa Inventada Served",
+  ]);
+  assert.match(list, /<a class="review-link button" href="\/review" aria-current="page">Review<\/a>/);
 
   const checklist = visibleText(sectionOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text(), "checklist"));
-  assert.match(checklist, /^To turn on Reglamento de Plazas de Villa Inventada/);
+  assert.match(checklist, /^To turn it on 2 of 5 /);
   assert.match(checklist, /✓ Base PDF signed\.\s+✓ Trial build passed\./);
   assert.match(checklist, /○ Restart the tool: Ctrl\+C, then npm start\s*\./);
   assert.equal(sectionOf(await (await fetch(new URL(REVIEW("huertos"), tool.url))).text(), "checklist"), "");

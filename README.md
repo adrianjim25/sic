@@ -88,7 +88,7 @@ Each start also writes [`library/check-report.md`](library/check-report.md), whi
 
 When a later law's wording is waiting:
 
-1. In the Reader, click **Review amendments**.
+1. In the Reader, click **Review**.
 2. Choose the law. Its wording is shown beside the pages of its scan.
 3. Read one against the other, type your passphrase, and approve.
 
@@ -136,7 +136,7 @@ A new body of law stays hidden in the Reader until its amendment register is sig
    ```
 
 3. **Ask your agent to "add a body of law"**, naming the short name. Claude Code or Codex follows [the recipe](docs/agents/add-a-body-of-law.md): it writes only a description of how the PDF is laid out, never the law's words, and runs a trial build until it passes.
-4. **Open the law's review page**: **Review amendments → Definitions to review → Waiting to be turned on**, or **Finish setting up** in the Reader. A checklist at the top says what is done and what is left.
+4. **Open the law's review page**: **Review → Bodies of law**, where it is marked **Not turned on**, or **Finish setting up** in the Reader. A checklist at the top says what is done and what is left.
 5. **Compare each flagged page.** The page check reads every page of the PDF and flags those where it sees words the split does not have. Open each one from the checklist, compare it by eye, and press **I have compared page N**. These marks are kept only while the tool runs: if you stop it, mark the pages again.
 6. **Sign the amendment register** in the form at the foot of the review page, with your passphrase. Commit the register it writes.
 7. **Restart the tool** (`Ctrl+C`, then `npm start`). The law is now in the Reader.
