@@ -45,6 +45,7 @@ test("a base text swapped for one that does not match its signed fingerprint ser
   assert.doesNotMatch(huertos, /<article\b/, "no provision of the swapped base text is served");
   assert.ok(!huertos.includes("miembros"), "no words of the swapped base text are served");
   assert.match(visibleText(huertos), /No text of this body of law is served\. texto\.txt does not match its signed fingerprint\./);
+  assert.doesNotMatch(page, /Finish setting up/, "the review page cannot fix a swapped base text, so neither note links to it");
   assert.match(tool.output(), /No text of huertos is served: texto\.txt does not match its signed fingerprint\./);
 
   // otro is read on its own page (issue #58).

@@ -88,6 +88,11 @@ form button[type="submit"]:hover { background: color-mix(in srgb, var(--accent) 
   color: var(--ink-2);
   font-weight: 400;
 }
+.masthead form button[type="submit"]:hover, form[class^="remove"] button[type="submit"]:hover, form.dismiss-suggestion button:hover, form.dismiss-reading button:hover, form.check-now button:hover, form.record-comparison button:hover, form.open-suggestion button:hover {
+  background: var(--hover);
+  border-color: var(--muted);
+  color: var(--ink);
+}
 form[class^="remove"] button[type="submit"]:hover { color: var(--attention); border-color: var(--attention); background: var(--card); }
 input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea {
   min-height: 32px;
