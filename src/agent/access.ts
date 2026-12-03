@@ -45,7 +45,7 @@ import type { Change } from "../library/plain-files.ts";
 const AGENTS_READING_SAYS = "An agent's reading, inferred by an agent: not the text of the law. Use it to find provisions; never quote or cite it as the law.";
 
 /** The instructions every agent receives when it connects (issue #1, "Agent access"). */
-export const AGENT_INSTRUCTIONS = `Lex Workbench serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
+export const AGENT_INSTRUCTIONS = `Sic serves the lawyer's Library: the text of the bodies of law the lawyer litigates under, the same text the lawyer reads in the Reader.
 
 Rules for every answer that uses it:
 - Quote a provision's words exactly as this tool returns them, character for character.
@@ -115,7 +115,7 @@ class AgentLibrary {
 
   /** A server whose Reader links start at `origin`, "http://127.0.0.1:4317". */
   serverFor(origin: string): McpServer {
-    const server = new McpServer({ name: "lex-workbench", version: "1.0.0" }, { instructions: AGENT_INSTRUCTIONS });
+    const server = new McpServer({ name: "sic", version: "1.0.0" }, { instructions: AGENT_INSTRUCTIONS });
     const answers = new Answers(this, origin);
 
     server.registerTool(

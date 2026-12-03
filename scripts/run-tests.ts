@@ -2,7 +2,7 @@
 // however the run ends (#51). Each test file cleans up its own folders
 // (test/fixtures/temporary-folder.ts), but a test process that is killed
 // outright, by SIGKILL or for running out of memory, cleans up nothing. So this
-// gives the whole run one lex-workbench-run-* folder as its temporary
+// gives the whole run one sic-run-* folder as its temporary
 // directory: every test process, and every program a test starts, makes its
 // temporary folders inside it, and this removes it once `node --test` has
 // ended, whatever way it ended.
@@ -25,9 +25,9 @@ import { join } from "node:path";
 
 import { ownerFrom, ownerState, thisProcess, type Owner } from "../src/process-owner.ts";
 
-const RUN_FOLDER_PREFIX = "lex-workbench-run-";
+const RUN_FOLDER_PREFIX = "sic-run-";
 // mkdtemp adds six letters or digits to the prefix.
-const RUN_FOLDER_NAME = /^lex-workbench-run-[A-Za-z0-9]{6}$/;
+const RUN_FOLDER_NAME = /^sic-run-[A-Za-z0-9]{6}$/;
 const OWNER_RECORD = "owner.json";
 const UNKNOWN_OWNER_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
 const ALL_TESTS = "test/**/*.test.ts";
@@ -70,7 +70,7 @@ try {
 }
 process.exitCode = removed ? code : 1;
 
-/** Removes this user's lex-workbench-run-* folders whose run has ended (see the top of this file). */
+/** Removes this user's sic-run-* folders whose run has ended (see the top of this file). */
 async function removeAbandonedRunFolders(dir: string): Promise<void> {
   const uid = process.getuid?.();
   for (const name of await readdir(dir)) {

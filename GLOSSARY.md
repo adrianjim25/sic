@@ -1,4 +1,4 @@
-# Lex Workbench
+# Sic
 
 A legal research tool for one Puerto Rico litigator's own practice. It holds the text of the bodies of law they litigate under, so that the lawyer and the lawyer's agents read the same text.
 

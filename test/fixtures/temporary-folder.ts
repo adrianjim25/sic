@@ -1,7 +1,7 @@
 // Every temporary folder a test makes comes from here, and none outlives the
 // test file that made it, whether its tests passed or failed. Node runs each
 // test file in its own process: the first folder a process asks for makes one
-// lex-workbench-* folder in the system's temporary directory, every folder it
+// sic-* folder in the system's temporary directory, every folder it
 // asks for is a fresh one inside that, and the whole lot is removed when the
 // process exits or is stopped. Folders made at the top of a file, in a hook or
 // inside a test are all removed the same way, so no caller has to clean up.
@@ -27,7 +27,7 @@ export async function temporaryFolder(): Promise<string> {
 /** This process's one folder in the system's temporary directory, made on first use. */
 function parentFolder(): string {
   if (parent === undefined) {
-    const made = mkdtempSync(join(tmpdir(), "lex-workbench-"));
+    const made = mkdtempSync(join(tmpdir(), "sic-"));
     const remove = (): void => {
       try {
         rmSync(made, { recursive: true, force: true });

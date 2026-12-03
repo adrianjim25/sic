@@ -257,6 +257,7 @@ export function fingerprintOf(record: AmendmentRecord, operation: Operation): st
       break;
     }
   }
+  // The tool's former name stays in what is signed: changing it would void every signature already made.
   return createHash("sha256").update(`lex-workbench: an amendment operation\n${JSON.stringify(form)}\n`, "utf8").digest("hex");
 }
 
@@ -270,6 +271,7 @@ function statement(bodyOfLaw: string, approval: Omit<Approval, "signature">): st
     fingerprint: approval.fingerprint,
     approvedOn: approval.approvedOn,
   };
+  // The tool's former name stays in what is signed: changing it would void every signature already made.
   return `lex-workbench: the lawyer approves this wording against the law's scan\n${JSON.stringify(fixed)}\n`;
 }
 
