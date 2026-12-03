@@ -16,27 +16,31 @@ test("the tool answers on the local machine and refuses connections through any 
   const local = await get({ host: "127.0.0.1", port: tool.port });
   assert.equal(local.status, 200);
 
-  const others = Object.values(networkInterfaces())
-    .flat()
-    .filter((i): i is NetworkInterfaceInfo => i !== undefined && !i.internal)
-    .map((i) => i.address);
+  // A link-local IPv6 address (fe80::) is reached only through its interface, so it is named with it, as fe80::1%en0.
+  const others = Object.entries(networkInterfaces()).flatMap(([name, infos]) =>
+    (infos ?? []).filter((i: NetworkInterfaceInfo) => !i.internal).map((i) => (i.family === "IPv6" && i.scopeid !== 0 ? `${i.address}%${name}` : i.address)),
+  );
   if (others.length === 0) {
     t.skip("this machine has no network address other than its own loopback");
     return;
   }
-  for (const address of others) {
-    await assert.rejects(
-      get({ host: address, port: tool.port, family: address.includes(":") ? 6 : 4 }),
-      (error: NodeJS.ErrnoException) => {
-        assert.ok(
-          ["ECONNREFUSED", "EADDRNOTAVAIL", "ENETUNREACH", "EHOSTUNREACH"].includes(error.code ?? ""),
-          `connecting through ${address} should be refused, got ${error.code}`,
-        );
-        return true;
-      },
-      `the tool must not answer through ${address}`,
-    );
-  }
+  // Every address at once: one this machine cannot reach itself through, such as a VPN tunnel's, waits out the timeout.
+  await Promise.all(
+    others.map((address) =>
+      assert.rejects(
+        get({ host: address, port: tool.port, family: address.includes(":") ? 6 : 4 }),
+        (error: NodeJS.ErrnoException) => {
+          assert.ok(
+            // A timeout is no answer either: the address does not lead back to this machine.
+            ["ECONNREFUSED", "EADDRNOTAVAIL", "ENETUNREACH", "EHOSTUNREACH", "ETIMEDOUT"].includes(error.code ?? ""),
+            `connecting through ${address} should be refused, got ${error.code}`,
+          );
+          return true;
+        },
+        `the tool must not answer through ${address}`,
+      ),
+    ),
+  );
 });
 
 test("a request that names another host is refused, so a web page cannot read the Library through the browser", async (t) => {

@@ -469,7 +469,8 @@ test("a lock left by a copy of the tool that has ended does not stop the lawyer'
   await new Promise((resolve) => ended.once("exit", resolve));
   await mkdir(join(library, "additions"));
   // Its lock names it as the tool writes one: its pid, when it started and its pid namespace, here this one's.
-  const pidNamespace = await readlink("/proc/self/ns/pid");
+  // Only Linux has pid namespaces; elsewhere the tool writes none, and neither does this lock.
+  const pidNamespace = await readlink("/proc/self/ns/pid").catch(() => undefined);
   await writeFile(join(library, "additions", "huertos.json.lock"), JSON.stringify({ pid: ended.pid, startTime: "1", pidNamespace }));
   const tool = await startTool(library);
   t.after(() => tool.stop());
