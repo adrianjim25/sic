@@ -54,6 +54,8 @@ export interface DefinitionUnderReview {
   /** The base text the trial build read, with the fingerprint the lawyer signed, and whether it is a PDF whose pages can be shown. */
   baseText?: { file: string; sha256: string; signedOn: string; isPdf: boolean; language: Language };
   register: RegisterToSign;
+  /** Whether a signed amendment register of this body of law verifies, whatever it names. */
+  registerSigned: boolean;
   /** The references to bodies of law the Library does not hold, counted by body of law, in the order first named. */
   outside: { body: string; count: number }[];
 }
@@ -113,6 +115,7 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
       ...(report?.definitionSha256 !== undefined ? { definitionSha256: report.definitionSha256 } : {}),
       ...(baseText ? { baseText } : {}),
       register: await registerAsSigned(libraryDir, trial, baseText),
+      registerSigned: verdict.kind === "verified",
       outside: [...counts.values()],
     },
   };
