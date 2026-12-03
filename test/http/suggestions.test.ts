@@ -297,7 +297,7 @@ test("after the renumbering fixture is applied, a suggestion is still on the pro
   // The former Norma 3 is Norma 4 today; Norma 3 is a new provision Ley 7-2026 added.
   const tray = trayOf(cardOf(page, "riego 4"));
   assert.equal(tray?.summary, "Suggestions from agents, unchecked (1)");
-  assert.ok(tray?.detail.includes("Left on riego 3, which is riego 4 today."), tray?.detail);
+  assert.ok(tray?.detail.includes("Left on Norma 3, Reglamento de Riego de los Huertos de Villa Inventada, which is Norma 4, Reglamento de Riego de los Huertos de Villa Inventada today."), tray?.detail);
   assert.equal(trayOf(cardOf(page, "riego 3")), undefined, "the provision that took the number has none");
   assert.deepEqual(waitingOf(page), { text: "1 suggestion from an agent is waiting, unchecked. Go to the first", href: "/?body=riego#riego-4" });
 });

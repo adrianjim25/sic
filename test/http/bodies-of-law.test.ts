@@ -177,7 +177,7 @@ test("a body of law that is not served is in the dropdown with its status, and o
   const [huertos, riego] = pickerOf(await pageAt("/", other)).bodies;
   assert.deepEqual(huertos, { title: HUERTOS, href: "/?body=huertos", current: true, status: "" });
   assert.deepEqual(riego, { title: RIEGO, href: "/definition-review/riego", current: false, status: "Not yet turned on: finish its review" });
-  assert.match(visibleText(await pageAt(riego.href, other)), /Review the definition of riego/);
+  assert.ok(visibleText(await pageAt(riego.href, other)).includes(`Review the definition of ${RIEGO}`));
 });
 
 test("a typed number lands in the body being read, even when the other body has the same number, and an address with a short name lands in its body", async () => {
@@ -213,7 +213,7 @@ test("an unknown short name, or an address the Library does not hold, says so pl
   assert.equal(unknown.status, 404);
   assert.equal(unknown.headers.get("location"), null);
   const said = visibleText(await unknown.text());
-  assert.ok(said.includes("The Library holds no body of law with the short name “pesca”. It holds huertos and riego. The Reader has not moved."), said);
+  assert.ok(said.includes(`The Library holds no body of law with the short name “pesca”. It holds ${HUERTOS} and ${RIEGO}. The Reader has not moved.`), said);
 
   for (const [typed, reading, answer] of [
     ["riego 2.13", "huertos", `No provision is numbered “2.13” in ${RIEGO}. The Reader has not moved.`],

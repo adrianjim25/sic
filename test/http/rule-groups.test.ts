@@ -45,7 +45,7 @@ test("a typed jump to \"Norma 2\" lands on the rule group's card", async () => {
 test("the rule group's card shows what refers to the group, and a reference to the group is a link to it", () => {
   const referredTo = /<div\b[^>]*class="referred-to-by"[^>]*>([\s\S]*?)<\/div>/.exec(groupCard("riego 2"));
   assert.match(visibleText(referredTo?.[1] ?? ""), /Referred to by Norma 6 Norma 2 inciso \(c\) de la Norma 2/);
-  assert.match(card("riego 6"), /<a class="xref" href="#riego-2" title="riego 2">Norma 2<\/a>/);
+  assert.match(card("riego 6"), /<a class="xref" href="#riego-2" title="Norma 2, Reglamento de Riego de los Huertos de Villa Inventada">Norma 2<\/a>/);
 });
 
 test("each member's card shows the references made to the whole rule, marked as such", () => {
@@ -65,7 +65,7 @@ test("a reference to an inciso of a rule group links to the group, flagged that 
   const link = /<a class="([^"]*)" href="#riego-2" title="([^"]*)">inciso \(c\) de la Norma 2<\/a>/.exec(card("riego 6"));
   assert.ok(link, "the words link to the group");
   assert.ok(link[1].split(" ").includes("member-not-determined"));
-  assert.equal(link[2], "riego 2 is a rule group: which of its members has the inciso (c) is not determined.");
+  assert.equal(link[2], "Norma 2, Reglamento de Riego de los Huertos de Villa Inventada is a rule group: which of its members has the inciso (c) is not determined.");
 });
 
 // Through agent access (issue #18): a fetched provision that refers to a rule

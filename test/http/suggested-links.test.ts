@@ -495,17 +495,17 @@ test("after the renumbering fixture is applied, a suggested link is still on the
   const page = await readerPage(tool);
 
   const moved = onlyLinkOn(cardOf(page, "riego 4"));
-  assert.ok(moved.text.includes("Left on riego 3, which is riego 4 today."), moved.text);
+  assert.ok(moved.text.includes("Left on Norma 3, Reglamento de Riego de los Huertos de Villa Inventada, which is Norma 4, Reglamento de Riego de los Huertos de Villa Inventada today."), moved.text);
   assert.ok(moved.text.includes("La prueba de una excepción."), moved.text);
   // Ley 7-2026 moves the former Norma 5 on too: it is Norma 6 today.
-  assert.ok(moved.text.includes("Also read Norma 6 (riego 5 when it was left)"), moved.text);
+  assert.ok(moved.text.includes("Also read Norma 6 (Norma 5, Reglamento de Riego de los Huertos de Villa Inventada when it was left)"), moved.text);
   assert.match(moved.html, /<a\b[^>]*href="#riego-6"/);
   assert.equal(trayOf(cardOf(page, "riego 3")), undefined, "the provision that took the number has none");
 
   const toMoved = onlyLinkOn(cardOf(page, "riego 1"));
   assert.ok(toMoved.text.includes("Also read Norma 4"), toMoved.text);
   assert.match(toMoved.html, /<a\b[^>]*href="#riego-4"/, "it names the same provision, under its number today");
-  assert.ok(toMoved.text.includes("(riego 3 when it was left)"), toMoved.text);
+  assert.ok(toMoved.text.includes("(Norma 3, Reglamento de Riego de los Huertos de Villa Inventada when it was left)"), toMoved.text);
   assert.deepEqual(waitingOf(page), { text: "2 suggestions from agents are waiting, unchecked. Go to the first", href: "/?body=riego#riego-1" });
 });
 

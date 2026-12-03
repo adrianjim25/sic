@@ -83,7 +83,7 @@ test("signing on the review page with the fingerprints it showed signs the regis
   const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
 
   assert.equal(answer.status, 200);
-  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of plazas\. It is in registers\/plazas\.json; commit it\. Restart the tool \(Ctrl\+C, then npm start\) to start reading it\./);
+  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. It is in registers\/plazas\.json; commit it\. Restart the tool \(Ctrl\+C, then npm start\) to start reading it\./);
   const register = await registerOf(library);
   assert.deepEqual(register?.definition, { file: "definition.json", sha256: await sha256(join(library, "bodies", "plazas", "definition.json")) });
   assert.deepEqual(register?.baseTexts, { es: { file: "texto.pdf", sha256: await sha256(join(library, "bodies", "plazas", "texto.pdf")) } });

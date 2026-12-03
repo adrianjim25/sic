@@ -417,7 +417,7 @@ export async function serve(
       if (passphrase === "") return refuse(400, "No passphrase was typed.");
       const outcome = await signRegister(libraryDir, read.register, passphrase);
       if (outcome.kind === "refused") return refuse(403, outcome.reason);
-      const message = `Signed amendment register no. ${read.register.number} of ${shortName}. It is in ${relative(libraryDir, outcome.path)}; commit it. Restart the tool (Ctrl+C, then npm start) to start reading it.`;
+      const message = `Signed amendment register no. ${read.register.number} of ${masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName}. It is in ${relative(libraryDir, outcome.path)}; commit it. Restart the tool (Ctrl+C, then npm start) to start reading it.`;
       send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message }, registers, masthead));
     } catch (error) {
       // The message names what failed, never what was sent.

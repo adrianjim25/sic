@@ -15,6 +15,11 @@ export function reviewPathOf({ shortName, name }: RecordName): string {
   return `/review/${shortName}/${name}`;
 }
 
+/** A body of law by its title, as the pages name it (issue #176). */
+function titleOf(masthead: Masthead, shortName: string): string {
+  return masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName;
+}
+
 /** The list of amendment records, each linking to its review page, followed by the definitions to review (issue #88). */
 export function renderRecordList(records: (RecordName & { law?: string })[], definitions: string[], registers: RegisterLine[], masthead: Masthead): string {
   const content =
@@ -23,7 +28,7 @@ export function renderRecordList(records: (RecordName & { law?: string })[], def
       : `<p>Each record holds one law's transcribed wording. Open one to read it against the law's scan and approve it.</p>
 <ul class="records">
 ${records
-  .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(r.shortName)}${r.law === undefined ? " (could not be read)" : ""}</li>`)
+  .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(titleOf(masthead, r.shortName))}${r.law === undefined ? " (could not be read)" : ""}</li>`)
   .join("\n")}
 </ul>`;
   return renderPage("Review amendments", `${content}\n${renderDefinitionList(definitions, masthead.bodies)}`, registers, "", "", masthead);
@@ -55,7 +60,7 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
     : "";
 
   const draft = `<section class="draft">
-<h2>${escapeHtml(record.law)} for ${escapeHtml(record.bodyOfLaw)}</h2>
+<h2>${escapeHtml(record.law)} for ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}</h2>
 <dl class="record">
 <dt>Law approved on</dt><dd><time datetime="${escapeHtml(record.lawApprovedOn)}">${escapeHtml(record.lawApprovedOn)}</time></dd>
 <dt>Effective date</dt><dd>${escapeHtml(record.effectiveDate)}</dd>

@@ -149,7 +149,7 @@ test("a link to a provision the Library does not hold says so, a link with only 
   assert.equal(bare.status, 400);
 });
 
-test("copy text yields the provision's words with its address and text status", () => {
+test("copy text yields the provision's words with its address and text status", async () => {
   const card = cardOf(page, "huertos 4-A");
   assert.match(card, /<button\b[^>]*class="copy-text"[^>]*><svg\b[\s\S]*?<\/svg><span class="tool-label">Copy text<\/span><\/button>/);
   const copied = /<template\b[^>]*class="copy-text-content"[^>]*>([\s\S]*?)<\/template>/.exec(card)?.[1];
@@ -161,10 +161,14 @@ test("copy text yields the provision's words with its address and text status", 
       "",
       "Tres miembros constituirán quórum. Las decisiones se tomarán por mayoría de los presentes, salvo lo dispuesto en el Artículo 6 de esta Ley.",
       "",
-      "huertos 4-A",
+      "Artículo 4-A de la Ley de Huertos Comunitarios de Villa Inventada",
       "Text status: Compilación de la Ley de Huertos Comunitarios, 2025, published by Junta de Huertos Comunitarios de Villa Inventada, which says: “Actualizada hasta el 1 de enero de 2025”. The publisher says it is not official: “Esta compilación no es oficial.” p. 1. Amendments checked through 2026-11-20. Ley 12-2024 amended it; the base text includes it. Bill awaiting signature: P. de la C. 101, sent to the Governor on 2026-11-10. Bill awaiting signature: P. del S. 202, sent to the Governor on a date not recorded.",
     ].join("\n"),
   );
+  // The citation takes the article the title's first word takes (issue #176).
+  const riego = await (await fetch(new URL("/?body=riego", tool.url))).text();
+  const cited = /<template\b[^>]*class="copy-text-content"[^>]*>([\s\S]*?)<\/template>/.exec(cardOf(riego, "riego 1"))?.[1] ?? "";
+  assert.ok(unescapeHtml(cited).includes("\nNorma 1 del Reglamento de Riego de los Huertos de Villa Inventada\n"), cited);
 });
 
 

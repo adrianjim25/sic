@@ -44,7 +44,7 @@ test("an English base text is signed into a register that names only the English
   assert.match(text, /The squares open at six, except as Section 3 provides\./);
   assert.match(text, /Ordinance of the Squares of the Invented Town/);
   // The cross-reference written in English is found and linked.
-  assert.match(cardOf(page, "plazas 2"), /<a class="xref" href="#plazas-3" title="plazas 3">Section 3<\/a>/);
+  assert.match(cardOf(page, "plazas 2"), /<a class="xref" href="#plazas-3" title="Section 3, Ordinance of the Squares of the Invented Town">Section 3<\/a>/);
 });
 
 test("a register over the English base text does not speak for a Spanish one: a definition that says its text is Spanish is refused by the build", async () => {
