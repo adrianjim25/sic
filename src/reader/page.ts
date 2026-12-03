@@ -41,6 +41,7 @@ import type {
   Target,
 } from "../library/build.ts";
 import { unitsEntered } from "../library/build.ts";
+import { definitionReviewPathOf } from "./definition-review.ts";
 import { inTextOrder, type Hit, type Jump, type SearchAnswer } from "../library/query.ts";
 import { citeNotHeld } from "../library/second-cite.ts";
 import type { AppliedOperation } from "../library/amendments.ts";
@@ -379,7 +380,8 @@ function servedBodiesOf({ library, checkReport }: LibraryBuild): BuiltBodyOfLaw[
  * text is set aside is answered with why, never from another body.
  */
 export function mastheadOf(build: LibraryBuild, reading?: string, searchedIn?: string): Masthead {
-  return { reading: reading ?? firstBodyOf(build), bodies: build.checkReport.bodiesOfLaw.map(({ shortName, title }) => ({ shortName, title })), searchedIn };
+  const served = servedBodiesOf(build).map((body) => body.shortName);
+  return { reading: reading ?? firstBodyOf(build), bodies: build.checkReport.bodiesOfLaw.map(({ shortName, title }) => ({ shortName, title, served: served.includes(shortName) })), searchedIn };
 }
 
 /**
@@ -548,16 +550,16 @@ function renderHit({ body, numbered, sentence, matches }: Hit, notices: Supersed
 const backToReader = `<p><a class="button" href="/">Back to the Reader</a></p>`;
 
 /** The answer to a change to the lawyer's additions that was refused: why, and the way back to the card. */
-export function renderAdditionAnswer(message: string, back: string | undefined, registers: RegisterLine[], draft?: string): string {
+export function renderAdditionAnswer(message: string, back: string | undefined, registers: RegisterLine[], masthead: Masthead, draft?: string): string {
   const link = backToCard(back);
   // A note the lawyer typed is shown back, so a refused change never loses it.
   const typed = draft === undefined || draft.trim() === "" ? "" : `\n<p>What you typed, to copy before you go back:</p>\n<pre class="draft">${escapeHtml(draft)}</pre>`;
-  return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>${typed}\n${link}`, registers);
+  return renderPage("Your additions", `<p class="refused">${escapeHtml(message)}</p>${typed}\n${link}`, registers, "", "", masthead);
 }
 
 /** The answer to opening a suggested case (issue #71) or a decision on a suggestion (issue #70) that was refused: why, and the way back to the card it was on. */
-export function renderSuggestionAnswer(message: string, back: string | undefined, registers: RegisterLine[]): string {
-  return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${backToCard(back)}`, registers);
+export function renderSuggestionAnswer(message: string, back: string | undefined, registers: RegisterLine[], masthead: Masthead): string {
+  return renderPage("Suggestions from agents", `<p class="refused">${escapeHtml(message)}</p>\n${backToCard(back)}`, registers, "", "", masthead);
 }
 
 /** The link from an answer back to the card it came from (`back`, as cardHref gives it), or to the Reader when there is none. */
@@ -568,7 +570,7 @@ function backToCard(back: string | undefined): string {
 /** What the masthead's jump and search boxes know: the body of law being read, every body whose text is served, and what a search covered. */
 export interface Masthead {
   reading: string | undefined;
-  bodies: { shortName: string; title: string }[];
+  bodies: { shortName: string; title: string; served: boolean }[];
   /** The short name of the body a search covered, or "all". */
   searchedIn?: string;
 }
@@ -602,6 +604,7 @@ export function renderPage(place: string, content: string, registers: RegisterLi
 <body>
 <header class="masthead">
 <a class="tool" href="/">Lex Workbench</a> <span class="place">${escapeHtml(place)}</span>
+${masthead ? renderPicker(masthead) : ""}
 <form class="jump" action="/jump" method="get" role="search"><label>Go to <input name="to" size="8" placeholder="52.2" autocomplete="off"></label>${reading}<button type="submit">Go</button></form>
 <form class="search" action="/search" method="get" role="search"><label>Search <input type="search" name="q" value="${escapeHtml(searched)}" placeholder="apelación" autocomplete="off"></label>${scope}<button type="submit">Search</button></form>
 <a class="review-link button" href="/review">Review amendments</a>
@@ -614,6 +617,21 @@ ${outside}
 </body>
 </html>
 `;
+}
+
+/**
+ * The masthead's dropdown of every body of law held, by its full title, the
+ * one being read marked: a served body opens its page, one that is not served
+ * its definition's review page. A menu of links, so it needs no script.
+ */
+function renderPicker({ reading, bodies }: Masthead): string {
+  const items = bodies.map(({ shortName, title, served }) => {
+    const href = served ? readerHref(shortName, undefined) : definitionReviewPathOf(shortName);
+    const status = served ? "" : ` <span class="status">Not yet turned on: finish its review</span>`;
+    return `<li><a href="${escapeHtml(href)}"${shortName === reading ? ` aria-current="page"` : ""}>${escapeHtml(title)}</a>${status}</li>`;
+  });
+  const current = bodies.find((body) => body.shortName === reading)?.title ?? "Choose a body of law";
+  return `<details class="picker"><summary>${escapeHtml(current)}</summary><ul>\n${items.join("\n")}\n</ul></details>`;
 }
 
 /**

@@ -318,3 +318,9 @@ const followPageCheck = async () => {
   }
 };
 void followPageCheck();
+
+// The masthead's dropdown of bodies of law closes when the lawyer clicks anywhere else.
+document.addEventListener("click", (event) => {
+  const picker = document.querySelector("details.picker[open]");
+  if (picker && !(event.target instanceof Node && picker.contains(event.target))) picker.open = false;
+});

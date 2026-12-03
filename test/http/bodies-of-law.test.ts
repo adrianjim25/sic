@@ -137,6 +137,49 @@ test("a body of law the Library does not hold is said so plainly, and one whose 
   assert.match(visibleText(page), /No text of this body of law is served\. There is no amendment register/);
 });
 
+/** The masthead's dropdown: the title it shows, and each body of law it lists with its link, whether it is the one being read, and its status. */
+function pickerOf(page: string): { shown: string; bodies: { title: string; href: string; current: boolean; status: string }[] } {
+  const picker = /<details class="picker"><summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/.exec(page);
+  const bodies = [...(picker?.[2] ?? "").matchAll(/<li><a href="([^"]*)"([^>]*)>([\s\S]*?)<\/a>([\s\S]*?)<\/li>/g)].map(([, href, attributes, title, status]) => ({
+    title: visibleText(title),
+    href: unescapeHtml(href),
+    current: /aria-current="page"/.test(attributes),
+    status: visibleText(status),
+  }));
+  return { shown: visibleText(picker?.[1] ?? ""), bodies };
+}
+
+test("the masthead's dropdown lists every body of law by its title on every page, and each served one opens its page (issue #175)", async () => {
+  assert.deepEqual(pickerOf(await pageAt("/")), {
+    shown: HUERTOS,
+    bodies: [
+      { title: HUERTOS, href: "/?body=huertos", current: true, status: "" },
+      { title: RIEGO, href: "/?body=riego", current: false, status: "" },
+    ],
+  });
+  const riego = await pageAt("/?body=riego");
+  assert.deepEqual(pickerOf(riego).bodies.map(({ current }) => current), [false, true]);
+  assert.equal(pickerOf(riego).shown, RIEGO);
+  assert.ok(cardsOn(riego).every((address) => address.startsWith("riego ")), "riego's link opens riego's page");
+  // Pages that are not about one body of law have it too.
+  for (const path of ["/review", "/search?q=huerto&in=all", "/terms?in=riego", "/definition-review/riego"]) {
+    assert.deepEqual(pickerOf(await pageAt(path)).bodies.map(({ title }) => title), [HUERTOS, RIEGO], path);
+  }
+  // A review page is about no one body, so its search still covers every body by default.
+  assert.match(await pageAt("/definition-review/riego"), /<option value="all" selected>In every body of law<\/option>/);
+});
+
+test("a body of law that is not served is in the dropdown with its status, and opens its definition's review page (issue #175)", async (t: TestContext) => {
+  const library = await copyOfFixture();
+  await rm(join(library, "registers", "riego.json"));
+  const other = await startTool(library);
+  t.after(() => other.stop());
+  const [huertos, riego] = pickerOf(await pageAt("/", other)).bodies;
+  assert.deepEqual(huertos, { title: HUERTOS, href: "/?body=huertos", current: true, status: "" });
+  assert.deepEqual(riego, { title: RIEGO, href: "/definition-review/riego", current: false, status: "Not yet turned on: finish its review" });
+  assert.match(visibleText(await pageAt(riego.href, other)), /Review the definition of riego/);
+});
+
 test("a typed number lands in the body being read, even when the other body has the same number, and an address with a short name lands in its body", async () => {
   // Both bodies have a 3: Artículo 3 and Norma 3.
   const inHuertos = await ask("/jump?to=3&in=huertos");

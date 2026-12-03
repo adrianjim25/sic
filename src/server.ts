@@ -58,6 +58,7 @@ import {
   cardHref,
   firstBodyOf,
   holdsBody,
+  mastheadOf,
   notServedReason,
   quoteOnPage,
   renderAdditionAnswer,
@@ -135,6 +136,7 @@ export async function serve(
   const first = firstBodyOf(build);
   const cardAt = (held: Held | undefined, fields: [string, string][] = []) => (held ? cardHref(held.numbered.address, first, fields) : undefined);
   const registers = registersOf(build);
+  const masthead = mastheadOf(build, undefined, "all");
   const notices = supersededNoticesOf(build);
   const stylesheet = await readFile(STYLESHEET, "utf8");
   const script = await readFile(SCRIPT, "utf8");
@@ -183,7 +185,7 @@ export async function serve(
     const reviewingDefinition = /^\/definition-review\/([^/]+)(?:\/page\/([1-9]\d{0,4})\.png|\/(page-check))?$/.exec(path);
     if (path === "/review") {
       void answerOrReportFailure(response, "the list of things to review", async () =>
-        send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), await bodiesToReview(libraryDir), registers)),
+        send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), await bodiesToReview(libraryDir), registers, masthead)),
       );
     } else if (reviewingDefinition) {
       const shortName = reviewingDefinition[1];
@@ -297,7 +299,7 @@ export async function serve(
     if (review.kind === "not found") return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
     if (review.kind === "problem") return send(response, 409, "text/plain; charset=utf-8", `The amendment record could not be read: ${review.problem}\n`);
     const pages = review.scan.kind === "matches" ? await pagesOf(review.scan.bytes) : 0;
-    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers));
+    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead));
   };
 
   // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).
@@ -317,7 +319,7 @@ export async function serve(
         pageCheck = state ? { kind: "state", state } : { kind: "none", why: "The base PDF changed while this page was being opened. Open the review page again." };
       }
     }
-    send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, pageCheck, registers));
+    send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, pageCheck, registers, masthead));
   };
 
   // The page check's section alone, for the review page's script to follow it while it runs. It starts nothing.
@@ -396,9 +398,9 @@ export async function serve(
    * into an answer. The body of law is served at the next start.
    */
   const signOnReviewPage = async (request: IncomingMessage, response: ServerResponse, shortName: string) => {
-    const refuse = (status: number, message: string) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message: `${message} Nothing was signed.` }, registers));
+    const refuse = (status: number, message: string) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message: `${message} Nothing was signed.` }, registers, masthead));
     try {
-      const form = await readerFormOf(request, response, { what: "signing", from: "the review page's form", nothing: "Nothing was signed." }, (status, message) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message }, registers)));
+      const form = await readerFormOf(request, response, { what: "signing", from: "the review page's form", nothing: "Nothing was signed." }, (status, message) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message }, registers, masthead)));
       if (form === undefined) return;
       const shown = { definition: form.get("definition") ?? "", baseText: form.get("pdf") ?? "", register: form.get("register") ?? "" };
       // A page check held for the base PDF shown is asked first, as it answers at once; the trial build takes longer.
@@ -416,7 +418,7 @@ export async function serve(
       const outcome = await signRegister(libraryDir, read.register, passphrase);
       if (outcome.kind === "refused") return refuse(403, outcome.reason);
       const message = `Signed amendment register no. ${read.register.number} of ${shortName}. It is in ${relative(libraryDir, outcome.path)}; commit it. The body of law is served when the tool is next started.`;
-      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message }, registers));
+      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message }, registers, masthead));
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
@@ -432,7 +434,7 @@ export async function serve(
    */
   const approve = async (request: IncomingMessage, response: ServerResponse, named: RecordName) => {
     const refuse = (status: number, message: string, law?: string) =>
-      send(response, status, "text/html; charset=utf-8", renderApprovalAnswer({ ...named, law }, { approved: false, message }, registers));
+      send(response, status, "text/html; charset=utf-8", renderApprovalAnswer({ ...named, law }, { approved: false, message }, registers, masthead));
     try {
       const body = await readerFormOf(request, response, { what: "approval", from: "the review page's form", nothing: "Nothing was approved." }, refuse);
       if (body === undefined) return;
@@ -460,6 +462,7 @@ export async function serve(
           { ...named, law },
           { approved: true, message: `Approved ${law}. The approval is in ${relative(libraryDir, outcome.path)}; commit it. It applies when the tool is next started.` },
           registers,
+          masthead,
         ),
       );
     } catch (error) {
@@ -479,7 +482,7 @@ export async function serve(
   const writeAddition = async (request: IncomingMessage, response: ServerResponse, what: string) => {
     let draft: string | undefined;
     const refuse = (status: number, message: string, back?: Held) =>
-      send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, cardAt(back), registers, draft));
+      send(response, status, "text/html; charset=utf-8", renderAdditionAnswer(message, cardAt(back), registers, masthead, draft));
     try {
       const form = await readerFormOf(request, response, { what: "change", from: "a form on the Reader's page", nothing: "Nothing was changed." }, refuse);
       if (form === undefined) return;
@@ -589,7 +592,7 @@ export async function serve(
    * tray say why, and that the suggestion cannot be accepted unseen.
    */
   const openSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers, masthead));
     try {
       const form = await readerFormOf(request, response, { what: "request", from: "a form on the Reader's page", nothing: "Nothing was fetched." }, refuse);
       if (form === undefined) return;
@@ -660,7 +663,7 @@ export async function serve(
    * pinning nothing twice.
    */
   const acceptSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers, masthead));
     try {
       const form = await readerFormOf(request, response, { what: "request to accept", from: "a form on the Reader's page", nothing: "Nothing was accepted." }, refuse);
       if (form === undefined) return;
@@ -724,7 +727,7 @@ export async function serve(
    * own pages; agent access has no way to do it.
    */
   const dismissSuggestion = async (request: IncomingMessage, response: ServerResponse) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers, masthead));
     try {
       const form = await readerFormOf(request, response, { what: "dismissal", from: "a button on the Reader's page", nothing: "Nothing was changed." }, refuse);
       if (form === undefined) return;
@@ -787,7 +790,7 @@ export async function serve(
    * a dismissal, and is completed by accepting again or by removing the link.
    */
   const decideSuggestedAlsoRead = async (request: IncomingMessage, response: ServerResponse, decision: LinkDecision) => {
-    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers));
+    const refuse = (status: number, message: string, back?: Held) => send(response, status, "text/html; charset=utf-8", renderSuggestionAnswer(message, cardAt(back), registers, masthead));
     try {
       const form = await readerFormOf(request, response, { what: decision.called, from: "a button on the Reader's page", nothing: "Nothing was changed." }, refuse);
       if (form === undefined) return;
