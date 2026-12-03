@@ -18,7 +18,7 @@ import type { FlaggedPage, PageCheckState } from "../library/page-check.ts";
 import { describeLaw } from "../library/register.ts";
 import type { RegisterLine } from "../library/served.ts";
 import { describeFailure } from "../library/trial.ts";
-import { escapeHtml, renderPage } from "./page.ts";
+import { escapeHtml, renderPage, type Masthead } from "./page.ts";
 
 export function definitionReviewPathOf(shortName: string): string {
   return `/definition-review/${shortName}`;
@@ -65,7 +65,7 @@ export function flaggedPageAnchorOf(page: number): string {
  */
 export type PageCheckOnPage = { kind: "state"; state: PageCheckState } | { kind: "none"; why: string };
 
-export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCheck: PageCheckOnPage, registers: RegisterLine[]): string {
+export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCheck: PageCheckOnPage, registers: RegisterLine[], masthead: Masthead): string {
   const { shortName, trial } = review;
   const report = trial.report;
   const sections = [
@@ -80,7 +80,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
     renderRegister(review),
     renderSigning(review),
   ];
-  return renderPage(`Review the definition of ${shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers);
+  return renderPage(`Review the definition of ${shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", masthead);
 }
 
 /** A list under its heading, each item in full, or "None." */
@@ -281,12 +281,15 @@ ${hidden("register", register.fingerprint)}
 }
 
 /** What the lawyer is told after signing on the review page, or after a signing is refused. */
-export function renderSigningAnswer(shortName: string, outcome: { signed: boolean; message: string }, registers: RegisterLine[]): string {
+export function renderSigningAnswer(shortName: string, outcome: { signed: boolean; message: string }, registers: RegisterLine[], masthead: Masthead): string {
   return renderPage(
     outcome.signed ? "Signed" : "Not signed",
     `<p class="${outcome.signed ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>
 <p><a href="${escapeHtml(definitionReviewPathOf(shortName))}">Back to the review page</a></p>`,
     registers,
+    "",
+    "",
+    masthead,
   );
 }
 

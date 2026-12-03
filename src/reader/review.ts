@@ -9,14 +9,14 @@ import type { Paragraph } from "../library/build.ts";
 import type { RegisterLine } from "../library/served.ts";
 import type { OperationUnderReview, RecordName, RecordUnderReview } from "../library/review.ts";
 import { renderDefinitionList } from "./definition-review.ts";
-import { escapeHtml, renderPage } from "./page.ts";
+import { escapeHtml, renderPage, type Masthead } from "./page.ts";
 
 export function reviewPathOf({ shortName, name }: RecordName): string {
   return `/review/${shortName}/${name}`;
 }
 
 /** The list of amendment records, each linking to its review page, followed by the definitions to review (issue #88). */
-export function renderRecordList(records: (RecordName & { law?: string })[], definitions: string[], registers: RegisterLine[]): string {
+export function renderRecordList(records: (RecordName & { law?: string })[], definitions: string[], registers: RegisterLine[], masthead: Masthead): string {
   const content =
     records.length === 0
       ? `<p class="nothing-found">No amendment record is in the library's amendments folder.</p>`
@@ -26,11 +26,11 @@ ${records
   .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(r.shortName)}${r.law === undefined ? " (could not be read)" : ""}</li>`)
   .join("\n")}
 </ul>`;
-  return renderPage("Review amendments", `${content}\n${renderDefinitionList(definitions)}`, registers);
+  return renderPage("Review amendments", `${content}\n${renderDefinitionList(definitions)}`, registers, "", "", masthead);
 }
 
 /** One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it. */
-export function renderReviewPage(review: RecordUnderReview, scanPages: number, registers: RegisterLine[]): string {
+export function renderReviewPage(review: RecordUnderReview, scanPages: number, registers: RegisterLine[], masthead: Masthead): string {
   const { record } = review;
   const path = reviewPathOf(review);
   const notes: string[] = [];
@@ -78,15 +78,18 @@ ${
 }
 </section>`;
 
-  return renderPage(`Review ${record.law}`, `<div class="review">\n${draft}\n${scan}\n</div>`, registers);
+  return renderPage(`Review ${record.law}`, `<div class="review">\n${draft}\n${scan}\n</div>`, registers, "", "", masthead);
 }
 
 /** The answer to an approval: what was done, or why nothing was. */
-export function renderApprovalAnswer(review: RecordName & { law?: string }, outcome: { approved: boolean; message: string }, registers: RegisterLine[]): string {
+export function renderApprovalAnswer(review: RecordName & { law?: string }, outcome: { approved: boolean; message: string }, registers: RegisterLine[], masthead: Masthead): string {
   return renderPage(
     outcome.approved ? "Approved" : "Not approved",
     `<p class="${outcome.approved ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>\n<p><a href="${escapeHtml(reviewPathOf(review))}">Back to the review page</a></p>`,
     registers,
+    "",
+    "",
+    masthead,
   );
 }
 

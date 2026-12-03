@@ -138,6 +138,27 @@ details > summary:hover { color: var(--ink); }
   color: var(--muted);
 }
 .masthead .register + .register::before { content: " · "; }
+/* The dropdown of every body of law held, a menu of links that opens under its name. */
+.masthead .picker { position: relative; }
+.masthead .picker summary { color: var(--ink); max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.masthead .picker ul {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 360px;
+  margin: 0;
+  padding: 6px 0;
+  list-style: none;
+  background: var(--paper);
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+}
+.masthead .picker li { padding: 4px 12px; }
+.masthead .picker a { color: var(--ink); text-decoration: none; }
+.masthead .picker a:hover { text-decoration: underline; }
+.masthead .picker a[aria-current="page"] { font-weight: 600; }
+.masthead .picker .status { display: block; font: 400 12px/1.4 var(--ui); color: var(--muted); }
 .masthead .register.older { color: var(--attention); font-weight: 600; }
 
 main {
