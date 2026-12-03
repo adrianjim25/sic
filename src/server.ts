@@ -34,6 +34,7 @@ import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild } from "./library/build.ts";
 import { findByAddress, findByNumber, jumpTarget, searchWords, type Jump } from "./library/query.ts";
 import { inferredOn } from "./library/inferred.ts";
+import { governedTermsUsedIn, mentionsOf, withoutDismissed } from "./library/defined-terms.ts";
 import { notTheCopySeen, samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
 import { CANNOT_BE_ACCEPTED_UNSEEN, noLongerWaiting, type Decision, type Opened, type Suggestions } from "./library/suggestions.ts";
 import { CASE_LIMITS, caseDetailsOf } from "./library/case-details.ts";
@@ -495,7 +496,10 @@ export async function serve(
         const { concepts, impliedMeanings } = inferredOn(from.body, from.numbered, () => false);
         const concept = concepts.find((c) => c.fingerprint === fingerprint);
         const meaning = impliedMeanings.find((m) => m.fingerprint === fingerprint);
-        const item = concept ? `the concept "${concept.name}"` : meaning ? `the implied meaning of "${meaning.words}"` : undefined;
+        // A governed term is on it when its words use it or it governs it, as the lawyer is shown them.
+        const shown = withoutDismissed(from.body, (f) => additions.isDismissed(fromBody, f));
+        const governed = [...governedTermsUsedIn(shown, from.numbered), ...mentionsOf(shown, from.numbered).map((m) => m.term)].find((g) => g.fingerprint === fingerprint);
+        const item = concept ? `the concept "${concept.name}"` : meaning ? `the implied meaning of "${meaning.words}"` : governed ? `the governed term "${governed.term}"` : undefined;
         if (item === undefined) return refuse(404, "The agent's reading has no such item on this provision. Nothing was changed.", from);
         change = await additions.dismiss(fromBody, { fingerprint, what: `${item}, shown on ${formatAddress(from.numbered.address)}`, on: today() });
       } else if (what === "also-read/add") {

@@ -48,7 +48,7 @@ import type { RegisterContents } from "../library/register.ts";
 import { addedNotApprovedOf, flagOf, numberingFingerprintOf, openedBy, referredToAsWholeOf, referredToByOf, registersOf, wholeOf, type ProvisionLink, type RegisterLine, type Referring } from "../library/served.ts";
 import type { Renumbering } from "../library/history.ts";
 import { checkQuote, type QuotedPlace } from "../library/quote.ts";
-import { definitionOf, describeWhereItApplies, governedTermsUsedIn, isGoverned, membersOf, mentionsOf, provisionsUsingEach, termPlacesIn, termPlacesInTitle, termsUsedIn, type DefinedTerm, type GovernedTerm } from "../library/defined-terms.ts";
+import { definitionOf, describeWhereItApplies, governedTermsUsedIn, isGoverned, membersOf, mentionsOf, provisionsUsingEach, termPlacesIn, termPlacesInTitle, termsUsedIn, withoutDismissed, type DefinedTerm, type GovernedTerm } from "../library/defined-terms.ts";
 import { renumberingsInEffect } from "../library/history.ts";
 import { inferredOn, type Concept, type Quoted } from "../library/inferred.ts";
 import type { StatusMark, TextStatus } from "../library/status.ts";
@@ -122,7 +122,7 @@ export function quoteOnPage(build: LibraryBuild, link: ProvisionLink): QuoteOnPa
  * holds the body named.
  */
 export function renderReaderPage(
-  build: LibraryBuild,
+  wholeBuild: LibraryBuild,
   watch: Watch,
   additions: Additions,
   suggestions: Suggestions,
@@ -131,6 +131,8 @@ export function renderReaderPage(
   shown?: string,
   watchRunning = false,
 ): string {
+  // Every view below reads the build as the lawyer is shown it.
+  const build = withoutDismissedTerms(wholeBuild, additions);
   const { library, checkReport } = build;
   const first = firstBodyOf(build);
   const shortName = reading ?? first;
@@ -166,6 +168,17 @@ export function renderReaderPage(
   // The side panel follows the provision in focus: the Reader's script fills it from that card's own panel.
   const sidePanel = `<aside id="side-panel" class="side-panel-following" aria-label="Side panel: the provision in focus" hidden></aside>`;
   return renderPage("Reader", content, registersOf(build), "", `${sidePanel}\n${links.renderPeeks()}`, mastheadOf(build, shortName));
+}
+
+/** The button that dismisses an item of the agent's reading shown on a provision's card or side panel. */
+function dismissForm(identity: string, fingerprint: string): string {
+  return `<form class="dismiss-reading" method="post" action="/additions/reading/dismiss"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="fingerprint" value="${escapeHtml(fingerprint)}"><button type="submit" title="Keeps it in your additions file as dismissed, so it is not shown again, even when an agent writes it again">Dismiss</button></form>`;
+}
+
+/** The build as the lawyer is shown it: each body of law without the governed terms the lawyer dismissed (issue #169). */
+function withoutDismissedTerms(build: LibraryBuild, additions: Additions): LibraryBuild {
+  const bodiesOfLaw = build.library.bodiesOfLaw.map((body) => withoutDismissed(body, (fingerprint) => additions.isDismissed(body.shortName, fingerprint)));
+  return { ...build, library: { ...build.library, bodiesOfLaw } };
 }
 
 /** Where a concept's page is: by its body of law and its fingerprint. */
@@ -224,7 +237,8 @@ export function termsHref(shortName: string): string {
  * governing provision's opening words with their superseded notice, and the
  * provisions that use it. Undefined when the Library does not hold the body.
  */
-export function renderTermsPage(build: LibraryBuild, additions: Additions, shortName: string): string | undefined {
+export function renderTermsPage(wholeBuild: LibraryBuild, additions: Additions, shortName: string): string | undefined {
+  const build = withoutDismissedTerms(wholeBuild, additions);
   if (!holdsBody(build, shortName)) return undefined;
   const page = (content: string) => renderPage("Terms", content, registersOf(build), "", "", mastheadOf(build, shortName));
   const report = build.checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
@@ -1448,8 +1462,7 @@ ${form("Open the opinion")}`;
     if (concepts.length + impliedMeanings.length === 0) return "";
     const identity = formatIdentity(numbered.identity);
     const quoted = (q: Quoted) => `<a class="reading-quote" href="${escapeHtml(quoteLink(q.identity, numbered.address, body.baseText.language, q.quote))}">“${escapeHtml(q.quote)}”</a>`;
-    const dismiss = (fingerprint: string) =>
-      `<form class="dismiss-reading" method="post" action="/additions/reading/dismiss"><input type="hidden" name="identity" value="${escapeHtml(identity)}"><input type="hidden" name="fingerprint" value="${escapeHtml(fingerprint)}"><button type="submit" title="Keeps it in your additions file as dismissed, so it is not shown again, even when an agent writes it again">Dismiss</button></form>`;
+    const dismiss = (fingerprint: string) => dismissForm(identity, fingerprint);
     const items = [
       ...concepts.map(
         (c) =>
@@ -1673,6 +1686,7 @@ ${words}
     return `<details class="governed" data-term="${escapeHtml(term.term)}">
 <summary><span class="term">${escapeHtml(term.term)}</span> <span class="governed-by">governed by ${by}, as an agent reads it</span></summary>
 ${words}
+${dismissForm(formatIdentity(numbered.identity), term.fingerprint)}
 </details>`;
   }
 

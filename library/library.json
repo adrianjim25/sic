@@ -156,6 +156,7 @@
       ],
       "governedTerms": [
         {
+          "fingerprint": "f7fc29a1ae61ba638f83209ab296462ef4fc62032b4184364c53af59ae31bea9",
           "term": "sentencia sumaria",
           "forms": [
             "sentencia sumaria"
@@ -169,6 +170,7 @@
           ]
         },
         {
+          "fingerprint": "a36b7cb25a4318c3921698e75288a90330ec788462324e45e7609bf2126935f4",
           "term": "sentencia declaratoria",
           "forms": [
             "sentencia declaratoria",
@@ -183,6 +185,7 @@
           ]
         },
         {
+          "fingerprint": "fe120627c3db42c4c485a5b1852cbeb01557351c65be81f91661c7982d0ae287",
           "term": "requerimiento de admisiones",
           "forms": [
             "requerimiento de admisiones",
@@ -200,6 +203,7 @@
           ]
         },
         {
+          "fingerprint": "83c143d4a3e64ef49030e209692f38427384cf65e88dee69d2a145d5a21e738b",
           "term": "injunction preliminar",
           "forms": [
             "injunction preliminar",
@@ -214,6 +218,7 @@
           ]
         },
         {
+          "fingerprint": "53771093d7fdb12b2197925321dbb0357f6bc1fd7becf7d9f0104126f66fec40",
           "term": "nuevo juicio",
           "forms": [
             "nuevo juicio",
@@ -228,6 +233,7 @@
           ]
         },
         {
+          "fingerprint": "a62db337d086f740eaacf83d4c290301c6748f828aae71b367ceea47b468ddbd",
           "term": "reconvención",
           "forms": [
             "reconvención",
@@ -244,6 +250,7 @@
           ]
         },
         {
+          "fingerprint": "14fa5d44aa06e27d1a3a7e7773a4a9ff67fc40c4d5dd923faaaf0160aa331f6f",
           "term": "demanda contra coparte",
           "forms": [
             "demanda contra coparte",
@@ -259,6 +266,7 @@
           ]
         },
         {
+          "fingerprint": "52522f4792e8f5b75d2df4e34804961a2d61aa07fb67a80a9420096198f1aed5",
           "term": "demanda contra tercero",
           "forms": [
             "demanda contra tercero",
@@ -273,6 +281,7 @@
           ]
         },
         {
+          "fingerprint": "e712bd0cbd753e1c6b70268aadf214bb1e82b1978338d425098eecad76172093",
           "term": "oferta de sentencia",
           "forms": [
             "oferta de sentencia",
@@ -287,6 +296,7 @@
           ]
         },
         {
+          "fingerprint": "5804b724a399159e61a2faf3f1339b3e9962ee1f2dfc443784ec9288b2e5b71a",
           "term": "conferencia con antelación al juicio",
           "forms": [
             "conferencia con antelación al juicio",
@@ -301,6 +311,7 @@
           ]
         },
         {
+          "fingerprint": "ee159bcce6f955bbbb268869034a8257a332cc3acbd98f13059abdbb93086572",
           "term": "orden de calendarización",
           "forms": [
             "orden de calendarización",
@@ -315,6 +326,7 @@
           ]
         },
         {
+          "fingerprint": "c60ba4c65878c79c5e8b212dbe1c23cc489519426635a5dc28af43b2acc18d6f",
           "term": "anotación de rebeldía",
           "forms": [
             "anotación de rebeldía",
@@ -329,6 +341,7 @@
           ]
         },
         {
+          "fingerprint": "1ca0fd536b9b96bd021fea60cf2ac14b8a08ce88de74366296d84445f0617723",
           "term": "rebeldía",
           "forms": [
             "rebeldía"
@@ -342,6 +355,7 @@
           ]
         },
         {
+          "fingerprint": "efce988c2fd78ab406be0b53aa50de7a74775f77a8657696fcf7cec552b934a5",
           "term": "exequátur",
           "forms": [
             "exequátur",
@@ -356,6 +370,7 @@
           ]
         },
         {
+          "fingerprint": "85c782aa95b7883bb89308920fc034f65cb69282a99ff3311b57fe6b04f45ef4",
           "term": "mandamus",
           "forms": [
             "mandamus",
@@ -370,6 +385,7 @@
           ]
         },
         {
+          "fingerprint": "9e0d07e7c9b978e2f871aa7624c12f2c36c4077bcf605620afd737156d3788f8",
           "term": "expropiación forzosa",
           "forms": [
             "expropiación forzosa",
@@ -384,6 +400,7 @@
           ]
         },
         {
+          "fingerprint": "7949fbd6ac0a4c98a8ec6dbbf8d1bd5eb7fdb1e9236b45fd5f4d6236ad5d1ced",
           "term": "pleito de clase",
           "forms": [
             "pleito de clase",
@@ -399,6 +416,7 @@
           ]
         },
         {
+          "fingerprint": "99fa46db76258f050fc8656344f3782460e1a8c94acabfcec699a762a3825ee6",
           "term": "prohibición de enajenar",
           "forms": [
             "prohibición de enajenar"
@@ -412,6 +430,7 @@
           ]
         },
         {
+          "fingerprint": "0ebb708ebc4ff4a4add810f22bd19ef0dae853247be0ccc489c28557b52d486b",
           "term": "reconsideración",
           "forms": [
             "reconsideración",
@@ -426,6 +445,7 @@
           ]
         },
         {
+          "fingerprint": "5d769161e4ca4beac99db9430d78305ccd07dc5d7a85d3d3efd44c6869bf8674",
           "term": "certiorari",
           "forms": [
             "certiorari"
@@ -439,6 +459,7 @@
           ]
         },
         {
+          "fingerprint": "45c402ddda43bc2199df84ddbed80bc1eb66a2cf000b96ca2f070879861f15af",
           "term": "descubrimiento de prueba",
           "forms": [
             "descubrimiento de prueba"

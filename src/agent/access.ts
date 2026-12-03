@@ -32,7 +32,7 @@ import { unitsEntered } from "../library/build.ts";
 import { findByAddress, searchWords } from "../library/query.ts";
 import { citeNotHeld, findByCite } from "../library/second-cite.ts";
 import { checkQuote } from "../library/quote.ts";
-import { definitionOf, describeWhereItApplies, governedTermsUsedIn, membersOf, mentionsOf, provisionsUsingEach, termsUsedIn, type DefinedTerm, type GovernedTerm, type ReadingReport } from "../library/defined-terms.ts";
+import { definitionOf, describeWhereItApplies, governedTermsUsedIn, membersOf, mentionsOf, provisionsUsingEach, termsUsedIn, withoutDismissed, type DefinedTerm, type GovernedTerm, type ReadingReport } from "../library/defined-terms.ts";
 import { inferredOn, type Quoted } from "../library/inferred.ts";
 import { flagOf, heldWithIdentity, inTextOrder, isAddedNotApproved, referredToByOf, registerOf, registersOf, statusOf, wholeOf, type AddedNotApproved, type RegisterLine, type Referring } from "../library/served.ts";
 import { describeBill, describeLaterLaw, describeOfficial, describeStatus, formatPages, markOf, supersededBy, wordingNotApprovedBy, type TextStatus } from "../library/status.ts";
@@ -273,6 +273,11 @@ class AgentLibrary {
 
   isDismissed(shortName: string, fingerprint: string): boolean {
     return this.additions.isDismissed(shortName, fingerprint);
+  }
+
+  /** A body of law without the governed terms the lawyer dismissed (issue #169). */
+  shown(body: BuiltBodyOfLaw): BuiltBodyOfLaw {
+    return withoutDismissed(body, (fingerprint) => this.isDismissed(body.shortName, fingerprint));
   }
 
   noteOn(numbered: NumberedText): string | null {
@@ -622,8 +627,9 @@ class Answers {
    * not listed as using a term.
    */
   terms(shortName: string): CallToolResult {
-    const body = this.bodyNamed(shortName);
-    if (!body) return this.noBody(shortName);
+    const named = this.bodyNamed(shortName);
+    if (!named) return this.noBody(shortName);
+    const body = this.library.shown(named);
     const reading = this.library.readingOf(body.shortName);
     const using = provisionsUsingEach(body);
     const usedIn = (term: DefinedTerm | GovernedTerm) => (using.get(term) ?? []).filter((p) => this.withheld(body, p) === undefined).map((p) => formatAddress(p.address));
@@ -772,7 +778,9 @@ class Answers {
           return member && this.withheld(body, member) === undefined ? [member] : [];
         })
       : [];
-    const terms = [...new Set([numbered, ...members].flatMap((n) => termsUsedIn(body, n)))];
+    // A defined term inside a dismissed governed term's words is used there.
+    const shown = this.library.shown(body);
+    const terms = [...new Set([numbered, ...members].flatMap((n) => termsUsedIn(shown, n)))];
     return terms.flatMap((term) => this.definedTerm(body, term));
   }
 
@@ -808,7 +816,8 @@ class Answers {
    * is read from words not current, and no mention from a provision whose
    * words are not current.
    */
-  private governedReading(body: BuiltBodyOfLaw, numbered: NumberedText, superseded: boolean) {
+  private governedReading(wholeBody: BuiltBodyOfLaw, numbered: NumberedText, superseded: boolean) {
+    const body = this.library.shown(wholeBody);
     const current = (n: NumberedText) => this.withheld(body, n) === undefined;
     const members = membersOf(body, numbered).filter(current);
     const terms = superseded ? [] : [...new Set([numbered, ...members].flatMap((n) => governedTermsUsedIn(body, n)))];

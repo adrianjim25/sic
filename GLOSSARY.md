@@ -91,7 +91,7 @@ A word or phrase that a body of law itself gives a meaning to in a sentence, suc
 _Avoid_: keyword
 
 **Agent's reading**:
-What an agent says about a body of law's text beyond its definition, kept in a file of its own (`reading.json`), checked against the text at every build and never signed. It holds the defined terms, the governed terms, the sentences that look like a definition and define no term, and the concepts and implied meanings. The lawyer may dismiss a concept or an implied meaning; the dismissal is kept with the lawyer's additions.
+What an agent says about a body of law's text beyond its definition, kept in a file of its own (`reading.json`), checked against the text at every build and never signed. It holds the defined terms, the governed terms, the sentences that look like a definition and define no term, and the concepts and implied meanings. The lawyer may dismiss a governed term, a concept or an implied meaning, but never a defined term; the dismissal is kept with the lawyer's additions.
 _Avoid_: annotations, metadata, enrichment
 
 **Concept**:
