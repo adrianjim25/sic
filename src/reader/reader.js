@@ -316,6 +316,8 @@ const followPageCheck = async () => {
     }
     if (!answer.ok) return;
     section.outerHTML = await answer.text();
+    // Once the check ends, the page is opened again so its checklist counts the flagged pages too (issue #173).
+    if (!document.querySelector("section.page-check[data-running]") && document.querySelector("section.checklist")) location.reload();
   }
 };
 void followPageCheck();

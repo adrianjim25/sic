@@ -26,7 +26,7 @@ ${records
   .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(r.shortName)}${r.law === undefined ? " (could not be read)" : ""}</li>`)
   .join("\n")}
 </ul>`;
-  return renderPage("Review amendments", `${content}\n${renderDefinitionList(definitions)}`, registers, "", "", masthead);
+  return renderPage("Review amendments", `${content}\n${renderDefinitionList(definitions, masthead.bodies)}`, registers, "", "", masthead);
 }
 
 /** One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it. */

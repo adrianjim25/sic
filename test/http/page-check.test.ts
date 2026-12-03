@@ -45,6 +45,11 @@ function pageCheckOf(html: string): string {
   return /<section\b[^>]*class="page-check"[^>]*>[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
 }
 
+/** The checklist at the top of a review page, or "" when it has none. */
+function checklistOf(html: string): string {
+  return /<section\b[^>]*class="checklist"[^>]*>[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+}
+
 /** Opens the review page, then follows the page check's progress, as the page does, until it is no longer running. */
 async function finishedPageCheck(tool: RunningTool, shortName: string): Promise<{ first: string; section: string }> {
   const first = await (await fetch(new URL(REVIEW(shortName), tool.url))).text();
@@ -227,6 +232,10 @@ test("a flagged page can be marked as compared, and a mark made on another base 
   t.after(() => tool.stop());
   const { section } = await finishedPageCheck(tool, "plazas");
   assert.match(visibleText(section), /1 flagged page is still to be compared\./);
+  // The checklist counts the flagged pages as the page check does, and the register cannot be signed yet.
+  const before = checklistOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text());
+  assert.match(visibleText(before), /○ Pages to compare: 0 of 1 done\.\s+Page 2\s+○ Sign the amendment register, once the steps above are done\./);
+  assert.match(before, /<a href="#page-check-2">Page 2<\/a>/);
 
   // A write from anywhere but the Reader's own pages marks nothing.
   assert.equal((await markCompared(tool, section, 2, { "content-type": "application/x-www-form-urlencoded" })).status, 403);
@@ -240,6 +249,9 @@ test("a flagged page can be marked as compared, and a mark made on another base 
     [[2, true]],
   );
   assert.match(visibleText(after), /Every flagged page has been compared\./);
+  const ready = checklistOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text());
+  assert.match(visibleText(ready), /✓ Pages to compare: 1 of 1 done\.\s+Page 2\s*, compared\s+○ Sign the amendment register with your passphrase\./);
+  assert.match(ready, /<a href="#signing">Sign the amendment register<\/a>/);
 
   // A new compilation, signed, with the same scanned paragraph on page 2.
   const baseText = join(library, "bodies", "plazas", "texto.pdf");

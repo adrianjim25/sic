@@ -29,7 +29,7 @@ library/
     └── <short name>.md      the last trial build's report, for the agent; kept out of git, never read back
 ```
 
-It holds the Reglas de Procedimiento Civil (`rpc`), split from `sources/rpc/reglas-de-procedimiento-civil-marzo-2023.es.pdf`, under the amendment register `registers/rpc.json`.
+Each folder in `bodies/` is one body of law; its base PDF is in `sources/<short name>/`. A body of law is served only once its amendment register is in `registers/`: one without a register is held but not yet turned on, and the Reader sends the lawyer to its review page to finish (see the [README](../README.md#add-another-body-of-law)).
 
 ## Signed base PDFs
 

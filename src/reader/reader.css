@@ -882,3 +882,9 @@ body.panel-follows aside.side-panel { display: none; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+.definition-review .checklist { border-color: var(--accent); }
+.definition-review .checklist ol { list-style: none; padding-left: 0; font: 15px/1.6 var(--ui); }
+.definition-review .checklist li { margin: 6px 0; }
+.definition-review .checklist .tick { display: inline-block; width: 1.4em; }
+.definition-review .checklist li.done > .tick { color: var(--accent); }
+.definition-review .checklist ul.pages { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding-left: 1.4em; margin: 4px 0; }

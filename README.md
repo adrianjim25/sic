@@ -126,7 +126,21 @@ To disconnect: `claude mcp remove sic` or `codex mcp remove sic`.
 
 ## Add another body of law
 
-Ask Claude Code or Codex to "add a body of law" and give it the official PDF. The agent follows [the recipe](docs/agents/add-a-body-of-law.md): it writes only a description of how the PDF is laid out, never the law's words. You sign the PDF with `npm run passphrase -- sign <file>`, then review the layout on the Reader's review page (**Review amendments → Definitions to review**) and sign its amendment register there. Ask it to "read a body of law" and it follows [a second recipe](docs/agents/read-a-body-of-law.md) to list the words the law itself defines, in a file you never sign: the tool checks every item against the text.
+A new body of law stays hidden in the Reader until its amendment register is signed and the tool is started again. Until then, the Reader lists it as **Not yet turned on**, with a **Finish setting up** button. The steps, in order:
+
+1. **Put in the PDF.** Choose a short name for it: lowercase letters, digits and `-` (`lpau`, `ley-38`). It becomes every address of the law. Put the official PDF in `library/sources/<short name>/`.
+2. **Sign the PDF**, at a terminal. Compare the fingerprint it shows with the one you expect before you type the passphrase:
+
+   ```bash
+   npm run passphrase -- sign library/sources/<short name>/<file>.pdf
+   ```
+
+3. **Ask your agent to "add a body of law"**, naming the short name. Claude Code or Codex follows [the recipe](docs/agents/add-a-body-of-law.md): it writes only a description of how the PDF is laid out, never the law's words, and runs a trial build until it passes.
+4. **Open the law's review page**: **Review amendments → Definitions to review → Waiting to be turned on**, or **Finish setting up** in the Reader. A checklist at the top says what is done and what is left.
+5. **Compare each flagged page.** The page check reads every page of the PDF and flags those where it sees words the split does not have. Open each one from the checklist, compare it by eye, and press **I have compared page N**. These marks are kept only while the tool runs: if you stop it, mark the pages again.
+6. **Sign the amendment register** in the form at the foot of the review page, with your passphrase. Commit the register it writes.
+7. **Restart the tool** (`Ctrl+C`, then `npm start`). The law is now in the Reader.
+8. **Optionally, ask your agent to "read a body of law".** It follows [a second recipe](docs/agents/read-a-body-of-law.md) to list the words the law itself defines, in a file you never sign: the tool checks every item against the text.
 
 ## Where things are
 

@@ -273,13 +273,34 @@ test("a newly signed base PDF under an unchanged definition, whose layout gives 
   const before = await filesIn(library);
 
   const list = await (await fetch(new URL("/review", tool.url))).text();
-  assert.match(list, /<a href="\/definition-review\/plazas">plazas<\/a>/, "the list of things to review offers plazas");
+  assert.match(list, /<a href="\/definition-review\/plazas">Reglamento de Plazas de Villa Inventada<\/a>/, "the list of things to review offers plazas");
   const html = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
 
   assert.match(visibleText(sectionOf(html, "trial")), /Its base text is new\. texto\.pdf is not the base text that the amendment register \(no\. 1/);
   assert.ok(linesTakenBy(html, "Running header").includes(`Page 2, line 4: ${TAKEN}`), html);
   // Like every page of the Reader, it writes nothing.
   assert.deepEqual(await filesIn(library), before);
+});
+
+/** The bodies of law /review lists under the heading given, by their visible titles. */
+function definitionsUnder(html: string, heading: string): string[] {
+  const group = new RegExp(`<h3>${heading}</h3>[\\s\\S]*?<ul class="definitions">([\\s\\S]*?)</ul>`).exec(html)?.[1] ?? "";
+  return [...group.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => visibleText(m[1]));
+}
+
+test("/review lists a body of law with no register apart from those already turned on, and only its review page opens with the checklist", async (t) => {
+  const tool = await startTool(await copyWithUnregisteredPlazas());
+  t.after(() => tool.stop());
+
+  const list = await (await fetch(new URL("/review", tool.url))).text();
+  assert.deepEqual(definitionsUnder(list, "Waiting to be turned on"), ["Reglamento de Plazas de Villa Inventada"]);
+  assert.deepEqual(definitionsUnder(list, "Turned on, can be signed again"), ["Ley de Huertos Comunitarios de Villa Inventada", "Reglamento de Riego de los Huertos de Villa Inventada"]);
+
+  const checklist = visibleText(sectionOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text(), "checklist"));
+  assert.match(checklist, /^To turn on Reglamento de Plazas de Villa Inventada/);
+  assert.match(checklist, /✓ Base PDF signed\.\s+✓ Trial build passed\./);
+  assert.match(checklist, /○ Restart the tool: Ctrl\+C, then npm start\s*\./);
+  assert.equal(sectionOf(await (await fetch(new URL(REVIEW("huertos"), tool.url))).text(), "checklist"), "");
 });
 
 test("a body of law the library does not hold has no review page", async (t) => {
