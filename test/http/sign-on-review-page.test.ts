@@ -114,12 +114,12 @@ test("a definition edited after the page was shown, whose changed rule sets a li
   const tool = await startTool(library);
   t.after(() => tool.stop());
   const { page } = await openUntilChecked(tool);
-  assert.match(visibleText(page), /Trial build: passed\./);
+  assert.match(visibleText(page), /Trial build Passed/);
 
   // The rule now also takes "Reglamento de Plazas: en verano abren a las cinco.", and the trial build still passes.
   await changeDefinition(join(library, "bodies", "plazas", "definition.json"), headerRule("^Reglamento de Plazas"));
   const changed = await (await fetch(new URL(REVIEW, tool.url))).text();
-  assert.match(visibleText(changed), /Trial build: passed\./);
+  assert.match(visibleText(changed), /Trial build Passed/);
   assert.ok(visibleText(changed).includes(`Page 2, line 4: ${TAKEN}`), "the changed rule takes Artículo 2's last line");
 
   const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
@@ -215,7 +215,7 @@ test("signing is refused when the trial build fails, and nothing is signed", asy
   const tool = await startTool(library);
   t.after(() => tool.stop());
   const { page } = await openUntilChecked(tool);
-  assert.match(visibleText(page), /Trial build: failed\./);
+  assert.match(visibleText(page), /Trial build Failed/);
   assert.doesNotMatch(page, /class="sign"/, "the page offers no signing while the trial build fails");
   // The form as it would be, with the fingerprints of the files as they stand.
   const [definition, pdf] = [await sha256(join(library, "bodies", "plazas", "definition.json")), await sha256(join(library, "bodies", "plazas", "texto.pdf"))];

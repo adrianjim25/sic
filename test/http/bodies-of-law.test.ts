@@ -84,7 +84,8 @@ test("the Reader opens on the first body of law, and its page holds only that bo
   assert.deepEqual(cardsOn(riego).slice(0, 3), ["riego 1", "riego 2.1", "riego 2.2"]);
   assert.ok(cardsOn(riego).every((address) => address.startsWith("riego ")), "only riego's cards");
   const riegoOpening = openingOf(riego);
-  assert.ok(riegoOpening.includes(`${RIEGO} Source Reglamento de Riego de los Huertos de Villa Inventada, 2025`), riegoOpening);
+  // Its one line, then the detail behind "More".
+  assert.ok(riegoOpening.startsWith(`${RIEGO} Served Amendment register no. 1, signed 2026-11-28 · no law entered · official, its publisher says More Source Reglamento de Riego de los Huertos de Villa Inventada, 2025`), riegoOpening);
   assert.ok(riegoOpening.includes("Official The publisher says it is official: “Texto oficial publicado por la Junta.”"), riegoOpening);
 });
 

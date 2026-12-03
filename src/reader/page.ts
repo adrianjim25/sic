@@ -163,9 +163,8 @@ export function renderReaderPage(
     shownBody = renderNotServed(report);
   }
   const rail = checkReport.bodiesOfLaw.length > 0 ? `${renderRail(build, served, shortName, first)}\n` : "";
-  const keys = `<p class="keys">Keys: <kbd>j</kbd> next provision, <kbd>k</kbd> previous, <kbd>g</kbd> go to a number, <kbd>/</kbd> search.</p>\n`;
   // The peeks are rendered last: rendering the cards is what finds the provisions they show.
-  const content = `${rail}${links.renderSuggestionsWaiting(served)}${keys}${shownBody}`;
+  const content = `${rail}${links.renderSuggestionsWaiting(served)}${shownBody}`;
   // The side panel follows the provision in focus: the Reader's script fills it from that card's own panel.
   const sidePanel = `<aside id="side-panel" class="side-panel-following" aria-label="Side panel: the provision in focus" hidden></aside>`;
   return renderPage("Reader", content, registersOf(build), "", `${sidePanel}\n${links.renderPeeks()}`, mastheadOf(build, shortName));
@@ -406,7 +405,7 @@ export function cardHref(address: Address, first: string | undefined, fields: [s
  * The rail: every body of law the Library holds, each a link to its page, one
  * whose text is not served with the reason; and under the one being read, a
  * link to its terms page and its outermost units of structure, such as the Rules' chapters, each a link to
- * its heading.
+ * its heading. The keys hint sits at its foot.
  */
 function renderRail({ checkReport }: LibraryBuild, served: BuiltBodyOfLaw[], reading: string | undefined, first: string | undefined): string {
   const items = checkReport.bodiesOfLaw.map((report) => {
@@ -417,7 +416,8 @@ function renderRail({ checkReport }: LibraryBuild, served: BuiltBodyOfLaw[], rea
     const chapters = body && current ? `\n<a class="rail-terms button" href="${escapeHtml(termsHref(body.shortName))}">Terms</a>\n${renderChapters(body)}` : "";
     return `<li class="rail-body${current ? " current" : ""}">${name}${note}${chapters}</li>`;
   });
-  return `<nav class="rail" aria-label="Bodies of law and chapters">\n<ul>\n${items.join("\n")}\n</ul>\n</nav>`;
+  const keys = `<p class="keys">Keys: <kbd>j</kbd> next provision, <kbd>k</kbd> previous, <kbd>g</kbd> go to a number, <kbd>/</kbd> search.</p>`;
+  return `<nav class="rail" aria-label="Bodies of law and chapters">\n<ul>\n${items.join("\n")}\n</ul>\n${keys}\n</nav>`;
 }
 
 /** A body of law's outermost units of structure, each a link to its heading on its page. */
@@ -573,6 +573,8 @@ export interface Masthead {
   bodies: { shortName: string; title: string; served: boolean }[];
   /** The short name of the body a search covered, or "all". */
   searchedIn?: string;
+  /** Whether the page is one of the review pages, which the masthead's Review link then marks. */
+  review?: boolean;
 }
 
 /**
@@ -607,7 +609,7 @@ export function renderPage(place: string, content: string, registers: RegisterLi
 ${masthead ? renderPicker(masthead) : ""}
 <form class="jump" action="/jump" method="get" role="search"><label>Go to <input name="to" size="8" placeholder="52.2" autocomplete="off"></label>${reading}<button type="submit">Go</button></form>
 <form class="search" action="/search" method="get" role="search"><label>Search <input type="search" name="q" value="${escapeHtml(searched)}" placeholder="apelación" autocomplete="off"></label>${scope}<button type="submit">Search</button></form>
-<a class="review-link button" href="/review">Review amendments</a>
+<a class="review-link button" href="/review"${masthead?.review ? ` aria-current="page"` : ""}>Review</a>
 ${renderRegisters(registers)}
 </header>
 <main>
@@ -677,13 +679,19 @@ function renderBodyOfLaw(
 ): string {
   const parts: string[] = [`<section class="body-of-law" data-body-of-law="${escapeHtml(body.shortName)}">`];
   parts.push(`<h1>${escapeHtml(body.title)}</h1>`);
+  // One line of what the text rests on; the rest behind "More". What asks for the lawyer's attention stays in view.
+  const watched = renderWatch(watch, watchRunning);
+  parts.push(renderSummaryLine(body, registerLine));
+  parts.push(`<details class="more"><summary>More</summary>`);
   parts.push(renderOpening(body, registerLine));
-  const referredToAsWhole = links.renderReferredToAsWhole(body.shortName);
-  if (referredToAsWhole !== "") parts.push(referredToAsWhole);
   parts.push(
     `<p class="check passed">Mechanical check passed on <time datetime="${escapeHtml(check.on)}">${escapeHtml(check.on)}</time>: every word of the base text is in the Library once, in order, as a second reading of it finds them.</p>`,
   );
-  parts.push(renderWatch(watch, watchRunning));
+  parts.push(watched.detail);
+  parts.push(`</details>`);
+  if (watched.attention !== "") parts.push(watched.attention);
+  const referredToAsWhole = links.renderReferredToAsWhole(body.shortName);
+  if (referredToAsWhole !== "") parts.push(referredToAsWhole);
   if (readingLeftOut > 0) {
     const items = readingLeftOut === 1 ? "1 concept or implied meaning of the agent's reading does not match" : `${readingLeftOut} concepts and implied meanings of the agent's reading do not match`;
     parts.push(`<p class="reading-left-out" role="status">${items} the text, and ${readingLeftOut === 1 ? "is" : "are"} not shown. The check report says why. Run the reading recipe again (docs/agents/read-a-body-of-law.md).</p>`);
@@ -757,6 +765,21 @@ ${line("Publisher's statement of how current it is", `“${escapeHtml(upToDate)}
 ${line("Official", escapeHtml(describeOfficial(official)))}
 ${registerLine}
 </dl>`;
+}
+
+/** The opening's one line: that the text is served, its amendment register, and whether its publisher calls it official. */
+function renderSummaryLine(body: BuiltBodyOfLaw, register: RegisterLine | undefined): string {
+  const { says } = body.baseText.official;
+  const facts = [
+    ...(register
+      ? [
+          `Amendment register no. ${register.number}, signed <time datetime="${escapeHtml(register.signedOn)}">${escapeHtml(register.signedOn)}</time>`,
+          register.latestLaw === undefined ? "no law entered" : `latest law ${escapeHtml(register.latestLaw)}`,
+        ]
+      : []),
+    says === "official" ? "official, its publisher says" : says === "not official" ? "not official, its publisher says" : "its publisher does not say whether it is official",
+  ];
+  return `<p class="summary-line"><span class="chip served">Served</span> <span>${facts.join(" · ")}</span></p>`;
 }
 
 function renderStructureHeading(body: BuiltBodyOfLaw, unit: StructureUnit, depth: number): string {
@@ -1048,8 +1071,10 @@ function renderFileProblems(problems: FileProblems | undefined, file: string, en
  * the notices of new measures whose title names the body of law; and anything
  * in the watch's file that could not be used (issue #27).
  */
-function renderWatch(watch: BodyOfLawWatch | undefined, running: boolean): string {
+function renderWatch(watch: BodyOfLawWatch | undefined, running: boolean): { detail: string; attention: string } {
   const checked = watch?.amendmentsCheckedThrough;
+  // What asks for the lawyer's attention is kept apart, so it is never folded behind the opening's "More".
+  const attention: string[] = [];
   const lines = [
     checked === undefined
       ? `<p class="watch">No check of the legislature's record for amendments is recorded.</p>`
@@ -1059,7 +1084,7 @@ function renderWatch(watch: BodyOfLawWatch | undefined, running: boolean): strin
   if (running) {
     lines.push(`<p class="watch-running">The amendment watch is checking the legislature's record now. Reload the page in a moment to see what it found.</p>`);
   } else if (last?.failed !== undefined) {
-    lines.push(
+    attention.push(
       `<p class="problem watch-failed">The last check of the legislature's record, at ${renderMoment(last.at)}, failed: ${escapeHtml(last.failed)} The “checked through” date was left where it was.</p>`,
     );
   } else if (last !== undefined) {
@@ -1067,11 +1092,11 @@ function renderWatch(watch: BodyOfLawWatch | undefined, running: boolean): strin
   }
   lines.push(`<form class="check-now" method="post" action="/watch/check"><button type="submit">Check now</button></form>`);
   if (watch?.unreadable !== undefined) {
-    lines.push(`<p class="problem">The amendment watch's file for this body of law could not be read: ${escapeHtml(watch.unreadable)} No bill awaiting signature is shown.</p>`);
+    attention.push(`<p class="problem">The amendment watch's file for this body of law could not be read: ${escapeHtml(watch.unreadable)} No bill awaiting signature is shown.</p>`);
   }
-  for (const problem of watch?.problems ?? []) lines.push(`<p class="problem">${escapeHtml(problem)}</p>`);
-  if ((watch?.notices.length ?? 0) > 0) lines.push(renderNotices(watch?.notices ?? []));
-  return lines.join("\n");
+  for (const problem of watch?.problems ?? []) attention.push(`<p class="problem">${escapeHtml(problem)}</p>`);
+  if ((watch?.notices.length ?? 0) > 0) attention.push(renderNotices(watch?.notices ?? []));
+  return { detail: lines.join("\n"), attention: attention.join("\n") };
 }
 
 /** A moment the watch recorded, as this computer's date and time, with the moment itself for machines. */

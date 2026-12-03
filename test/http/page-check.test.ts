@@ -97,7 +97,7 @@ test("a page that carries a scanned paragraph under a running header that is rea
 
   const { first, section } = await finishedPageCheck(tool, "plazas");
 
-  assert.match(visibleText(first), /Trial build: passed\./);
+  assert.match(visibleText(first), /Trial build Passed/);
   assert.match(visibleText(pageCheckOf(first)), /Page check: 0 of 3 pages read\./);
   assert.match(visibleText(section), /Page check: finished\. 3 pages read; 1 flagged\./);
   const flagged = flaggedPages(section);
@@ -125,7 +125,7 @@ test("a page with lettering drawn as shapes beside ordinary text passes the tria
 
   const { first, section } = await finishedPageCheck(tool, "plazas");
 
-  assert.match(visibleText(first), /Trial build: passed\./);
+  assert.match(visibleText(first), /Trial build Passed/);
   const flagged = flaggedPages(section);
   assert.deepEqual(
     flagged.map(({ page }) => page),
@@ -352,7 +352,7 @@ for (const { missing, tesseract, says, english } of [
     const html = await review.text();
     assert.match(visibleText(pageCheckOf(html)), says);
     assert.doesNotMatch(pageCheckOf(html), /data-running/);
-    assert.match(visibleText(html), /Trial build: passed\./);
+    assert.match(visibleText(html), /Trial build Passed/);
     const reader = await fetch(new URL("/", tool.url));
     assert.equal(reader.status, 200);
     assert.match(await reader.text(), /class="provision/);

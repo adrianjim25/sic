@@ -29,22 +29,26 @@ function pageImagePathOf(shortName: string, sha256: string, page: number): strin
   return `${definitionReviewPathOf(shortName)}/page/${page}.png?pdf=${sha256}`;
 }
 
+/** The chip that says whether a body of law's text is served. */
+function servedChip(served: boolean): string {
+  return served ? `<span class="chip served">Served</span>` : `<span class="chip">Not turned on</span>`;
+}
+
+/** One line, with the detail behind "More". */
+function more(line: string, detail: string): string {
+  return `<p class="summary-line">${line}</p>\n<details class="more"><summary>More</summary>\n${detail}\n</details>`;
+}
+
 /**
  * The list of bodies of law whose definition the review page is offered for,
- * by title: those not yet served apart from those whose register can be signed again.
+ * by title, each with its chip: those not yet served first, then those whose register can be signed again.
  */
 export function renderDefinitionList(shortNames: string[], bodies: Masthead["bodies"]): string {
   if (shortNames.length === 0) return "";
-  const item = (shortName: string) =>
-    `<li><a href="${escapeHtml(definitionReviewPathOf(shortName))}">${escapeHtml(bodies.find((b) => b.shortName === shortName)?.title ?? shortName)}</a></li>`;
-  const group = (heading: string, about: string, names: string[]) =>
-    names.length === 0 ? "" : `\n<h3>${heading}</h3>\n<p>${about}</p>\n<ul class="definitions">\n${names.map(item).join("\n")}\n</ul>`;
   const served = (shortName: string) => bodies.some((b) => b.shortName === shortName && b.served);
-  return `<h2>Definitions to review</h2>${group(
-    "Waiting to be turned on",
-    "No text of these is served yet. Open one to see what is left to do before you can read it.",
-    shortNames.filter((n) => !served(n)),
-  )}${group("Turned on, can be signed again", "These are served. Open one to check its split against the PDF and sign its register again.", shortNames.filter(served))}`;
+  const item = (shortName: string) =>
+    `<li><a href="${escapeHtml(definitionReviewPathOf(shortName))}">${escapeHtml(bodies.find((b) => b.shortName === shortName)?.title ?? shortName)}</a> ${servedChip(served(shortName))}</li>`;
+  return `<h2>Bodies of law</h2>\n<ul class="definitions">\n${[...shortNames.filter((n) => !served(n)), ...shortNames.filter(served)].map(item).join("\n")}\n</ul>`;
 }
 
 /** Where a running page check's progress is read, as its section alone. */
@@ -77,10 +81,14 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
   const { shortName, trial } = review;
   const report = trial.report;
   const body = masthead.bodies.find((b) => b.shortName === shortName);
+  // A body of law already served is being signed again, not turned on.
+  const checklist = body?.served === false ? renderChecklist(review, pageCheck) : undefined;
+  const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${servedChip(body?.served === true)}</div>
+<p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>`;
   const sections = [
-    // A body of law already served is being signed again, not turned on.
-    ...(body?.served === false ? [renderChecklist(review, body.title, pageCheck)] : []),
-    renderTrial(review, body?.title ?? shortName),
+    head,
+    ...(checklist ? [checklist.section] : []),
+    renderTrial(review),
     renderHeadings(review),
     renderSetAside(report),
     renderNotes(review),
@@ -91,22 +99,24 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
     renderRegister(review),
     renderSigning(review),
   ];
-  return renderPage(`Review the definition of ${body?.title ?? shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", masthead);
+  return renderPage(`Review the definition of ${body?.title ?? shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", { ...masthead, review: true });
 }
 
 /**
  * What is left to turn on a body of law the Library holds but does not serve
  * (issue #173): each step done or not, the page check's counts as its section
- * shows them, and a link to where each step is done.
+ * shows them, and a link to where each step is done; and, for the page's one
+ * line, how many steps are done and which is next.
  */
-function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderReview, title: string, pageCheck: PageCheckOnPage): string {
-  const step = (done: boolean, html: string) => `<li class="${done ? "done" : "to-do"}"><span class="tick" aria-hidden="true">${done ? "✓" : "○"}</span> ${html}</li>`;
+function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderReview, pageCheck: PageCheckOnPage): { summary: string; section: string } {
   const state = pageCheck.kind === "state" ? pageCheck.state : undefined;
   let pagesDone = !baseText?.isPdf && baseText !== undefined;
+  let comparing = "wait for the page check";
   let pages = baseText?.isPdf === false ? "Pages to compare: none, as the base text is not a PDF." : `Pages to compare: <a href="#page-check">the page check</a> has not finished.`;
   if (state?.kind === "finished") {
     const done = state.flagged.filter(({ page }) => state.compared.has(page)).length;
     pagesDone = done === state.flagged.length;
+    comparing = `compare ${state.flagged.length - done === 1 ? "1 flagged page" : `${state.flagged.length - done} flagged pages`}`;
     const links = state.flagged.map(({ page }) => `<li><a href="#${flaggedPageAnchorOf(page)}">Page ${page}</a>${state.compared.has(page) ? ", compared" : ""}</li>`);
     pages = state.flagged.length === 0 ? "Pages to compare: none flagged." : `Pages to compare: ${done} of ${state.flagged.length} done.\n<ul class="pages">\n${links.join("\n")}\n</ul>`;
   } else if (state?.kind === "running") pages = `Pages to compare: <a href="#page-check">the page check</a> is still reading the PDF.`;
@@ -116,17 +126,30 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
     : ready
       ? `<a href="#signing">Sign the amendment register</a> with your passphrase.`
       : "Sign the amendment register, once the steps above are done.";
-  return `<section class="checklist">
-<h2>To turn on ${escapeHtml(title)}</h2>
-<p>No text of it is served until its amendment register is signed and the tool is started again.</p>
+  // Each step: whether it is done, what the list says of it, and what the page's one line calls it when it is next.
+  const steps: [done: boolean, html: string, next: string][] = [
+    [
+      baseText !== undefined,
+      baseText !== undefined ? "Base PDF signed." : "Sign the base PDF at a terminal: <code>npm run passphrase -- sign &lt;the PDF&gt;</code>. Until its signature verifies, nothing below can be done.",
+      "sign the base PDF",
+    ],
+    [trial.passed, `Trial build ${trial.passed ? "passed." : `failed: see <a href="#trial">the trial build</a>.`}`, "fix the trial build"],
+    [pagesDone, pages, comparing],
+    [registerSigned, sign, "sign the amendment register"],
+    [false, "Restart the tool: Ctrl+C, then <code>npm start</code>.", "restart the tool"],
+  ];
+  const done = steps.filter(([isDone]) => isDone).length;
+  const next = steps.find(([isDone]) => !isDone)?.[2];
+  return {
+    summary: `${done} of ${steps.length} steps done. Next: ${next}.`,
+    section: `<section class="checklist">
+<h2>To turn it on</h2>
+<progress value="${done}" max="${steps.length}">${done} of ${steps.length}</progress>
 <ol>
-${step(baseText !== undefined, baseText !== undefined ? "Base PDF signed." : "Sign the base PDF at a terminal: <code>npm run passphrase -- sign &lt;the PDF&gt;</code>. Until its signature verifies, nothing below can be done.")}
-${step(trial.passed, `Trial build ${trial.passed ? "passed." : `failed: see <a href="#trial">the trial build</a>.`}`)}
-${step(pagesDone, pages)}
-${step(registerSigned, sign)}
-${step(false, "Restart the tool: Ctrl+C, then <code>npm start</code>.")}
+${steps.map(([isDone, html]) => `<li class="${isDone ? "done" : "to-do"}"><span class="tick" aria-hidden="true">${isDone ? "✓" : "○"}</span> ${html}</li>`).join("\n")}
 </ol>
-</section>`;
+</section>`,
+  };
 }
 
 /** A list under its heading, each item in full, or "None." */
@@ -135,17 +158,19 @@ function list(heading: string, items: string[]): string {
   return `<h3>${heading}</h3>\n${shown}`;
 }
 
-function renderTrial({ trial, offeredBecause }: DefinitionUnderReview, title: string): string {
+function renderTrial({ trial, offeredBecause }: DefinitionUnderReview): string {
   const failures =
     trial.failures.length === 0 ? "" : `\n<ul class="failures">\n${trial.failures.map((failure) => `<li>${escapeHtml(describeFailure(failure))}</li>`).join("\n")}\n</ul>`;
   return `<section class="trial" id="trial">
-<h2>Trial build of ${escapeHtml(title)}</h2>
-<p class="${trial.passed ? "approved" : "problem"}">Trial build: ${trial.passed ? "passed" : "failed"}.</p>${failures}
-<p class="not-library">Run again now, when this page was opened. It vouches for nothing and serves nothing; nothing on this page is in the Library.</p>
+<h2>Trial build ${trial.passed ? `<span class="chip served">Passed</span>` : `<span class="chip flagged">Failed</span>`}</h2>${failures}
+${more(
+  "A fresh run of the split, made when this page opened. It serves nothing.",
+  `<p class="not-library">Run again now, when this page was opened. It vouches for nothing and serves nothing; nothing on this page is in the Library.</p>
 <p>This page is offered because:</p>
 <ul class="offered">
 ${offeredBecause.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("\n")}
-</ul>
+</ul>`,
+)}
 </section>`;
 }
 
@@ -164,7 +189,7 @@ function renderHeadings({ shortName, trial, baseText }: DefinitionUnderReview): 
   };
   return `<section class="headings">
 <h2>Headings found</h2>
-<p>${note}</p>
+${more(`${headings.length === 1 ? "1 heading" : `${headings.length} headings`}, in order, each with its page.`, `<p>${note}</p>`)}
 <ol class="headings">
 ${headings.map(item).join("\n")}
 </ol>
@@ -186,7 +211,7 @@ ${taken.length === 0 ? "" : `<ul class="lines">\n${taken.map(({ page, line, word
   );
   return `<section class="set-aside">
 <h2>Lines set aside</h2>
-<p>Every line a declared rule set aside, in full, under the rule that took it. These lines are in neither reading, so the mechanical check cannot see a word of the law among them: read each one.</p>
+${more("Lines a declared rule left out of the text. Read each one.", `<p>Every line a declared rule set aside, in full, under the rule that took it. These lines are in neither reading, so the mechanical check cannot see a word of the law among them: read each one.</p>`)}
 ${rules.length === 0 ? `<p class="nothing-found">No declared rule sets lines aside.</p>` : groups.join("\n")}
 </section>`;
 }
@@ -211,17 +236,20 @@ ${list("Compiler's notes found inside provisions", inText.map(({ address, page, 
  * machine-read and shown for comparison only.
  */
 export function renderPageCheck(shortName: string, pdf: { sha256: string; isPdf: boolean } | undefined, pageCheck: PageCheckOnPage): string {
-  const intro = `<h2>Page check</h2>
-<p>OCR reads every page of the base PDF, and each page where it sees wording that the page's reading does not have at that place is flagged. Compare each flagged page with its reading by eye, then mark it as compared.</p>
-<p class="not-library">OCR's words are machine-read, for comparison only: they are never the Library's text, never served or given to an agent, and nothing here is kept once the tool stops.</p>`;
-  const saying = (className: string, words: string) => `<section class="page-check" id="page-check">\n${intro}\n<p class="${className}">${escapeHtml(words)}</p>\n</section>`;
+  const intro = (chip = "") => `<h2>Page check${chip}</h2>
+${more(
+  "OCR reads every page of the base PDF and flags those to compare with their reading by eye.",
+  `<p>OCR reads every page of the base PDF, and each page where it sees wording that the page's reading does not have at that place is flagged. Compare each flagged page with its reading by eye, then mark it as compared.</p>
+<p class="not-library">OCR's words are machine-read, for comparison only: they are never the Library's text, never served or given to an agent, and nothing here is kept once the tool stops.</p>`,
+)}`;
+  const saying = (className: string, words: string) => `<section class="page-check" id="page-check">\n${intro()}\n<p class="${className}">${escapeHtml(words)}</p>\n</section>`;
   if (!pdf?.isPdf) return saying("nothing-found", pdf ? "The base text is not a PDF, so it has no pages to check." : "The page check runs once the base PDF's signature verifies.");
   if (pageCheck.kind === "none") return saying("problem", pageCheck.why);
   const { state } = pageCheck;
   if (state.kind === "cannot run") return saying("problem", state.problem);
   if (state.kind === "running") {
     return `<section class="page-check" id="page-check" data-running data-progress="${escapeHtml(pageCheckProgressPathOf(shortName, pdf.sha256))}">
-${intro}
+${intro()}
 <p class="progress">Page check: ${state.read} of ${state.pages} ${state.pages === 1 ? "page" : "pages"} read.</p>
 <p class="label">This part of the page follows the check as it runs. Without the page's script, open the page again to see it.</p>
 </section>`;
@@ -234,8 +262,9 @@ ${intro}
       : toCompare === 0
         ? `\n<p class="approved">Every flagged page has been compared.</p>`
         : `\n<p class="problem">${toCompare === 1 ? "1 flagged page is" : `${toCompare} flagged pages are`} still to be compared.</p>`;
+  const chip = flagged.length === 0 ? "" : toCompare === 0 ? ` <span class="chip served">Compared</span>` : ` <span class="chip flagged">${toCompare} flagged</span>`;
   return `<section class="page-check" id="page-check">
-${intro}
+${intro(chip)}
 <p class="progress">Page check: finished. ${pages} ${pages === 1 ? "page" : "pages"} read; ${flagged.length === 0 ? "none" : flagged.length} flagged.</p>${standing}
 ${flagged.map((page) => renderFlaggedPage(shortName, { file: state.file, sha256: pdf.sha256 }, page, compared.has(page.page))).join("\n")}
 </section>`;
@@ -247,10 +276,10 @@ function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: strin
     ? `<p class="label">${escapeHtml(whole)}</p>`
     : `<p class="label">Marked: the words OCR sees that the reading does not have at that place.</p>`;
   const mark = compared
-    ? `<p class="compared">Compared.</p>`
+    ? ""
     : `<form method="post" action="${escapeHtml(pageComparedPathOf(shortName))}"><input type="hidden" name="pdf" value="${escapeHtml(pdf.sha256)}"><input type="hidden" name="page" value="${page}"><button type="submit">I have compared page ${page}</button></form>`;
   return `<article class="flagged-page" id="${flaggedPageAnchorOf(page)}" data-page="${page}"${compared ? " data-compared" : ""}>
-<h3>Page ${page}</h3>
+<h3>Page ${page} ${compared ? `<span class="chip served">Compared</span>` : `<span class="chip flagged">Flagged</span>`}</h3>
 <div class="beside">
 <img loading="lazy" src="${escapeHtml(pageImagePathOf(shortName, pdf.sha256, page))}" alt="Page ${page} of ${escapeHtml(pdf.file)}">
 <div>
@@ -315,7 +344,10 @@ ${heading}
   const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   return `<section class="signing" id="signing">
 ${heading}
-<p>Signing vouches for the register above, with the definition and the base text by the fingerprints under "What was reviewed". It is accepted only once the page check has finished and every flagged page is marked as compared. The body of law is served when the tool is next started.</p>
+${more(
+  "Signing vouches for the register, the definition and the base text shown above.",
+  `<p>Signing vouches for the register above, with the definition and the base text by the fingerprints under "What was reviewed". It is accepted only once the page check has finished and every flagged page is marked as compared. The body of law is served when the tool is next started.</p>`,
+)}
 <form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
 ${hidden("definition", definitionSha256)}
 ${hidden("pdf", baseText.sha256)}
@@ -335,7 +367,7 @@ export function renderSigningAnswer(shortName: string, outcome: { signed: boolea
     registers,
     "",
     "",
-    masthead,
+    { ...masthead, review: true },
   );
 }
 
