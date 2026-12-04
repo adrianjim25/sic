@@ -11,6 +11,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
+import { sweepForDefinitions } from "../../src/library/defined-terms.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { formatBaseTextReport } from "../../src/library/outputs.ts";
 import { formatTrialReport, trialBuild } from "../../src/library/trial.ts";
@@ -118,6 +119,21 @@ test("a defining sentence the reading explains, in its exact words, is not liste
   const build = await buildLibrary(library);
   assert.deepEqual(reportOf(build, "huertos").reading?.unaccounted, []);
   assert.deepEqual(reportOf(build, "huertos").reading?.problems, []);
+});
+
+test("a sentence that says a term is \"definido como\" (or \"defined as\") is listed until it is declared or explained (issue #185)", async () => {
+  const huertos = servedIn(await buildLibrary(await copyOfFixture()), "huertos");
+  const words = "Para fines de esta Ley, el huerto, definido como un terreno público que la Junta asigna, se cultiva en común.";
+  const english = "For this Act, a garden, defined as public land the Board assigns, is tilled in common.";
+  const withWords = (text: string) => ({ ...huertos, provisions: huertos.provisions.map((p) => (p.identity.numberOnEntry === "3" ? { ...p, text: [{ depth: 0, words: text }] } : p)) });
+  const listed = (text: string) => [{ provision: "huertos 3", words: text }];
+  // Not declared: listed, in either language.
+  assert.deepEqual(sweepForDefinitions({ ...withWords(words), definedTerms: [] }, "es", []).unaccounted, listed(words));
+  assert.deepEqual(sweepForDefinitions({ ...withWords(english), definedTerms: [] }, "en", []).unaccounted, listed(english));
+  // Declared: the reading's "huerto", defined in Artículo 3, accounts for it.
+  assert.deepEqual(sweepForDefinitions(withWords(words), "es", []).unaccounted, []);
+  // Explained in notDefinitions.
+  assert.deepEqual(sweepForDefinitions({ ...withWords(words), definedTerms: [] }, "es", [{ provision: "3", words, reason: "Explained for the test." }]).unaccounted, []);
 });
 
 test("an explanation whose words are not a sentence a defining phrase matches in its provision is left out and reported, and the sentence stays listed", async () => {

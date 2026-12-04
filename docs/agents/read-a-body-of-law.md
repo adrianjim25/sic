@@ -107,7 +107,7 @@ In the report, under "The agent's reading", "Defined terms" and "Governed terms"
 - **Each term kept**, with the number of provisions that use it. A count far larger than you expect means a form is an ordinary word; a count of 1 for a term that applies to the body of law means a form is missing.
 - **Each item left out**, with the reason: a provision that does not exist, an inciso the provision does not have, a defining or governing provision whose words do not use the term. Correct each.
 - **Concepts and implied meanings kept, and each one left out**, with the reason: a provision that does not exist, or a quote that is not in its words. Correct each.
-- **Sentences that look like definitions and are not declared.** The tool searches the text for the strong defining phrases of its language ("significa", "se denomina", "el término “", "la palabra", "la frase", "según se usa"; in English "means", "shall mean", "the term “", "as used in"). Each sentence listed is one of two things:
+- **Sentences that look like definitions and are not declared.** The tool searches the text for the strong defining phrases of its language ("significa", "se denomina", "el término “", "la palabra", "la frase", "según se usa", "definido como" and its forms; in English "means", "shall mean", "the term “", "as used in", "defined as"). Each sentence listed is one of two things:
   - a definition you missed: declare its term;
   - not a definition: add it to `notDefinitions` with its `provision` (the number), its `words` copied from the report exactly, and a one-line `reason` that says what the sentence does instead.
 

@@ -315,8 +315,8 @@ export function titlesUsedElsewhere(body: BuiltBodyOfLaw): { address: string; ti
  * nothing.
  */
 const DEFINING_PHRASES: Record<Language, RegExp> = {
-  es: /(?<![\p{L}\p{N}])(?:(?:significa|se\s+denomina(?:n|rán?)?|la\s+palabra|la\s+frase|según\s+se\s+usa)(?![\p{L}\p{N}])|el\s+término\s+["“”„‟«»])/iu,
-  en: /(?<![\p{L}\p{N}])(?:(?:shall\s+mean|means|as\s+used\s+in)(?![\p{L}\p{N}])|the\s+term\s+["“”„‟«»])/iu,
+  es: /(?<![\p{L}\p{N}])(?:(?:significa|se\s+denomina(?:n|rán?)?|la\s+palabra|la\s+frase|según\s+se\s+usa|definid[ao]s?\s+como)(?![\p{L}\p{N}])|el\s+término\s+["“”„‟«»])/iu,
+  en: /(?<![\p{L}\p{N}])(?:(?:shall\s+mean|means|as\s+used\s+in|defined\s+as)(?![\p{L}\p{N}])|the\s+term\s+["“”„‟«»])/iu,
 };
 
 // shortcut: a sentence ends at a full stop before a capital, so an abbreviation ("Art. V") cuts one in two; the
