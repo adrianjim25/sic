@@ -218,6 +218,59 @@
           ]
         },
         {
+          "fingerprint": "74f3983eb48ad89dfb33dceefa8709c2a5952d090e9d394412b18bb3f0c10c1c",
+          "term": "injunction",
+          "forms": [
+            "injunction",
+            "Injunction",
+            "injunctions"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "57",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "fingerprint": "7f3efe3cda86a4e994c32b2b7cc4be9af088124c08e78dd7ab7dd9caaafc6469",
+          "term": "emplazamiento",
+          "forms": [
+            "emplazamiento",
+            "Emplazamiento",
+            "emplazamientos"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "4",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
+          "fingerprint": "9b5a660e773202fdc0ffd94c19f75b32d96d08c3c3cc184b9589d25b1be07d5b",
+          "term": "deposición",
+          "forms": [
+            "deposición",
+            "deposiciones",
+            "Deposiciones"
+          ],
+          "governedBy": [
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "27",
+              "source": "compilacion-2023"
+            },
+            {
+              "bodyOfLaw": "rpc",
+              "numberOnEntry": "28",
+              "source": "compilacion-2023"
+            }
+          ]
+        },
+        {
           "fingerprint": "53771093d7fdb12b2197925321dbb0357f6bc1fd7becf7d9f0104126f66fec40",
           "term": "nuevo juicio",
           "forms": [

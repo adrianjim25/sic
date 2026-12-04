@@ -129,6 +129,9 @@ Coloured in the words as an agent's reading, each with the provision or rule gro
 - "sentencia declaratoria", governed by rpc 59
 - "requerimiento de admisiones", governed by rpc 33
 - "injunction preliminar", governed by rpc 57.2
+- "injunction", governed by rpc 57
+- "emplazamiento", governed by rpc 4
+- "deposición", governed by rpc 27 and rpc 28
 - "nuevo juicio", governed by rpc 48
 - "reconvención", governed by rpc 11
 - "demanda contra coparte", governed by rpc 11
@@ -167,6 +170,9 @@ Each term kept, with the number of provisions that use it:
 - "sentencia declaratoria": 2
 - "requerimiento de admisiones": 3
 - "injunction preliminar": 6
+- "injunction": 7
+- "emplazamiento": 26
+- "deposición": 37
 - "nuevo juicio": 8
 - "reconvención": 15
 - "demanda contra coparte": 7
