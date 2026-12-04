@@ -98,11 +98,11 @@ test("the Rules' terms page lists every defined and governed term the build kept
     const list = new RegExp(`<ul class="terms ${kind}-terms">([\\s\\S]*?)<\\/ul>`).exec(html)?.[1] ?? "";
     return new Map([...list.matchAll(/<li\b[^>]*data-term="([^"]*)"[^>]*>([\s\S]*?)<\/li>/g)].map(([, term, inner]) => [unescapeHtml(term), visibleText(inner)]));
   };
-  // As library/check-report.md lists them: 10 defined terms and 21 governed terms kept.
+  // As library/check-report.md lists them: 10 defined terms and 24 governed terms kept.
   const defined = listed("defined");
   const governed = listed("governed");
   assert.equal(defined.size, 10);
-  assert.equal(governed.size, 21);
+  assert.equal(governed.size, 24);
   assert.match(defined.get("fondos sobrantes") ?? "", /defined in Regla 20\.6 ?, for Regla 20\.6 only .* Used in Regla 20\.6$/);
   assert.match(defined.get("respuesta evasiva o incompleta") ?? "", /defined in Regla 34\.2 ?, for inciso \(b\) of Regla 34\.2 only/);
   const sumaria = governed.get("sentencia sumaria") ?? "";
