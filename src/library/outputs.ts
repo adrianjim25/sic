@@ -25,6 +25,9 @@ import type { RegisterContents } from "./register.ts";
 import { describeTouch, LANGUAGES } from "./register.ts";
 import { writeInPlace } from "./trial.ts";
 
+/** What a trial build says of a base text the lawyer has not signed yet (issue #192). */
+export const UNSIGNED_SERVES_NOTHING = "Nothing of it is served until the lawyer signs it on its review page.";
+
 export const PROVISION_LISTS_FOLDER = "provisions";
 export const CHECK_REPORT_FILE = "check-report.md";
 
@@ -139,6 +142,7 @@ export function formatBaseTextReport(report: BaseTextReport): string[] {
   if (report.signed !== undefined) {
     out.push(`Signed fingerprint: SHA-256 ${report.signed.sha256}, signed on ${report.signed.signedOn}; the file matches it.`, "");
   }
+  if (report.unsigned !== undefined) out.push(`Not signed yet: SHA-256 ${report.unsigned.sha256}. ${UNSIGNED_SERVES_NOTHING}`, "");
   if (report.register !== undefined) out.push(...formatRegister(report.register), "");
   if (report.amendments !== undefined) out.push(...formatAmendments(report.amendments), "");
   if (report.extraction !== undefined) out.push(`Read with: ${report.extraction}`, "");

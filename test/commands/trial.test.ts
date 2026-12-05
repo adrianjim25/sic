@@ -8,6 +8,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmod, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { promisify } from "node:util";
@@ -72,6 +73,23 @@ test("the trial build writes none of the build's records, only its own report, a
   // A report changed by anyone is still never read: the build is the same as before the trial.
   await writeFile(REPORT(library, "mercados"), "Sección 1.1.- Título.\n    Palabras que nadie firmó.\n");
   assert.deepEqual(await buildLibrary(library, { now }), builtBefore);
+});
+
+test("a base PDF the lawyer has not signed yet passes the trial build, whose output and report say it is not signed yet; nothing is signed", async () => {
+  const library = await copyWithUnregisteredPlazas(PLAZAS_PAGES, { unsigned: true });
+  const pdf = join(library, "bodies", "plazas", "texto.pdf");
+  const fingerprint = createHash("sha256").update(await readFile(pdf)).digest("hex");
+
+  const result = await runTrialCommand(["plazas", library]);
+
+  assert.equal(result.code, 0, result.output);
+  assert.match(result.output, /Trial build of plazas: passed\./);
+  assert.match(result.output, /texto\.pdf is not signed yet\. Nothing of it is served until the lawyer signs it on its review page\./);
+  const report = await readFile(REPORT(library, "plazas"), "utf8");
+  assert.match(report, /^Result: passed\.$/m);
+  assert.ok(report.includes(`Not signed yet: SHA-256 ${fingerprint}. Nothing of it is served until the lawyer signs it on its review page.`), report);
+  assert.match(report, /^Artículo 2\. Horario\. \(p\. 2\)$/m);
+  await assert.rejects(stat(`${pdf}.signature.json`), { code: "ENOENT" }, "the trial build signs nothing");
 });
 
 test("a base text whose signature does not verify reads nothing, and the trial build says why", async () => {

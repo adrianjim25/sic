@@ -7,6 +7,7 @@
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { appendFile, chmod, cp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join, relative } from "node:path";
 
 import { calendarDate } from "../../src/library/calendar.ts";
@@ -19,7 +20,7 @@ import { copyOfFixture } from "../fixtures/copy.ts";
 import { legislatureStandIn } from "../fixtures/legislature.ts";
 import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
-import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
+import { copyWithUnregisteredPlazas, PLAZAS_PAGES } from "../fixtures/trial.ts";
 import { reviewPageOnceScanRead, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -288,11 +289,10 @@ test("'Sign as received' in the browser writes a signature file the existing che
   assert.ok(!running.output().includes(TEST_PASSPHRASE), "the passphrase is never printed");
 });
 
-test("a PDF an agent has already worked on is never signed as received: the inbox lists it as a problem that points to the terminal, and the button is refused", async (t) => {
+test("a PDF an agent has already worked on is never signed as received: the inbox points to its body of law's review page, where one passphrase entry signs it with the register, and the button is refused", async (t) => {
   // Plazas has a definition already, and both its base PDF and a new PDF beside its sources are unsigned.
-  const library = await copyWithUnregisteredPlazas();
+  const library = await copyWithUnregisteredPlazas(PLAZAS_PAGES, { unsigned: true });
   const base = join(library, "bodies", "plazas", "texto.pdf");
-  await rm(`${base}.signature.json`);
   await mkdir(join(library, "sources", "plazas"), { recursive: true });
   const other = join(library, "sources", "plazas", "nuevo.pdf");
   await writeFile(other, await readFile(base));
@@ -300,22 +300,26 @@ test("a PDF an agent has already worked on is never signed as received: the inbo
 
   const inbox = await page(running, "/review");
   assert.equal(itemTitled(itemsIn(inbox, "needs-you"), "A new PDF to sign as received"), undefined, "no signing button is offered");
-  // The base PDF the definition names is the one an agent worked on: a problem. The other is a PDF nothing uses: no alarm, and not counted.
-  const problems = itemsIn(inbox, "problems").filter((item) => item.includes("<strong>An unsigned PDF that an agent has already worked on</strong>"));
-  assert.equal(problems.length, 1);
-  assert.match(visibleText(problems[0]), /It cannot be signed as received here\. .* sign it at the terminal/);
-  assert.match(problems[0], /npm run passphrase -- sign library\/bodies\/plazas\/texto\.pdf/);
+  // The base PDF the definition names is the one an agent worked on: its body of law's item says where it is signed. The other is a PDF nothing uses: no alarm, and not counted.
+  assert.equal(itemTitled(itemsIn(inbox, "problems"), "An unsigned PDF that an agent has already worked on"), undefined);
+  const plazas = itemTitled(itemsIn(inbox, "needs-you"), "Reglamento de Plazas de Villa Inventada");
+  assert.ok(plazas, inbox);
+  assert.match(visibleText(plazas), /from a PDF not signed yet\. On its review page, compare the pages the page check flags, then type your passphrase once: it signs the PDF and its amendment register together\./);
+  assert.match(plazas, /href="\/definition-review\/plazas"/);
+  assert.ok(plazas.includes(`<p>bodies/plazas/texto.pdf</p>\n<p>SHA-256 fingerprint ${createHash("sha256").update(await readFile(base)).digest("hex")}</p>`), plazas);
+  // Nothing about this PDF sends the lawyer to the terminal.
+  for (const item of [...itemsIn(inbox, "problems"), ...itemsIn(inbox, "needs-you")]) assert.doesNotMatch(visibleText(item), /terminal|npm run passphrase/, item);
   const unused = itemTitled(itemsIn(inbox, "coming"), "A PDF that nothing uses");
   assert.ok(unused, inbox);
   assert.match(visibleText(unused), /^A PDF that nothing uses .* no definition names it, so none of it is served\. Nothing to do\./);
   assert.match(unused, /npm run passphrase -- sign library\/sources\/plazas\/nuevo\.pdf/);
 
   // The button, sent all the same with the right fingerprint and passphrase, signs neither.
-  const { createHash } = await import("node:crypto");
   for (const [file, path] of [["sources/plazas/nuevo.pdf", other], ["bodies/plazas/texto.pdf", base]]) {
     const body = new URLSearchParams({ file, pdf: createHash("sha256").update(await readFile(path)).digest("hex"), passphrase: TEST_PASSPHRASE });
     const answer = await fetch(new URL("/sign-received", running.url), { method: "POST", headers: FROM_THE_READER(running.url), body, redirect: "manual" });
     assert.ok([404, 409].includes(answer.status), `${file}: ${answer.status}`);
+    if (answer.status === 409) assert.match(visibleText(await answer.text()), /is not signed as received here\. The PDF its definition names is signed on that body of law's review page, with its amendment register, by one passphrase entry\. Nothing was signed\./);
     await assert.rejects(readFile(`${path}.signature.json`));
   }
 });

@@ -22,6 +22,17 @@ export function signatureFileOf(baseTextPath: string): string {
   return `${baseTextPath}.signature.json`;
 }
 
+/** Whether a base text has a signature file beside it at all, whatever it holds (issue #192). */
+export async function hasSignatureFile(baseTextPath: string): Promise<boolean> {
+  try {
+    await readFile(signatureFileOf(baseTextPath));
+    return true;
+  } catch (error) {
+    // A file that is there but cannot be read is a signature that does not verify, never none.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
 /** A fingerprint the lawyer signed: which bytes, and on what day. */
 export interface SignedOn {
   /** The base text's SHA-256 fingerprint, in hexadecimal. */
@@ -97,10 +108,11 @@ export async function checkSignedBaseText(key: VerificationKeyOutcome, baseTextP
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       return { kind: "problem", problem: `The signed fingerprint of ${file} (${recordFile}) could not be read: ${error instanceof Error ? error.message : error}` };
     }
-    return {
-      kind: "problem",
-      problem: `${file} has no signed fingerprint (${recordFile}). The lawyer signs it with: npm run passphrase -- sign <path to ${file}>`,
-    };
+    // A PDF is signed on its body of law's review page, with the register (issue #192); only a text file at the terminal.
+    const how = file.toLowerCase().endsWith(".pdf")
+      ? "The lawyer signs it with its amendment register, by one passphrase entry on its body of law's review page in the Reader."
+      : `The lawyer signs it with: npm run passphrase -- sign <path to ${file}>`;
+    return { kind: "problem", problem: `${file} has no signed fingerprint (${recordFile}). ${how}` };
   }
   let parsed: unknown;
   try {
