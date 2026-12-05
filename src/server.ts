@@ -19,9 +19,10 @@
 // #73) becomes the lawyer's own also-read link, made as any other is; then the
 // suggestion is marked as accepted. Either kind may be dismissed instead.
 // On a definition's review page the lawyer marks each page the page check
-// flagged as compared (issue #89): that mark is held in this process's memory
-// only, by the owner's choice on #80, and is refused unless it comes from the
-// Reader's own pages like every other write. On the same page the lawyer signs
+// flagged as compared (issue #89): that mark is saved per base PDF in a
+// git-ignored folder (issue #191, 2b), and is refused unless it comes from the
+// Reader's own pages like every other write. After every signing in the
+// browser the Library is built again and served at once (issue #191, 2a). On the same page the lawyer signs
 // the body of law's amendment register with the passphrase (issue #90), as an
 // approval is made on a record's review page.
 
@@ -30,6 +31,7 @@ import { readFile } from "node:fs/promises";
 import { relative } from "node:path";
 
 import { agentAccess } from "./agent/access.ts";
+import type { Loaded } from "./load.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
 import type { LibraryBuild, Paragraph } from "./library/build.ts";
 import { findByAddress, findByNumber, jumpTarget, searchWords, type Jump } from "./library/query.ts";
@@ -55,13 +57,14 @@ import { checkSignedBaseText, sha256Of, signatureFileOf, signBaseText } from "./
 import { basePdfPage, readForDefinitionReview, registerToSignFromReview, verifiedBasePdf } from "./library/definition-review.ts";
 import { signRegister } from "./library/register.ts";
 import { access } from "node:fs/promises";
-import { PageChecks } from "./library/page-check.ts";
+import { PageChecks, passageMatching, ScanReadings } from "./library/page-check.ts";
 import { definitionReviewPathOf, flaggedPageAnchorOf, renderDefinitionReviewPage, renderPageCheck, renderSigningAnswer, type PageCheckOnPage } from "./reader/definition-review.ts";
 import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
 import {
   anchorOf,
   cardHref,
+  escapeHtml,
   firstBodyOf,
   holdsBody,
   mastheadOf,
@@ -83,6 +86,9 @@ import {
   withNotice,
   withWaitingCount,
 } from "./reader/page.ts";
+
+/** What a signing's answer says when the Library could not be built again after it. */
+const NOT_BUILT = "The Library could not be built again, so nothing is served until it is: the tool's pages say why.";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
 export const LOOPBACK = "127.0.0.1";
@@ -108,16 +114,90 @@ export interface ServeOptions {
   opinionStandIn?: URL;
 }
 
-/** Serves the given build's Library, which must be the result of the build run at this start. */
-export async function serve(
-  libraryDir: string,
-  build: LibraryBuild,
-  amendmentWatch: AmendmentWatch,
-  additions: Additions,
-  suggestions: Suggestions,
-  port: number,
-  options: ServeOptions = {},
-): Promise<ServingTool> {
+/** What every build's request handlers share: the page checks and their marks, the readings of scans, and the rebuild. */
+interface Shared {
+  pageChecks: PageChecks;
+  scanReadings: ScanReadings;
+  /** Builds the Library again and serves the result; resolves to the new build, or undefined when none could be made. */
+  rebuild: () => Promise<LibraryBuild | undefined>;
+}
+
+type Answer = (request: IncomingMessage, response: ServerResponse) => void;
+
+/**
+ * Serves the Library a start loaded, and, after every signing in the browser, the Library loaded again
+ * (issue #191, 2a). Each build has its own request handler, and a request is answered whole by the handler
+ * current when it arrived: one whole build, the earlier or the new one, never a mix. Rebuilds run one after
+ * another, in the order they were asked for, so the last to finish read the files last. A rebuild that fails
+ * serves no earlier build in its place.
+ */
+export async function serve(libraryDir: string, loaded: Loaded, reload: () => Promise<Loaded>, amendmentWatch: AmendmentWatch, port: number, options: ServeOptions = {}): Promise<ServingTool> {
+  let last: Promise<unknown> = Promise.resolve();
+  const rebuild = (): Promise<LibraryBuild | undefined> => {
+    const done = last.then(async () => {
+      try {
+        const next = await reload();
+        amendmentWatch.useLibrary(next.build.library, next.watch);
+        answer = await answererOf(libraryDir, next, amendmentWatch, options, shared);
+        return next.build;
+      } catch (error) {
+        // A start that failed so would serve nothing: neither does this.
+        console.error(`The Library could not be built: ${error instanceof Error ? error.message : error}`);
+        answer = notBuilt(error instanceof Error ? error.message : String(error));
+        return undefined;
+      }
+    });
+    last = done;
+    return done;
+  };
+  const shared: Shared = { pageChecks: new PageChecks(libraryDir), scanReadings: new ScanReadings(), rebuild };
+  let answer: Answer = await answererOf(libraryDir, loaded, amendmentWatch, options, shared);
+
+  // One bad request must never stop the Reader for every later one.
+  const server = createServer((request, response) => {
+    try {
+      // The button that builds the Library again is answered whatever the build, a failed one included.
+      if (request.url === "/rebuild" && fromThisMachine(request)) return onlyByPost(request, response, () => buildAgain(request, response, rebuild));
+      answer(request, response);
+    } catch (error) {
+      console.error(`A request to ${request.url} failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The tool could not answer this request.\n");
+      else response.destroy();
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, LOOPBACK, () => resolve());
+  });
+  const address = server.address();
+  const boundPort = typeof address === "object" && address ? address.port : port;
+  return { server, url: `http://${LOOPBACK}:${boundPort}/` };
+}
+
+/** Builds the Library again at the lawyer's press, from the Review page, and returns them there. */
+async function buildAgain(request: IncomingMessage, response: ServerResponse, rebuild: () => Promise<LibraryBuild | undefined>) {
+  request.resume();
+  if (!fromTheReader(request)) return send(response, 403, "text/plain; charset=utf-8", "Writing is refused unless it comes from the Reader's own pages. The Library was not built again.\n");
+  await rebuild();
+  response.writeHead(303, { location: "/review", "cache-control": "no-store" }).end();
+}
+
+/** What is answered while the last build could not be made at all: why, and the button to try again. */
+function notBuilt(problem: string): Answer {
+  return (request, response) => {
+    if (!fromThisMachine(request)) return send(response, 403, "text/plain; charset=utf-8", "This tool answers only on the local machine.\n");
+    send(
+      response,
+      503,
+      "text/html; charset=utf-8",
+      `<!doctype html><meta charset="utf-8"><title>Not built</title><p>The Library could not be built, so nothing is served: ${escapeHtml(problem)}</p><p>Mend it, then build it again.</p><form method="post" action="/rebuild"><button type="submit">Build the Library again</button></form>`,
+    );
+  };
+}
+
+/** The request handler of one build's Library, which must be one the start or a rebuild loaded whole. */
+async function answererOf(libraryDir: string, { build, additions, suggestions }: Loaded, amendmentWatch: AmendmentWatch, options: ServeOptions, { pageChecks, scanReadings, rebuild }: Shared): Promise<Answer> {
   // The watch's files as last read; a check of the legislature's record replaces their entries when it ends.
   const watch = amendmentWatch.watch;
   // The page is rendered again only after the lawyer changes an addition, an agent leaves a suggestion,
@@ -154,8 +234,6 @@ export async function serve(
   const themeScript = await readFile(THEME_SCRIPT, "utf8");
   const answerAgentRequest = agentAccess(build, watch, additions, suggestions);
   const numbering = numberingFingerprintOf(build);
-  // The page check of each body of law under review, and the lawyer's marks, for as long as the tool runs (issue #89).
-  const pageChecks = new PageChecks();
 
   const answer = (request: IncomingMessage, response: ServerResponse) => {
     if (!fromThisMachine(request)) {
@@ -324,7 +402,21 @@ export async function serve(
         if (operation.language === held.body.baseText.language) before.set(operation.identity, held.numbered.text);
       }
     }
-    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, standingOf(review, await bodyAsServed(libraryDir, build, review.shortName)), names, before));
+    // The tool's own OCR of the scan, beside each draft wording in the scan's language: for comparison only, never stored or served (issue #191, 2c).
+    const language = review.operations.find(({ operation }) => operation.operation !== "renumber")?.operation.language;
+    const reading = review.scan.kind === "matches" && language !== undefined ? await scanReadings.read(review.scan.bytes, review.record.scan.sha256, language) : undefined;
+    let ocrProblem: string | undefined;
+    if (reading?.kind === "cannot") ocrProblem = reading.problem;
+    else if (reading?.kind === "read") {
+      for (const under of review.operations) {
+        const { operation } = under;
+        if (operation.operation === "renumber" || operation.language !== language) continue;
+        const passage = passageMatching(reading.text, operation.wording.flatMap((p) => p.words.split(/\s+/)));
+        if (passage === undefined) ocrProblem = "The scan is too long to find each change's passage in it, so the tool's reading is not shown.";
+        else under.second = { transcribedBy: "read by the tool's OCR", wording: [{ depth: 0, words: passage.join(" ") }] };
+      }
+    }
+    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, standingOf(review, await bodyAsServed(libraryDir, build, review.shortName)), names, before, ocrProblem));
   };
 
   // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).
@@ -403,7 +495,7 @@ export async function serve(
       const form = await readerFormOf(request, response, { what: "mark", from: "the review page's form", nothing: "No page was marked." }, (status, message) => send(response, status, "text/plain; charset=utf-8", `${message}\n`));
       if (form === undefined) return;
       const page = Number(form.get("page") ?? "");
-      const outcome = Number.isInteger(page) ? pageChecks.markCompared(shortName, form.get("pdf") ?? "", page) : { kind: "refused" as const, why: "The form named no page." };
+      const outcome = Number.isInteger(page) ? await pageChecks.markCompared(shortName, form.get("pdf") ?? "", page) : { kind: "refused" as const, why: "The form named no page." };
       if (outcome.kind === "refused") return send(response, 409, "text/plain; charset=utf-8", `${outcome.why} No page was marked.\n`);
       response.writeHead(303, { location: `${definitionReviewPathOf(shortName)}#${flaggedPageAnchorOf(page)}`, "cache-control": "no-store" }).end();
     } catch (error) {
@@ -420,7 +512,8 @@ export async function serve(
    * once the page check of that base PDF has finished with every flagged page
    * compared, and the trial build of those bytes passed. The passphrase is held
    * in memory for this one request and is never written down, logged or put
-   * into an answer. The body of law is served at the next start.
+   * into an answer. The Library is then built again, and the answer says where
+   * the body of law stands in the new build (issue #191, 2a).
    */
   const signOnReviewPage = async (request: IncomingMessage, response: ServerResponse, shortName: string) => {
     const refuse = (status: number, message: string) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message: `${message} Nothing was signed.` }, registers, masthead));
@@ -442,8 +535,12 @@ export async function serve(
       if (passphrase === "") return refuse(400, "No passphrase was typed.");
       const outcome = await signRegister(libraryDir, read.register, passphrase);
       if (outcome.kind === "refused") return refuse(403, outcome.reason);
-      const message = `Signed amendment register no. ${read.register.number} of ${masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName}. Commit its file, named under Details. Restart the tool (Ctrl+C, then npm start) to start reading it.`;
-      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message, details: [relative(libraryDir, outcome.path)] }, registers, masthead));
+      const signed = `Signed amendment register no. ${read.register.number} of ${masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName}. Commit its file, named under Details.`;
+      const rebuilt = await rebuild();
+      if (!rebuilt) return send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message: `${signed} ${NOT_BUILT}`, details: [relative(libraryDir, outcome.path)] }, registers, masthead));
+      const standing = bodyStanding(await bodyAsServed(libraryDir, rebuilt, shortName));
+      const message = `${signed} The Library was built again: ${standing.state}. ${standing.says}`;
+      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message, details: [relative(libraryDir, outcome.path), ...standing.details] }, registersOf(rebuilt), mastheadOf(rebuilt, undefined, "all")));
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
@@ -479,17 +576,18 @@ export async function serve(
       if (passphrase === "") return refuse(400, "No passphrase was typed. Nothing was approved.", law);
       const outcome = await approveRecord(libraryDir, review.path, review.record, passphrase);
       if (outcome.kind === "refused") return refuse(403, `${outcome.reason} Nothing was approved.`, law);
-      send(
-        response,
-        200,
-        "text/html; charset=utf-8",
-        renderApprovalAnswer(
-          { ...named, law },
-          { approved: true, message: `Approved ${law}. Commit the approval's file, named under Details. It applies when the tool is next started.`, details: [relative(libraryDir, outcome.path)] },
-          registers,
-          masthead,
-        ),
-      );
+      const approved = `Approved ${law}. Commit the approval's file, named under Details.`;
+      const details = [relative(libraryDir, outcome.path)];
+      const answerWith = (message: string, rebuilt: LibraryBuild) =>
+        send(response, 200, "text/html; charset=utf-8", renderApprovalAnswer({ ...named, law }, { approved: true, message, details }, registersOf(rebuilt), mastheadOf(rebuilt, undefined, "all")));
+      const rebuilt = await rebuild();
+      if (!rebuilt) return answerWith(`${approved} ${NOT_BUILT}`, build);
+      // Where the law stands in the new build, by the one calculation the Review pages use.
+      const now = await readForReview(libraryDir, named);
+      if (now.kind !== "review") return answerWith(`${approved} The Library was built again, but the record can no longer be read: open the review page.`, rebuilt);
+      const standing = standingOf(now, await bodyAsServed(libraryDir, rebuilt, named.shortName));
+      details.push(...standing.details);
+      answerWith(`${approved} The Library was built again: ${standing.state}. ${standing.says}`, rebuilt);
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Approving ${named.shortName}/${named.name} failed: ${error instanceof Error ? error.message : error}`);
@@ -942,6 +1040,8 @@ export async function serve(
       // The check the build makes, made at once, so a signature that would not be accepted is never reported as made.
       const verdict = await checkSignedBaseText(await readVerificationKey(libraryDir), path, bytes);
       if (verdict.kind === "problem") return refuse(500, verdict.problem);
+      // The Review page it returns to shows the Library built again with it.
+      await rebuild();
       response.writeHead(303, { location: "/review", "cache-control": "no-store" }).end();
     } catch (error) {
       // The message names what failed, never what was sent.
@@ -990,24 +1090,7 @@ export async function serve(
     }
   };
 
-  // One bad request must never stop the Reader for every later one.
-  const server = createServer((request, response) => {
-    try {
-      answer(request, response);
-    } catch (error) {
-      console.error(`A request to ${request.url} failed: ${error instanceof Error ? error.message : error}`);
-      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The tool could not answer this request.\n");
-      else response.destroy();
-    }
-  });
-
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, LOOPBACK, () => resolve());
-  });
-  const address = server.address();
-  const boundPort = typeof address === "object" && address ? address.port : port;
-  return { server, url: `http://${LOOPBACK}:${boundPort}/` };
+  return answer;
 }
 
 /**
@@ -1139,7 +1222,7 @@ async function renderOfficialPage(build: LibraryBuild, path: string, response: S
         response,
         409,
         "text/plain; charset=utf-8",
-        "The base PDF has changed since the Library was built and verified, so no page of it is shown. Start the tool again to check it.\n",
+        "The base PDF has changed since the Library was built and verified, so no page of it is shown. Build the Library again, on the Review page, to check it.\n",
       );
       return;
     }

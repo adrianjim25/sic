@@ -86,7 +86,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
   const checklist = body?.served === false ? renderChecklist(review, pageCheck) : undefined;
   const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${stateChip(standing.state)}</div>
 <p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>${
-    standing.state === "In force" || checklist ? "" : `\n<p class="standing">${escapeHtml(standing.says)}</p>\n${detailsFold(standing.details)}`
+    standing.state === "In force" || (checklist && !checklist.allDone) ? "" : `\n<p class="standing">${escapeHtml(standing.says)}</p>\n${detailsFold(standing.details)}`
   }`;
   // What the lawyer acts on is open; what they may check before signing is folded, each to one line.
   const sections = [
@@ -113,7 +113,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
  * shows them, and a link to where each step is done; and, for the page's one
  * line, how many steps are done and which is next.
  */
-function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderReview, pageCheck: PageCheckOnPage): { summary: string; section: string } {
+function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderReview, pageCheck: PageCheckOnPage): { summary: string; section: string; allDone: boolean } {
   const state = pageCheck.kind === "state" ? pageCheck.state : undefined;
   let pagesDone = !baseText?.isPdf && baseText !== undefined;
   let comparing = "wait for the page check";
@@ -141,12 +141,13 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
     [trial.passed, `Trial build ${trial.passed ? "passed." : `failed: see <a href="#trial">the trial build</a>.`}`, "fix the trial build"],
     [pagesDone, pages, comparing],
     [registerSigned, sign, "sign the amendment register"],
-    [false, "Restart the tool: Ctrl+C, then <code>npm start</code>.", "restart the tool"],
   ];
   const done = steps.filter(([isDone]) => isDone).length;
   const next = steps.find(([isDone]) => !isDone)?.[2];
   return {
-    summary: `${done} of ${steps.length} steps done. Next: ${next}.`,
+    // Once every step is done, where the body of law stands in the Library built since is what the page says.
+    summary: next === undefined ? `All ${steps.length} steps done.` : `${done} of ${steps.length} steps done. Next: ${next}.`,
+    allDone: next === undefined,
     section: `<section class="checklist">
 <h2>To turn it on</h2>
 <progress value="${done}" max="${steps.length}">${done} of ${steps.length}</progress>
@@ -392,7 +393,7 @@ ${heading}
 ${heading}
 ${more(
   "Signing vouches for the register and the base PDF shown above.",
-  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed". It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. The body of law is served when the tool is next started.</p>`,
+  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed". It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. Once you sign, the Library is built again at once, and the answer says whether the body of law is served.</p>`,
 )}
 <form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
 ${hidden("pdf", baseText.sha256)}

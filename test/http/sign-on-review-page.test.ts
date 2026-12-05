@@ -73,7 +73,7 @@ async function registerOf(library: string): Promise<Record<string, unknown> | un
   }
 }
 
-test("signing on the review page with the fingerprints it showed signs the register with the definition's fingerprint, and the body of law is served at the next start", async (t) => {
+test("signing on the review page with the fingerprints it showed signs the register with the definition's fingerprint, and the body of law is served at once, with no restart", async (t) => {
   const library = await copyWithUnregisteredPlazas();
   const tool = await startTool(library);
   t.after(() => tool.stop());
@@ -83,17 +83,12 @@ test("signing on the review page with the fingerprints it showed signs the regis
   const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
 
   assert.equal(answer.status, 200);
-  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. Commit its file, named under Details\. Restart the tool \(Ctrl\+C, then npm start\) to start reading it\. Details registers\/plazas\.json/);
+  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. Commit its file, named under Details\. The Library was built again: In force\. Served\. Details registers\/plazas\.json/);
   const register = await registerOf(library);
   assert.deepEqual(register?.definition, { file: "definition.json", sha256: await sha256(join(library, "bodies", "plazas", "definition.json")) });
   assert.deepEqual(register?.baseTexts, { es: { file: "texto.pdf", sha256: await sha256(join(library, "bodies", "plazas", "texto.pdf")) } });
-  // Not before the next start.
-  assert.doesNotMatch(await (await fetch(new URL("/?body=plazas", tool.url))).text(), /abren a las seis/);
-  await tool.stop();
-
-  const next = await startTool(library);
-  t.after(() => next.stop());
-  assert.match(await (await fetch(new URL("/?body=plazas", next.url))).text(), /Las plazas abren a las seis/);
+  // The same tool, never stopped, serves it.
+  assert.match(await (await fetch(new URL("/?body=plazas", tool.url))).text(), /Las plazas abren a las seis/);
 });
 
 // Plazas under a running header, and a line of Artículo 2 that starts with the same words.

@@ -9,6 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { createHash } from "node:crypto";
 import { access, chmod, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
@@ -268,6 +269,42 @@ test("a flagged page can be marked as compared, and a mark made on another base 
   assert.match(visibleText(again), /1 flagged page is still to be compared\./);
   // The earlier PDF's form marks nothing now.
   assert.equal((await markCompared(tool, section, 2)).status, 409);
+});
+
+test("marks made on a flagged page survive a restart; marks saved for another base PDF fingerprint are ignored (issue #191, 2b)", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const first = await startTool(library);
+  t.after(() => first.stop());
+  const { section } = await finishedPageCheck(first, "plazas");
+  assert.equal((await markCompared(first, section, 2)).status, 303);
+  await first.stop();
+
+  // Kept in a folder git ignores, one file for this PDF's fingerprint.
+  const marks = await readdir(join(library, ".page-marks"));
+  assert.equal(marks.length, 1);
+  assert.ok((await readFile(new URL("../../.gitignore", import.meta.url), "utf8")).split("\n").includes(".page-marks/"));
+
+  const second = await startTool(library);
+  t.after(() => second.stop());
+  const kept = (await finishedPageCheck(second, "plazas")).section;
+  assert.deepEqual(flaggedPages(kept).map(({ page, compared }) => [page, compared]), [[2, true]], "the mark survives the restart");
+  assert.match(visibleText(kept), /Every flagged page has been compared\./);
+  await second.stop();
+
+  // A new compilation, signed: the earlier PDF's marks are not its own, nor is a file under its name that names another fingerprint.
+  const baseText = join(library, "bodies", "plazas", "texto.pdf");
+  const pages = plazasWith([SCANNED]);
+  pages[2].push("Nadie vende en ellas sin permiso.");
+  const bytes = await drawnPdf(pages);
+  await writeFile(baseText, bytes);
+  await signWithTestPassphrase(library, baseText);
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  await writeFile(join(library, ".page-marks", `${sha256}.json`), JSON.stringify({ sha256: marks[0].replace(".json", ""), compared: [2] }));
+  const third = await startTool(library);
+  t.after(() => third.stop());
+  const fresh = (await finishedPageCheck(third, "plazas")).section;
+  assert.deepEqual(flaggedPages(fresh).map(({ page, compared }) => [page, compared]), [[2, false]], "no mark counts for another PDF");
+  assert.match(visibleText(fresh), /1 flagged page is still to be compared\./);
 });
 
 /** Every file under a folder, by its path, with its contents read as text. */

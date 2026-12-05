@@ -31,7 +31,7 @@ The passphrase is never saved anywhere. Only you can sign.
 - A computer running Linux or macOS, with a terminal.
 - [Node.js](https://nodejs.org/) version 23.6 or later.
 - **Poppler** (reads the PDFs). Arch: `poppler`. Debian/Ubuntu: `poppler-utils`. macOS: `brew install poppler`.
-- **Tesseract with Spanish** (optional; reads scanned pages for the review page). Arch: `tesseract tesseract-data-spa`. Debian/Ubuntu: `tesseract-ocr tesseract-ocr-spa`. For a law whose official text is English, also its English data: `tesseract-data-eng` or `tesseract-ocr-eng`. macOS: `brew install tesseract tesseract-lang`. Without it, everything works except the page check on the review page.
+- **Tesseract with Spanish** (optional; reads scanned pages for the review page). Arch: `tesseract tesseract-data-spa`. Debian/Ubuntu: `tesseract-ocr tesseract-ocr-spa`. For a law whose official text is English, also its English data: `tesseract-data-eng` or `tesseract-ocr-eng`. macOS: `brew install tesseract tesseract-lang`. Without it, everything works except the page check on the review page and the tool's reading of an amending law's scan.
 - Access to this GitHub repository.
 
 ## Installation
@@ -126,7 +126,7 @@ To disconnect: `claude mcp remove sic` or `codex mcp remove sic`.
 
 ## Add another body of law
 
-A new body of law stays hidden in the Reader until its amendment register is signed and the tool is started again. Until then, the Reader lists it as **Not yet turned on**, with a **Finish setting up** button. The steps, in order:
+A new body of law stays hidden in the Reader until its amendment register is signed. Until then, the Reader lists it as **Not yet turned on**, with a **Finish setting up** button. The steps, in order:
 
 1. **Put in the PDF.** Choose a short name for it: lowercase letters, digits and `-` (`lpau`, `ley-38`). It becomes every address of the law. Put the official PDF in `library/sources/<short name>/`.
 2. **Sign the PDF**, at a terminal. Compare the fingerprint it shows with the one you expect before you type the passphrase:
@@ -137,10 +137,9 @@ A new body of law stays hidden in the Reader until its amendment register is sig
 
 3. **Ask your agent to "add a body of law"**, naming the short name. Claude Code or Codex follows [the recipe](docs/agents/add-a-body-of-law.md): it writes only a description of how the PDF is laid out, never the law's words, and runs a trial build until it passes.
 4. **Open the law's review page**: **Review → Bodies of law**, where it is marked **Not turned on**, or **Finish setting up** in the Reader. A checklist at the top says what is done and what is left.
-5. **Compare each flagged page.** The page check reads every page of the PDF and flags those where it sees words the split does not have. Open each one from the checklist, compare it by eye, and press **I have compared page N**. These marks are kept only while the tool runs: if you stop it, mark the pages again.
-6. **Sign the amendment register** in the form at the foot of the review page, with your passphrase. Commit the register it writes.
-7. **Restart the tool** (`Ctrl+C`, then `npm start`). The law is now in the Reader.
-8. **Optionally, ask your agent to "read a body of law".** It follows [a second recipe](docs/agents/read-a-body-of-law.md) to list the words the law itself defines, in a file you never sign: the tool checks every item against the text.
+5. **Compare each flagged page.** The page check reads every page of the PDF and flags those where it sees words the split does not have. Open each one from the checklist, compare it by eye, and press **I have compared page N**. These marks are kept on this computer, for that very PDF, so stopping the tool does not lose them.
+6. **Sign the amendment register** in the form at the foot of the review page, with your passphrase. The tool builds the Library again at once, and the answer says whether the law is now in the Reader. Commit the register it writes.
+7. **Optionally, ask your agent to "read a body of law".** It follows [a second recipe](docs/agents/read-a-body-of-law.md) to list the words the law itself defines, in a file you never sign: the tool checks every item against the text.
 
 ## Where things are
 

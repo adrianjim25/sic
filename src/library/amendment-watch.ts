@@ -50,7 +50,7 @@ export class AmendmentWatch {
   /** Goes up by one each time a check ends, so the Reader's page is rendered again. */
   version = 0;
   private readonly libraryDir: string;
-  private readonly library: Library;
+  private library: Library;
   private readonly legislature: Legislature;
   private readonly now: () => Date;
   private running: Promise<void> | undefined;
@@ -72,6 +72,16 @@ export class AmendmentWatch {
     this.watch = watch;
     this.legislature = legislature;
     this.now = now;
+  }
+
+  /**
+   * Takes the Library and the watch's files a rebuild read (issue #191, 2a). The watch's files are replaced
+   * in place, so whatever holds them reads the new ones; a check running goes on, and records as before.
+   */
+  useLibrary(library: Library, watch: Watch): void {
+    this.library = library;
+    this.watch.clear();
+    for (const [shortName, body] of watch) this.watch.set(shortName, body);
   }
 
   /** Whether a check is running now. */
