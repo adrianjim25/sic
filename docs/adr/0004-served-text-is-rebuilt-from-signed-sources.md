@@ -6,6 +6,8 @@ updated: 2026-11-28
 
 # Served text is rebuilt from signed sources, never read from a stored file
 
+> Changed by ADR 0010 (2026-12-05): the verification key is in the user's own Library, not committed to the tool's repository; its changes show in the Library's local history.
+
 An agent working on the lawyer's computer can write any file in this repository, including a built Library. So the tool does not trust one. Each time it starts or reloads, it rebuilds the Library from each body of law's base PDF in each language held, whose fingerprint the lawyer signed, from the lawyer's signed amendment registers, and from amendment operations carrying the lawyer's valid approval. It serves only that result. The stored Library is kept as a record for git and is reported when it differs. Loading the stored file would be simpler and faster, and it is deliberately not done.
 
 ## Consequences

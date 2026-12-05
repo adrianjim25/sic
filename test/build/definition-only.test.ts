@@ -14,8 +14,8 @@ import { readDefinition } from "../../src/library/definition-file.ts";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const SRC = join(ROOT, "src");
-// Every library folder whose definitions the tool may be given.
-const LIBRARIES = [join(ROOT, "library"), join(ROOT, "test", "fixtures", "library"), join(ROOT, "test", "fixtures", "layout-library")];
+// The fixture libraries: the user's own Library is not the repository's to read (issue #192).
+const LIBRARIES = [join(ROOT, "test", "fixtures", "library"), join(ROOT, "test", "fixtures", "layout-library")];
 
 test("no heading word or level name from any definition appears in the tool's code", async () => {
   const words = await definitionWords();

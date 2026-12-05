@@ -4,7 +4,9 @@
 //
 // It has no logic of its own. It is the Library build, run with that one body
 // of law read without its register (buildLibrary's `trial`): its base text is
-// read only once its signed fingerprint verifies (ADR 0004), then split,
+// read once its signed fingerprint verifies (ADR 0004), or while it has no
+// signature file at all, as the agent finds a PDF the lawyer signs at the end
+// (issue #192); one whose signature does not verify is refused. It is then split,
 // checked word for word against a second reading, its cross-reference
 // examples checked, the defined terms of its agent's reading checked and the
 // sweep run, and its cross-references found against

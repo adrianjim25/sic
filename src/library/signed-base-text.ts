@@ -2,7 +2,7 @@
 // a base PDF, they sign its SHA-256 fingerprint with the passphrase, and the
 // signed record is written beside the file as <file>.signature.json. Before
 // each build, the build checks the file's bytes against that record and the
-// committed verification key, and serves no text from a file that fails.
+// Library's verification key, and serves no text from a file that fails.
 //
 // The signature covers a fixed statement that names what is signed, so it
 // can never be taken for the lawyer's signature on anything else, such as an
@@ -20,6 +20,17 @@ import { writeInPlace } from "./write-in-place.ts";
 /** The file beside a base text that holds its signed fingerprint. */
 export function signatureFileOf(baseTextPath: string): string {
   return `${baseTextPath}.signature.json`;
+}
+
+/** Whether a base text has a signature file beside it at all, whatever it holds (issue #192). */
+export async function hasSignatureFile(baseTextPath: string): Promise<boolean> {
+  try {
+    await readFile(signatureFileOf(baseTextPath));
+    return true;
+  } catch (error) {
+    // A file that is there but cannot be read is a signature that does not verify, never none.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 /** A fingerprint the lawyer signed: which bytes, and on what day. */
@@ -80,7 +91,7 @@ export type BaseTextVerdict = ({ kind: "verified" } & SignedOn) | { kind: "probl
 
 /**
  * Whether a base text's bytes are the ones the lawyer signed: its signed
- * record must verify against the committed verification key, and name the
+ * record must verify against the Library's verification key, and name the
  * fingerprint of exactly these bytes. The bytes are the ones the build goes
  * on to read, so nothing can be swapped in between.
  */
@@ -97,10 +108,11 @@ export async function checkSignedBaseText(key: VerificationKeyOutcome, baseTextP
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       return { kind: "problem", problem: `The signed fingerprint of ${file} (${recordFile}) could not be read: ${error instanceof Error ? error.message : error}` };
     }
-    return {
-      kind: "problem",
-      problem: `${file} has no signed fingerprint (${recordFile}). The lawyer signs it with: npm run passphrase -- sign <path to ${file}>`,
-    };
+    // A PDF is signed on its body of law's review page, with the register (issue #192); only a text file at the terminal.
+    const how = file.toLowerCase().endsWith(".pdf")
+      ? "The lawyer signs it with its amendment register, by one passphrase entry on its body of law's review page in the Reader."
+      : `The lawyer signs it with: npm run passphrase -- sign <path to ${file}>`;
+    return { kind: "problem", problem: `${file} has no signed fingerprint (${recordFile}). ${how}` };
   }
   let parsed: unknown;
   try {

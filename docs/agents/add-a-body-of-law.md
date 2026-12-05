@@ -2,7 +2,9 @@
 
 This is the one recipe an agent (Claude Code or Codex) follows to add a body of law to the Library: a law, a code of rules or a regulation, held in full. Claude Code reaches it through the `add-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
 
-Read first: `GLOSSARY.md` (the words used below), ADR 0002 (no model writes primary-source text), ADR 0004 (served text is rebuilt from signed sources), ADR 0006 (the Spanish governs) and ADR 0007 (an agent writes a definition and the lawyer signs it). `library/README.md` says what each folder of the Library holds. The Reglas de Procedimiento Civil (`rpc`) are the worked example: `library/bodies/rpc/definition.json` and `library/sources/rpc/README.md`. They are one body of law among many; copy their shape, never their wording or their assumptions.
+Read first: `GLOSSARY.md` (the words used below), ADR 0002 (no model writes primary-source text), ADR 0004 (served text is rebuilt from signed sources), ADR 0006 (the Spanish governs) ADR 0007 (an agent writes a definition and the lawyer signs it) and ADR 0010 (the Library is the user's own, and the lawyer signs once). `docs/library.md` says what each folder of the Library holds. The worked examples are the invented test bodies of law, `test/fixtures/trial/plazas/definition.json` (a PDF) and `test/fixtures/library/bodies/huertos/definition.json`, and any body of law the Library already holds. Copy their shape, never their wording or their assumptions.
+
+A new body of law is usually added by `docs/agents/ingest-a-law.md`, which runs this recipe as one of its steps.
 
 ## What you do, and what you never do
 
@@ -12,22 +14,27 @@ You write a **definition**: data that tells the tool how the base PDF is laid ou
 
 ## The files you may write
 
-Exactly two, and nothing else:
+Exactly two, and nothing else (but see the base PDF's copy below):
 
 - `library/bodies/<short name>/definition.json`, the body of law's definition;
 - `library/sources/<short name>/README.md`, the source's README beside its base PDF.
+
+When you are ingesting the law (`docs/agents/ingest-a-law.md`), you also write the base PDF once: the copy of the file the lawyer handed over, into `library/sources/<short name>/`, and never change it afterwards. Recording your work in the Library's own history is not writing a file of the Library.
 
 You never write or change the tool's code, an amendment register (`library/registers/`), a signature or `.signature.json` file, an approval, an amendment record (`library/amendments/`), `library/library.json`, `library/check-report.md`, the list of provisions (`library/provisions/`), the watch file, the verification key or the base PDF itself. The trial build's report (`library/trial/`) is written by the tool, not by you. You never sign anything and never run `npm run passphrase`: signing is the lawyer's act.
 
 ## Before you start
 
-- The lawyer has put the base PDF in `library/sources/<short name>/` and signed its fingerprint, at the terminal or with "Sign as received" on the Review page. The short name is lowercase letters, digits and `-`, starts with a letter or digit and is at most 100 characters (`lpau`, `rpc`, `ley-38`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
-- Work on your own branch, cut from a fresh `origin/main`, and run `npm ci`.
+- The base PDF is in `library/sources/<short name>/`: copied there by the ingesting agent (`docs/agents/ingest-a-law.md`), or put there by the lawyer. It may not be signed yet: the lawyer signs it with the amendment register, once, at the end (ADR 0010). The short name is lowercase letters, digits and `-`, starts with a letter or digit and is at most 100 characters (`lpau`, `rpc`, `ley-38`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
+- Run `npm ci` if `node_modules/` is missing.
+- Record your work in the Library's own history, as `docs/library.md` says under "The Library's own history": at the start, anything left since the last run; at the end, your own work. Never commit a file of the Library to the tool's repository, never open a pull request for it, and never give the Library's history a remote (ADR 0010).
 - The base text is the text in the language the body of law is officially enacted in: the Spanish for Puerto Rico law, the English for a law officially enacted in English, such as a United States federal statute (ADR 0006 and its addendum). An English translation of a Spanish text is never the base text of a definition.
 
 ## The steps
 
-### 1. Check that the base PDF's signature verifies
+### 1. Check the base PDF's signature, if it has one
+
+If there is no `<base PDF>.signature.json` beside the PDF, the PDF is not signed yet. That is expected for a new body of law: go on with step 2. Otherwise check that the signature verifies:
 
 ```bash
 node --input-type=module -e '
@@ -41,7 +48,7 @@ process.exitCode = verdict.kind === "verified" ? 0 : 1;
 ' library/sources/<short name>/<base PDF>
 ```
 
-Run it from the repository root. It must print `Verified:` with the fingerprint and the day the lawyer signed it. Anything else (no `.signature.json`, a signature that does not verify, a file that does not match its fingerprint) means stop and tell the lawyer what it printed. Do not go on: the trial build reads only a base PDF whose signed fingerprint verifies (ADR 0004), and checks it again at every run.
+Run it from the repository root. It must print `Verified:` with the fingerprint and the day the lawyer signed it. Anything else (a signature that does not verify, a file that does not match its fingerprint) means stop and tell the lawyer what it printed. Do not go on: the trial build refuses a base PDF whose signature does not verify (ADR 0004), and checks it again at every run. It reads a PDF with no signature yet, and says so in its report.
 
 ### 2. Read the PDF through poppler, with its layout kept
 
@@ -49,7 +56,7 @@ Run it from the repository root. It must print `Verified:` with the fingerprint 
 pdftotext -layout -enc UTF-8 library/sources/<short name>/<base PDF> -
 ```
 
-This is the reading the split works from: each page ends with a form feed, and the lines and their indentation are as the build will see them. Read every page, not a sample: the table of contents, the running headers and page numbers, the footnotes, the compiler's notes, the front matter, and how headings, provisions and incisos are printed. Keep the output out of the repository.
+This is the reading the split works from: each page ends with a form feed, and the lines and their indentation are as the build will see them. Read every page, not a sample: the table of contents, the running headers and page numbers, the footnotes, the compiler's notes, the front matter, and how headings, provisions and incisos are printed. Keep the output out of the Library and the repository.
 
 If the reading has no text (blank pages, or only page numbers), the PDF is a scan. Stop and tell the lawyer: scanned PDFs are not supported, and the trial build refuses them.
 
@@ -84,17 +91,17 @@ A line a rule sets aside is in neither reading, so the mechanical check cannot s
 
 ### 6. Write the source's README
 
-Write `library/sources/<short name>/README.md` beside the base PDF, as `library/sources/rpc/README.md` does: what the PDF is, who published it, how up to date it says it is, its page count, where it came from and when the lawyer supplied it, and its SHA-256 fingerprint (`sha256sum <file>`), marked as a note for people and not the signed fingerprint. Say which file the definition names. Put no text of the law in it beyond the publisher's own description.
+Write `library/sources/<short name>/README.md` beside the base PDF, saying what the PDF is, who published it, how up to date it says it is, its page count, where it came from and when the lawyer supplied it, and its SHA-256 fingerprint (`sha256sum <file>`), marked as a note for people and not the signed fingerprint. Say which file the definition names. Put no text of the law in it beyond the publisher's own description.
 
-### 7. Open a pull request, and report to the lawyer
+### 7. Record your work, and report to the lawyer
 
-Commit only the two files, on your own branch, and open a pull request; `npm run check` runs on it. In the pull request and in your report to the lawyer, say:
+Record the two files in the Library's own history (see "Before you start"). In your report to the lawyer, say:
 
 - the trial build's result, with the number of headings found and the counts of lines each set-aside rule took;
 - what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Needs you" on `/review` while it is waiting to be turned on, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it, and runs the page check, which reads every page with OCR and flags each one the lawyer must compare by eye (it needs Tesseract and its data in the base text's language, Spanish or English; see the README). Name the rules and pages you are least sure of;
 - any feature of the PDF the definition could not describe, with its page.
 
-The lawyer reviews the definition there and signs; you sign nothing.
+The lawyer reviews the definition there and signs, once: a base PDF not signed yet is signed with the register, by the same passphrase entry. You sign nothing.
 
 ## When to stop and tell the lawyer
 

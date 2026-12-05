@@ -1,6 +1,6 @@
 // The plain files the tool writes beside the Library, apart from its text:
 // one file to each body of law, <library>/<folder>/<short name>.json, laid out to be read
-// without the tool and committed, so git holds their history. The additions
+// without the tool and kept in the Library's own history (ADR 0010). The additions
 // keep theirs in this way (additions.ts); a second kind of file, such as the
 // agents' suggestions (#4), keeps its own the same way, in a folder of its own.
 //

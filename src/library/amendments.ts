@@ -162,7 +162,7 @@ export async function recordFilesIn(folder: string): Promise<string[]> {
 /**
  * The day each operation of a record was approved, by its fingerprint as the
  * record now stands, for every approval beside it that verifies against the
- * committed verification key; and why any approval beside it could not be used.
+ * Library's verification key; and why any approval beside it could not be used.
  */
 export async function approvalsOf(
   libraryDir: string,
@@ -304,7 +304,7 @@ export async function scanOf(recordPath: string, record: AmendmentRecord): Promi
  * Applies a body of law's approved amendments to it. An operation is applied
  * only when the law is in the verified register as not in that language's
  * base text, the register enters the operation, and an approval in the
- * record's approval file verifies against the committed verification key and
+ * record's approval file verifies against the Library's verification key and
  * carries the fingerprint of the operation as it now stands. Everything else
  * is left out, and reported.
  */

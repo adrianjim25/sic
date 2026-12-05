@@ -59,11 +59,12 @@ export const PLAZAS_PAGES: string[][] = [
 /**
  * A copy of the fixture library with plazas in it, its texto.pdf drawn from `pages` (or those bytes, for a PDF a test drew
  * itself), signed and without a register.
- * `definition` may change its definition first.
+ * `definition` may change its definition first. `unsigned` leaves texto.pdf with no signature file, as an agent finds a
+ * PDF it was handed: the lawyer signs it at the end, with the register (issue #192).
  */
 export async function copyWithUnregisteredPlazas(
   pages: string[][] | Buffer = PLAZAS_PAGES,
-  { definition }: { definition?: (definition: Record<string, unknown>) => void } = {},
+  { definition, unsigned = false }: { definition?: (definition: Record<string, unknown>) => void; unsigned?: boolean } = {},
 ): Promise<string> {
   const library = await copyOfFixture();
   const folder = join(library, "bodies", "plazas");
@@ -71,7 +72,7 @@ export async function copyWithUnregisteredPlazas(
   if (definition) await changeDefinition(join(folder, "definition.json"), definition);
   const baseText = join(folder, "texto.pdf");
   await writeFile(baseText, Buffer.isBuffer(pages) ? pages : textPdf(pages));
-  await signWithTestPassphrase(library, baseText);
+  if (!unsigned) await signWithTestPassphrase(library, baseText);
   return library;
 }
 

@@ -1,6 +1,6 @@
 # The Library folder
 
-This folder holds what the tool builds the Library from, plus the record of the last build.
+The `library/` folder at the root of your copy holds what the tool builds the Library from, plus the record of the last build. It is yours (ADR 0010): the tool's repository ignores the whole folder, so nothing in it is committed to the tool or sent anywhere, and the tool creates it when it first needs it. It keeps a local history of its own instead (see "The Library's own history" below). Pulling a new version of the tool leaves it untouched. One git command does reach it: a "clean everything" command with the option that also deletes ignored files, `git clean -x` (as in `git clean -fdx`), deletes the whole Library. Never run it in your copy.
 
 ```
 library/
@@ -21,19 +21,26 @@ library/
 ├── watch/
 │   └── <short name>.json    the amendment watch's file: the bills it follows, its notices and its last check
 ├── verification-key.json    the lawyer's verification key, which every signature is checked against
-├── library.json             the record of the last build, for git
+├── additions/
+│   ├── <short name>.json    the lawyer's additions: also-read links, pinned cases, notes, dismissals
+│   └── opinions/            the kept copy of each pinned or suggested opinion, by its fingerprint
+├── suggestions/
+│   └── <short name>.json    what agents suggested, until the lawyer accepts or dismisses it
+├── .page-marks/             the pages the lawyer marked compared, one file per base PDF; kept out of git
+├── library.json             the record of the last build, kept so that the Library's history shows every change to a provision's words
 ├── check-report.md          what the last build did to each base text
 ├── provisions/
 │   └── <short name>.txt     every heading the last build found, with its pages
 └── trial/
     └── <short name>.md      the last trial build's report, for the agent; kept out of git, never read back
+└── .gitignore               written by the ingestion recipe: keeps trial/ and .page-marks/ out of the Library's history
 ```
 
 Each folder in `bodies/` is one body of law; its base PDF is in `sources/<short name>/`. A body of law is served only once its amendment register is in `registers/`: one without a register is held but not yet turned on, and the Reader sends the lawyer to its review page to finish (see the [README](../README.md#add-another-body-of-law)).
 
 ## Signed base PDFs
 
-Before the build reads a base PDF, it checks the file's SHA-256 fingerprint against the signed record beside it, and the record's signature against `verification-key.json` (ADR 0004). A PDF with no record, a record that does not verify, or a fingerprint that does not match serves no text, and the tool says why; the other base PDFs are still served. The lawyer sets up the key and signs each PDF with `npm run passphrase` (see the [README](../README.md)). The passphrase and the signing key are never written anywhere.
+Before the build reads a base PDF, it checks the file's SHA-256 fingerprint against the signed record beside it, and the record's signature against `verification-key.json` (ADR 0004). A PDF with no record, a record that does not verify, or a fingerprint that does not match serves no text, and the tool says why; the other base PDFs are still served. The lawyer sets up the key once with `npm run passphrase -- setup`, and signs a new body of law's PDF on its review page, with its first amendment register, by one passphrase entry; a PDF put in by hand may also be signed as received on the Review page, or at the terminal (see the [README](../README.md)). The passphrase and the signing key are never written anywhere.
 
 ## Amendment registers
 
@@ -86,10 +93,42 @@ An agent writing a body of law's definition runs the trial build as often as it 
 
     npm run trial -- <short name> [library folder]
 
-It is the build itself, with that one body of law read without its amendment register, even one it has (no amendment is applied): the signed base text is read only once its fingerprint verifies, then split and checked as at every start, and its cross-references are found against the bodies of law the Library serves and itself. It vouches for nothing and serves nothing, and writes none of the files above but `trial/<short name>.md`, its report for the agent, which says at the top that it needs no register. The `trial/` folder keeps itself out of git, and nothing reads it back. The command ends with a failure when any check fails, each failure with its page and line where it is at one place (a mechanical check's line is counted in its second reading, which for a PDF keeps the order the content is drawn in). A PDF in which no page has words is refused, as by the build: it may be a scan, and scanned PDFs are not supported yet. A page without words is listed, here and in `check-report.md`.
+It is the build itself, with that one body of law read without its amendment register, even one it has (no amendment is applied): the base text is read only once its signed fingerprint verifies, or when it has no signature yet (ADR 0010: the lawyer signs it with the register, on the review page; the report then says it is not signed yet, and a signature that does not verify is still refused), then split and checked as at every start, and its cross-references are found against the bodies of law the Library serves and itself. It vouches for nothing and serves nothing, and writes none of the files above but `trial/<short name>.md`, its report for the agent, which says at the top that it needs no register. The `trial/` folder keeps itself out of git, and nothing reads it back. The command ends with a failure when any check fails, each failure with its page and line where it is at one place (a mechanical check's line is counted in its second reading, which for a PDF keeps the order the content is drawn in). A PDF in which no page has words is refused, as by the build: it may be a scan, and scanned PDFs are not supported yet. A page without words is listed, here and in `check-report.md`.
 
 ## The record is a record, not a source
 
 Every start of the tool runs the build again, and the tool serves only that result (ADR 0004). Then it compares `library.json` with the result. If they differ, it says which provisions differed and rewrites the file. Editing `library.json` changes nothing the Reader shows. The file exists so that git shows every change to a provision's words.
 
 The build is deterministic: the same inputs give the same `library.json`, byte for byte. A start with unchanged inputs leaves the file untouched.
+
+## The Library's own history
+
+The Library is a git repository of its own, in `library/.git`, with no remote: it is never pushed or sent anywhere. The first recipe that records anything creates it, and every recipe records its work there twice: at its start, anything left since the last run (such as the lawyer's signatures), and at its end, its own work. The tool itself never runs git, and nothing checks the history: it is there so the lawyer can see every change to a provision's words, and go back.
+
+An agent records the Library's state with this one command, run from the tool's folder, with a message saying what changed. Every recipe uses it, at its start and at its end. It creates the Library's own repository if there is none yet, and records nothing unless `library/` is a repository of its own with no remote, so nothing is ever recorded in the tool's repository by mistake:
+
+```bash
+mkdir -p library
+[ -e library/.git ] || { git -C library init -q && printf 'trial/\n.page-marks/\n' > library/.gitignore; }
+if [ "$(git -C library rev-parse --show-toplevel 2>/dev/null)" != "$(cd library && pwd -P)" ]; then echo "STOP: library/ is not a repository of its own. Nothing was recorded."
+elif [ -n "$(git -C library remote)" ]; then echo "STOP: the Library's history has a remote. Nothing was recorded."
+else git -C library add -A && { git -C library diff --cached --quiet || git -C library commit -q -m "<what changed>"; } && echo "The Library's own history is up to date."
+fi
+```
+
+If it prints a line starting `STOP`, change nothing more and tell the lawyer what it printed.
+
+If git answers that it does not know who is committing, the computer has no git identity set. Record it for this Library alone, with a name that is not a person's: `git -C library config user.name "Sic Library"` and `git -C library config user.email "library@localhost"`.
+
+Never add a remote to it.
+
+## Moving a Library out of the repository
+
+Until issue #192 the tool's repository tracked the owner's Library. A commit that stops tracking files makes git delete them from the working folder when it is merged or checked out. So the move is done once, by hand, in this order:
+
+1. With the tool stopped, copy the whole folder somewhere outside the repository: `cp -a library ../library-backup`.
+2. Bring the change in (`git pull`, or merge it). Git deletes the tracked files in `library/`; files it never tracked stay.
+3. Copy the Library back: `cp -a ../library-backup/. library/`. Check that nothing differs: `diff -r ../library-backup library` prints nothing.
+4. Make it a repository of its own: run the command above, with the message "The Library, moved out of the tool's repository". It creates the repository, writes `library/.gitignore` and records the whole Library.
+5. Start the tool and check that every body of law is served. Keep the backup until you have.
+

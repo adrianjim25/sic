@@ -7,7 +7,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -51,6 +53,21 @@ test("a term defined for one provision is coloured only in that provision", asyn
   ]);
   // Norma 1 says "las parcelas comunitarias", outside the norma that defines the term.
   assert.deepEqual(colouredIn(cardOf(html, "riego 1")), []);
+});
+
+test("a defined term is coloured in a provision's title too, in the form the title prints", async (t) => {
+  // A copy whose reading also defines "permiso" in Artículo 5 ("Solicitud de permiso"), for the whole Ley.
+  const library = await copyOfFixture();
+  const file = join(library, "bodies", "huertos", "reading.json");
+  const reading = JSON.parse(await readFile(file, "utf8"));
+  reading.definedTerms.push({ term: "permiso", forms: ["permiso"], definedIn: "5", appliesIn: "body of law" });
+  await writeFile(file, JSON.stringify(reading));
+  const other = await startTool(library);
+  t.after(() => other.stop());
+
+  const card = cardOf(await (await fetch(other.url)).text(), "huertos 5");
+  const title = [...(/<h3\b[^>]*>([\s\S]*?)<\/h3>/.exec(card)?.[1] ?? "").matchAll(/<span\b[^>]*class="defined-term"[^>]*>([^<]*)<\/span>/g)].map(([, words]) => unescapeHtml(words));
+  assert.deepEqual(title, ["permiso"]);
 });
 
 /** A card's side panel. */

@@ -9,7 +9,9 @@ import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { signRegisterWithTestPassphrase, signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
+import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { textPdf } from "../fixtures/text-pdf.ts";
+import { copyWithUnregisteredPlazas, PLAZAS_PAGES } from "../fixtures/trial.ts";
 import { startTool } from "./tool.ts";
 
 test("starting the tool writes the signed fingerprint each base text matched into the check report", async (t) => {
@@ -55,24 +57,25 @@ test("a base text swapped for one that does not match its signed fingerprint ser
   assert.ok(other.includes("Tres miembros constituirán quórum."));
 });
 
-test("the Rules' PDF swapped for another PDF serves none of the Rules' text, and the tool says why", async (t) => {
-  // The Spanish PDF, signed (with the test passphrase), is replaced by the English one.
-  const library = await signedCopyOfRepositoryLibrary();
-  const sources = join(library, "sources", "rpc");
-  await cp(join(sources, "rules-of-civil-procedure-as-amended.en.pdf"), join(sources, "reglas-de-procedimiento-civil-marzo-2023.es.pdf"));
+test("a base PDF swapped for another PDF serves none of its text, and the tool says why", async (t) => {
+  // plazas' PDF, signed with the test passphrase and served under a register, is replaced by one that says "siete" for "seis".
+  const library = await copyWithUnregisteredPlazas();
+  await signRegisterWithTestPassphrase(library, "plazas");
+  const swapped = PLAZAS_PAGES.map((page) => page.map((line) => line.replace("abren a las seis", "abren a las siete")));
+  await writeFile(join(library, "bodies", "plazas", "texto.pdf"), textPdf(swapped));
 
   const tool = await startTool(library);
   t.after(() => tool.stop());
 
-  const page = await (await fetch(tool.url)).text();
-  const rules = /<section\b[^>]*data-body-of-law="rpc"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
-  assert.doesNotMatch(page, /<article\b/, "no provision is served");
-  // The fingerprint the lawyer signed is the Spanish PDF's, as library/sources/rpc/README.md gives it.
+  const page = await (await fetch(new URL("/?body=plazas", tool.url))).text();
+  const plazas = /<section\b[^>]*data-body-of-law="plazas"[^>]*>([\s\S]*?)<\/section>/.exec(page)?.[1] ?? "";
+  assert.doesNotMatch(plazas, /<article\b/, "no provision is served");
+  // The fingerprints sha256sum gives for the PDF the test signed and for the one it swapped in.
   assert.match(
-    visibleText(rules),
-    /No text of this body of law is served\. reglas-de-procedimiento-civil-marzo-2023\.es\.pdf does not match its signed fingerprint\. The file's SHA-256 fingerprint is 3f80de579124028436254710a0a76553e2ab581f3c27b2975191016eaf4f15ab; the one the lawyer signed on \d{4}-\d{2}-\d{2} is 1502b6ede6639914dbe2fafc696a09e12a4adeaef21c6c284cdd3e6493e2615a\./,
+    visibleText(plazas),
+    /No text of this body of law is served\. texto\.pdf does not match its signed fingerprint\. The file's SHA-256 fingerprint is 5b24f47ab4564a5f73ce3ff5eb6b08c461ec9f5ecee278dc917266583abbac2f; the one the lawyer signed on \d{4}-\d{2}-\d{2} is 29c4a7811671314c95ee177b86c169d1a32466c30af23d41ff8ac9a852fa0441\./,
   );
-  assert.match(tool.output(), /No text of rpc is served: reglas-de-procedimiento-civil-marzo-2023\.es\.pdf does not match its signed fingerprint\./);
+  assert.match(tool.output(), /No text of plazas is served: texto\.pdf does not match its signed fingerprint\./);
 });
 
 function visibleText(html: string): string {

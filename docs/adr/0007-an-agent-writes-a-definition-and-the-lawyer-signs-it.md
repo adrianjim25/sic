@@ -5,6 +5,8 @@ date: 2026-11-29
 
 # An agent writes a body of law's definition as data, and the lawyer's signature covers it
 
+> Changed by ADR 0010 (2026-12-05): the trial build also reads a base PDF that has no signature yet, and the lawyer signs the PDF and the first register together on the review page.
+
 > Changed by ADR 0009 (2026-12-02): the lawyer signs the PDF only. The register's signature no longer covers the definition, and a changed definition needs no signing.
 
 The lawyer wants to add statutes and regulations without an engineer for each one. The only part of adding a body of law that is not mechanical is its definition: how its PDF is laid out, which lines to set aside, and how its text names other provisions. So an agent (Claude Code or Codex) writes the definition, following a recipe in the repository, and everything else stays fixed rules: the split, the mechanical check against a second reading, and the cross-references. ADR 0002 already allows this, because a definition is not the Library's words. But a definition decides which lines are never part of a provision, and lines it sets aside are left out of both readings, so the mechanical check cannot catch a rule that takes a sentence of the law. Three things follow (issue #80):

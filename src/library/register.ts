@@ -20,7 +20,7 @@
 // statement does not hold is never read.
 
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { access, mkdir } from "node:fs/promises";
 import { readFile } from "./files-read.ts";
 import { join } from "node:path";
 
@@ -32,6 +32,14 @@ import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
 import { writeInPlace } from "./write-in-place.ts";
 
 export const REGISTERS_FOLDER = "registers";
+
+/** Whether a body of law has an amendment register file, whatever it holds: a missing one is the only sure sign it was never turned on. */
+export async function registerFileHeld(libraryDir: string, shortName: string): Promise<boolean> {
+  return access(join(libraryDir, REGISTERS_FOLDER, `${shortName}.json`)).then(
+    () => true,
+    (error: NodeJS.ErrnoException) => error.code !== "ENOENT",
+  );
+}
 
 /** The register's form this tool reads. A register with no "formatVersion" is of this form; any other version is refused. */
 const FORMAT_VERSION = 1;
@@ -166,7 +174,7 @@ export type RegisterVerdict = { kind: "verified"; register: RegisterContents } |
 
 /**
  * The body of law's register, if the lawyer signed it: it must verify against
- * the committed verification key, name this body of law, and be readable.
+ * the Library's verification key, name this body of law, and be readable.
  * Whether it names the base text and agrees with its provisions is checked
  * by `checkAgainstBaseText`.
  */
