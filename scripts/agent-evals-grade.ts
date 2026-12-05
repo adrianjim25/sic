@@ -11,25 +11,31 @@ const FEWEST_QUOTED_WORDS = 4;
 
 /**
  * The words an answer gives as quotations: each run inside double quotation
- * marks (straight, curly or angled) and each block quote, cut at an ellipsis
- * into pieces, keeping the pieces of four words or more. Link targets are
- * left out, so a quote link's own words are not read as a quotation.
+ * marks (straight, curly or angled) and each paragraph of a block quote, cut
+ * at an ellipsis into pieces, keeping the pieces of four words or more. Links
+ * are left out, so a quote link's own words are not read as a quotation.
  */
 export function quotationsIn(answer: string): string[] {
   const lines = answer.replace(/\]\([^)\s]*\)/g, "]").replace(/https?:\/\/\S+/g, "").split("\n");
   const blocks: string[] = [];
   const outside: string[] = [];
-  let block: string[] = [];
+  let paragraph: string[] = [];
+  const endParagraph = () => {
+    // A paragraph that opens with a symbol, such as "⚠️ Before you rely on it", is a note, not a quotation.
+    if (/^[\s*_]*[\p{L}\p{N}("“«]/u.test(paragraph.join("\n"))) blocks.push(paragraph.join("\n"));
+    paragraph = [];
+  };
   for (const line of [...lines, ""]) {
     const quoted = /^\s*>\s?(.*)$/.exec(line);
-    if (quoted) {
-      // A line that is only a link, such as "[Check this quote]", is not part of the quotation.
-      if (!/^\s*\[[^\]]*\]\s*$/.test(quoted[1] ?? "")) block.push(quoted[1] ?? "");
+    if (!quoted) {
+      endParagraph();
+      outside.push(line);
       continue;
     }
-    if (block.length > 0) blocks.push(block.join("\n"));
-    block = [];
-    outside.push(line);
+    // A link, such as "— [Check this quote]", is not part of the quotation.
+    const words = (quoted[1] ?? "").replace(/\s*[—–-]?\s*\[[^\]]*\]/g, "");
+    if (words.trim() !== "") paragraph.push(words);
+    else if ((quoted[1] ?? "").trim() === "") endParagraph();
   }
   const curly = [...outside.join("\n").matchAll(/“([^”]*)”|«([^»]*)»/g)].map((match) => match[1] ?? match[2] ?? "");
   // Straight marks open and close alike, so a line with an odd number of them cannot be paired and is left out.

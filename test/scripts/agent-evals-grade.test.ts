@@ -26,6 +26,15 @@ test("quotations are read from every style of double mark and from block quotes,
     "> debe exponer los hechos.",
     "> [Check this quote](http://127.0.0.1:4317/provision?quote=x)",
     "",
+    '> "Una cita con su enlace al final de la línea." — [ver cita](http://127.0.0.1:4317/provision?quote=y)',
+    "> — [Ver cita en el Reader](http://127.0.0.1:4317/provision?quote=z)",
+    "",
+    "> ⚠️ Antes de usarla, hay proyectos de ley pendientes.",
+    "",
+    '> "Primer párrafo de una cita larga:"',
+    ">",
+    '> "(a) segundo párrafo de la cita."',
+    "",
     "[Check it](http://127.0.0.1:4317/provision?quote=%22not%20a%20quotation%20at%20all%22)",
   ].join("\n");
   assert.deepEqual(quotationsIn(answer), [
@@ -34,6 +43,9 @@ test("quotations are read from every style of double mark and from block quotes,
     "otra cita de cuatro palabras",
     "four words or more here",
     "La moción de reconsideración\ndebe exponer los hechos.",
+    "Una cita con su enlace al final de la línea.",
+    "Primer párrafo de una cita larga:",
+    "(a) segundo párrafo de la cita.",
   ]);
 });
 
