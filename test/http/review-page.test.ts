@@ -191,7 +191,7 @@ test("approving on the review page with the passphrase makes the amendment apply
 
   const answer = await submitApproval(tool.url, TEST_PASSPHRASE);
   assert.equal(answer.status, 200, await answer.clone().text());
-  assert.match(visibleText(await answer.text()), /Approved Ley 3-2026\. .* The Library was built again: In force\./);
+  assert.match(visibleText(await answer.text()), /Approved Ley 3-2026\. The Library was built again: In force\./);
   assert.ok(await exists(approvalOf(record)), "the approval is written beside the record");
   assert.match(visibleText(await (await fetch(new URL(REVIEW, tool.url))).text()), /Approved against the scan on \d{4}-\d{2}-\d{2}/);
   const card = cardOf(await (await fetch(tool.url)).text(), "huertos 6");
