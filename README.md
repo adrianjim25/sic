@@ -124,6 +124,8 @@ To confirm, type `/mcp` inside Claude Code or Codex: `sic` should be listed with
 
 To disconnect: `claude mcp remove sic` or `codex mcp remove sic`.
 
+To measure how reliably agents follow Sic's rules (exact quotes, no made-up answers, text status and more), run the [agent tests](evals/README.md).
+
 ## Add another body of law
 
 A new body of law stays hidden in the Reader until its amendment register is signed and the tool is started again. Until then, the Reader lists it as **Not yet turned on**, with a **Finish setting up** button. The steps, in order:

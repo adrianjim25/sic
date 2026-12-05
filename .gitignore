@@ -10,3 +10,6 @@ __pycache__/
 *.log
 # Never commit client or matter files
 matters/
+
+# Agent test runs (scripts/agent-evals.ts): answers and reports, kept on this machine
+evals/runs/
