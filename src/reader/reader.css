@@ -60,6 +60,8 @@
 @media (prefers-contrast: more) { :root { --glass: var(--card); --blur: none; --rule: var(--muted); --rule-strong: var(--ink-2); } }
 
 * { box-sizing: border-box; }
+/* Buttons set their own display, which would otherwise show a hidden one. */
+[hidden] { display: none !important; }
 
 body {
   margin: 0;

@@ -330,7 +330,7 @@ document.addEventListener("click", (event) => {
 
 // The masthead's light/dark button. The choice is kept in this browser; until the lawyer makes one,
 // the page follows the system's setting (the page head sets it before the page paints).
-const THEME = "theme";
+const THEME = "theme"; // also read by the page head (page.ts)
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const themeButton = document.querySelector("button.theme-toggle");
 function showTheme(theme) {
@@ -342,7 +342,7 @@ function showTheme(theme) {
 // A browser that refuses storage still switches; it just forgets the choice on the next page.
 let chosenTheme;
 try {
-  chosenTheme = localStorage.getItem(THEME) ?? undefined;
+  chosenTheme = localStorage.getItem(THEME);
 } catch {}
 systemDark.addEventListener("change", (event) => {
   if (!chosenTheme) showTheme(event.matches ? "dark" : "light");
