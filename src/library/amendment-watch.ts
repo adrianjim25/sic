@@ -23,7 +23,7 @@
 // It runs when the Reader is opened and the last check is more than a day old,
 // and when the lawyer presses "check now". There is no schedule.
 
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { BODIES_FOLDER, type Library } from "./build.ts";
@@ -31,6 +31,7 @@ import { calendarDate } from "./calendar.ts";
 import { readDefinition } from "./definition-file.ts";
 import { billOfCode, codeOfBill, folded, sameMeasure, type FoundMeasure, type Legislature, type MeasureStage, type Read } from "./legislature.ts";
 import { isObject } from "./record.ts";
+import { writeInPlace } from "./write-in-place.ts";
 import { LONGEST_FAILURE, LONGEST_MEASURE_TITLE, readWatch, readWatchFile, watchFilePath, type LastCheck, type Stage, type Watch } from "./watch.ts";
 
 /** How old the last check may be before opening the Reader runs the watch again. */
@@ -62,6 +63,8 @@ export class AmendmentWatch {
    * failed, until a later check of that body of law is written.
    */
   private readonly unrecorded = new Map<string, LastCheck>();
+  /** The last read-and-write of each body of law's watch file this tool started, which the next one waits for. */
+  private readonly writing = new Map<string, Promise<void>>();
 
   constructor(libraryDir: string, library: Library, watch: Watch, legislature: Legislature, now: () => Date = () => new Date()) {
     this.libraryDir = libraryDir;
@@ -113,6 +116,52 @@ export class AmendmentWatch {
       return this.running ?? this.start();
     });
     return this.next;
+  }
+
+  /**
+   * Makes one change the lawyer could make by hand to a body of law's watch
+   * file, from a button in the Review inbox: the file is read again, changed
+   * and written whole, and what the Reader shows is read from it again. Says
+   * why nothing was changed, when nothing was; a file that cannot be read is
+   * never written.
+   */
+  edit(shortName: string, change: WatchEdit): Promise<string | undefined> {
+    return this.inTurn(shortName, () => this.editNow(shortName, change));
+  }
+
+  /**
+   * Runs one read-and-write of a body of law's watch file after every other one
+   * this tool started on it has ended, so a button pressed during a check, or
+   * twice at once, never writes over another change. Another copy of the tool,
+   * or an editor, is not held back by this.
+   */
+  private inTurn<T>(shortName: string, write: () => Promise<T>): Promise<T> {
+    const turn = (this.writing.get(shortName) ?? Promise.resolve()).then(write);
+    const done = turn.then(() => undefined, () => undefined);
+    this.writing.set(shortName, done);
+    void done.then(() => {
+      if (this.writing.get(shortName) === done) this.writing.delete(shortName);
+    });
+    return turn;
+  }
+
+  private async editNow(shortName: string, change: WatchEdit): Promise<string | undefined> {
+    const file = await readWatchFile(this.libraryDir, shortName);
+    if (file.kind === "missing") return "This body of law has no watch file yet.";
+    if (file.kind === "unreadable") return `The watch's file could not be read, so it was not changed: ${file.reason}`;
+    const raw = parsedObject(file.text);
+    const refused = change(raw);
+    if (refused !== undefined) return refused;
+    await writeAtomically(watchFilePath(this.libraryDir, shortName), `${JSON.stringify(raw, null, 2)}\n`);
+    const entry = (await readWatch(this.libraryDir, this.library)).get(shortName);
+    if (entry) {
+      // A check whose outcome could not be written still says it failed.
+      const last = this.unrecorded.get(shortName);
+      if (last && entry.unreadable === undefined) entry.lastCheck = last;
+      this.watch.set(shortName, entry);
+    }
+    this.version++;
+    return undefined;
   }
 
   private start(): Promise<void> {
@@ -175,7 +224,7 @@ export class AmendmentWatch {
     // Each body of law's outcome is recorded on its own: one that cannot be written stops none of the others.
     for (const body of bodies) {
       try {
-        const outcome = await this.record(body.shortName, foundFor(body.names, searches), stages, started);
+        const outcome = await this.inTurn(body.shortName, () => this.record(body.shortName, foundFor(body.names, searches), stages, started));
         if (outcome.recorded) this.unrecorded.delete(body.shortName);
         else this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: outcome.failed });
         if (outcome.failed !== undefined) console.error(`The amendment watch's check of ${body.shortName} failed: ${outcome.failed}`);
@@ -213,6 +262,8 @@ export class AmendmentWatch {
       if (isSettled(parsed)) continue;
       const page = parsed.page ?? pageOf(parsed.bill, found.measures);
       if (page === undefined) {
+        // The lawyer said it is still in the legislature, and the watch has no page of it to read: nothing failed.
+        if (parsed.stage === "in the legislature") continue;
         failures.push(`${parsed.bill} was not found among the measures whose title names this body of law, so where it stands was not read. Enter its "page" on the legislature's site in the watch's file.`);
         continue;
       }
@@ -373,7 +424,57 @@ function rawList(raw: Record<string, unknown>, key: string): Record<string, unkn
 /** Writes a file whole or not at all: another reader never sees half of it. */
 async function writeAtomically(path: string, text: string): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.writing`;
-  await writeFile(temporary, text);
-  await rename(temporary, path);
+  await writeInPlace(path, text);
+}
+
+/** One change to a watch file's contents, as parsed: makes it, or says why it cannot be made. */
+export type WatchEdit = (raw: Record<string, unknown>) => string | undefined;
+
+/** The notice of the measure at this page that is not dismissed. */
+function noticeAt(raw: Record<string, unknown>, page: string): Record<string, unknown> | undefined {
+  return rawList(raw, "notices").find((n) => n.page === page && n.dismissed !== true);
+}
+
+const NO_SUCH_NOTICE = "No notice of that measure waits in the watch's file. Open the Review page again.";
+
+/** Dismisses a notice, as the lawyer would by writing "dismissed": true on it. It stays in the file, so it is not found again. */
+export function dismissNotice(page: string): WatchEdit {
+  return (raw) => {
+    const notice = noticeAt(raw, page);
+    if (notice === undefined) return NO_SUCH_NOTICE;
+    notice.dismissed = true;
+    return undefined;
+  };
+}
+
+/** Follows a notice: moves it to the bills the file follows, with the provisions it touches, as the lawyer would by hand. */
+export function followNotice(page: string, touches: { identity: string; addressAtTheTime: string }[]): WatchEdit {
+  return (raw) => {
+    const notice = noticeAt(raw, page);
+    if (notice === undefined) return NO_SUCH_NOTICE;
+    if (touches.length === 0) return "Name at least one provision it touches.";
+    raw.notices = rawList(raw, "notices").filter((n) => n !== notice);
+    raw.pendingBills = [...rawList(raw, "pendingBills"), { ...notice, touches }];
+    return undefined;
+  };
+}
+
+/** Dismisses every notice of a law already in the amendment register. */
+export function clearEnteredNotices(laws: ReadonlySet<string>): WatchEdit {
+  return (raw) => {
+    const entered = rawList(raw, "notices").filter((n) => n.dismissed !== true && n.stage === "law" && isObject(n.becameLaw) && laws.has(String(n.becameLaw.law)));
+    if (entered.length === 0) return "No notice of a law already in the amendment register waits in the watch's file.";
+    for (const notice of entered) notice.dismissed = true;
+    return undefined;
+  };
+}
+
+/** Sets a followed bill with no page and no stage as still in the legislature, as the lawyer would by hand. */
+export function stillInTheLegislature(bill: string): WatchEdit {
+  return (raw) => {
+    const entry = rawList(raw, "pendingBills").find((b) => b.bill === bill && b.page === undefined && b.stage === undefined);
+    if (entry === undefined) return "No followed bill by that number waits with no stage in the watch's file. Open the Review page again.";
+    entry.stage = "in the legislature";
+    return undefined;
+  };
 }

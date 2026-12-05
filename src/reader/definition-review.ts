@@ -21,6 +21,8 @@ import { describeLaw } from "../library/register.ts";
 import type { RegisterLine } from "../library/served.ts";
 import { describeFailure } from "../library/trial.ts";
 import { escapeHtml, renderPage, type Masthead } from "./page.ts";
+import { detailsFold, stateChip } from "./review.ts";
+import type { Standing } from "../library/inbox.ts";
 
 export function definitionReviewPathOf(shortName: string): string {
   return `/definition-review/${shortName}`;
@@ -31,10 +33,6 @@ function pageImagePathOf(shortName: string, sha256: string, page: number): strin
   return `${definitionReviewPathOf(shortName)}/page/${page}.png?pdf=${sha256}`;
 }
 
-/** The chip that says whether a body of law's text is served. */
-function servedChip(served: boolean): string {
-  return served ? `<span class="chip served">Served</span>` : `<span class="chip">Not turned on</span>`;
-}
 
 /** One line, with the detail behind "More". */
 function more(line: string, detail: string): string {
@@ -52,18 +50,6 @@ function fold(heading: string, count: string, content: string, open = false): st
 /** "1 line", "3 lines". */
 function counted(n: number, one: string, many: string): string {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-/**
- * The list of bodies of law whose definition the review page is offered for,
- * by title, each with its chip: those not yet served first, then those whose register can be signed again.
- */
-export function renderDefinitionList(shortNames: string[], bodies: Masthead["bodies"]): string {
-  if (shortNames.length === 0) return "";
-  const served = (shortName: string) => bodies.some((b) => b.shortName === shortName && b.served);
-  const item = (shortName: string) =>
-    `<li><a href="${escapeHtml(definitionReviewPathOf(shortName))}">${escapeHtml(bodies.find((b) => b.shortName === shortName)?.title ?? shortName)}</a> ${servedChip(served(shortName))}</li>`;
-  return `<h2>Bodies of law</h2>\n<ul class="definitions">\n${[...shortNames.filter((n) => !served(n)), ...shortNames.filter(served)].map(item).join("\n")}\n</ul>`;
 }
 
 /** Where a running page check's progress is read, as its section alone. */
@@ -92,14 +78,16 @@ export function flaggedPageAnchorOf(page: number): string {
  */
 export type PageCheckOnPage = { kind: "state"; state: PageCheckState } | { kind: "none"; why: string };
 
-export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCheck: PageCheckOnPage, registers: RegisterLine[], masthead: Masthead): string {
+export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCheck: PageCheckOnPage, registers: RegisterLine[], masthead: Masthead, standing: Standing): string {
   const { shortName, trial } = review;
   const report = trial.report;
   const body = masthead.bodies.find((b) => b.shortName === shortName);
   // A body of law already served is being signed again, not turned on.
   const checklist = body?.served === false ? renderChecklist(review, pageCheck) : undefined;
-  const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${servedChip(body?.served === true)}</div>
-<p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>`;
+  const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${stateChip(standing.state)}</div>
+<p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>${
+    standing.state === "In force" || checklist ? "" : `\n<p class="standing">${escapeHtml(standing.says)}</p>\n${detailsFold(standing.details)}`
+  }`;
   // What the lawyer acts on is open; what they may check before signing is folded, each to one line.
   const sections = [
     head,
@@ -147,7 +135,7 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
   const steps: [done: boolean, html: string, next: string][] = [
     [
       baseText !== undefined,
-      baseText !== undefined ? "Base PDF signed." : "Sign the base PDF at a terminal: <code>npm run passphrase -- sign &lt;the PDF&gt;</code>. Until its signature verifies, nothing below can be done.",
+      baseText !== undefined ? "Base PDF signed." : `Sign the base PDF as received, on <a href="/review">Review</a>. Until its signature verifies, nothing below can be done.`,
       "sign the base PDF",
     ],
     [trial.passed, `Trial build ${trial.passed ? "passed." : `failed: see <a href="#trial">the trial build</a>.`}`, "fix the trial build"],
@@ -403,11 +391,10 @@ ${heading}
   return `<section class="signing" id="signing">
 ${heading}
 ${more(
-  "Signing vouches for the register, the definition and the base text shown above.",
-  `<p>Signing vouches for the register above, with the definition and the base text by the fingerprints under "What was reviewed". It is accepted only once the page check has finished and every flagged page is marked as compared. The body of law is served when the tool is next started.</p>`,
+  "Signing vouches for the register and the base PDF shown above.",
+  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed". It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. The body of law is served when the tool is next started.</p>`,
 )}
 <form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
-${hidden("definition", definitionSha256)}
 ${hidden("pdf", baseText.sha256)}
 ${hidden("register", register.fingerprint)}
 <label>Passphrase <input type="password" name="passphrase" autocomplete="off" required></label>
@@ -417,10 +404,11 @@ ${hidden("register", register.fingerprint)}
 }
 
 /** What the lawyer is told after signing on the review page, or after a signing is refused. */
-export function renderSigningAnswer(shortName: string, outcome: { signed: boolean; message: string }, registers: RegisterLine[], masthead: Masthead): string {
+export function renderSigningAnswer(shortName: string, outcome: { signed: boolean; message: string; details?: string[] }, registers: RegisterLine[], masthead: Masthead): string {
   return renderPage(
     outcome.signed ? "Signed" : "Not signed",
     `<p class="${outcome.signed ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>
+${detailsFold(outcome.details ?? [])}
 <p><a class="button" href="${escapeHtml(definitionReviewPathOf(shortName))}">Back to the review page</a></p>`,
     registers,
     "",

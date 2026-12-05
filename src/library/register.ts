@@ -20,7 +20,8 @@
 // statement does not hold is never read.
 
 import { createHash } from "node:crypto";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { readFile } from "./files-read.ts";
 import { join } from "node:path";
 
 import { isCalendarDate } from "./calendar.ts";
@@ -28,8 +29,12 @@ import { baseTextAddresses, checkHistory } from "./history.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
+import { writeInPlace } from "./write-in-place.ts";
 
 export const REGISTERS_FOLDER = "registers";
+
+/** The register's form this tool reads. A register with no "formatVersion" is of this form; any other version is refused. */
+const FORMAT_VERSION = 1;
 
 /** The languages a base text can be in: the language a body of law is officially enacted in (ADR 0006). */
 export type Language = "es" | "en";
@@ -361,7 +366,7 @@ export async function signRegister(
   const path = registerFileOf(libraryDir, register.bodyOfLaw);
   const signature = signStatement(unlocked.signingKey, statement(register));
   await mkdir(join(libraryDir, REGISTERS_FOLDER), { recursive: true });
-  await writeFile(path, JSON.stringify({ ...register, signature }, null, 2) + "\n");
+  await writeInPlace(path, JSON.stringify({ ...register, signature }, null, 2) + "\n");
   return { kind: "signed", path };
 }
 
@@ -389,11 +394,21 @@ async function readRegisterFile(
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "missing" };
     return { kind: "problem", problem: `The amendment register (${named(shortName)}) could not be read: ${error instanceof Error ? error.message : error}` };
   }
+  let value: unknown;
   try {
-    return { kind: "value", value: JSON.parse(text) };
+    value = JSON.parse(text);
   } catch {
     return { kind: "problem", problem: `The amendment register (${named(shortName)}) could not be read: it is not JSON.` };
   }
+  // A register written for a later form is never read by this form's rules: it is refused whole.
+  const version = isObject(value) ? value.formatVersion : undefined;
+  if (version !== undefined && version !== FORMAT_VERSION) {
+    return {
+      kind: "problem",
+      problem: `The amendment register (${named(shortName)}) is written in format version ${JSON.stringify(version)}, and this copy of the tool reads only version ${FORMAT_VERSION}. It serves no text of this body of law rather than read the register by the wrong rules. Use the copy of the tool that wrote it.`,
+    };
+  }
+  return { kind: "value", value };
 }
 
 /** A signed register's fields, or what is wrong with them. Anything on this computer may have written the file (ADR 0004). */

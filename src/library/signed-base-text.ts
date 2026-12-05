@@ -9,12 +9,13 @@
 // approval or an amendment register.
 
 import { createHash } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "./files-read.ts";
 import { basename } from "node:path";
 
 import { calendarDate, isCalendarDate } from "./calendar.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { signStatement, unlockSigningKey, verifyStatement } from "./keys.ts";
+import { writeInPlace } from "./write-in-place.ts";
 
 /** The file beside a base text that holds its signed fingerprint. */
 export function signatureFileOf(baseTextPath: string): string {
@@ -71,7 +72,7 @@ export async function signBaseText(
   const signedOn = calendarDate(now);
   const record: SignedFingerprint = { sha256, signedOn, signature: signStatement(unlocked.signingKey, statement(sha256, signedOn)) };
   const path = signatureFileOf(baseTextPath);
-  await writeFile(path, JSON.stringify(record, null, 2) + "\n");
+  await writeInPlace(path, JSON.stringify(record, null, 2) + "\n");
   return { kind: "signed", path };
 }
 

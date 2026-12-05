@@ -18,6 +18,7 @@ import { Additions } from "./library/additions.ts";
 import { Suggestions } from "./library/suggestions.ts";
 import type { FileProblems } from "./library/plain-files.ts";
 import { STAND_IN_VARIABLE, standInOf } from "./library/opinions.ts";
+import { startUpProblems } from "./library/inbox.ts";
 import { serve } from "./server.ts";
 
 const DEFAULT_LIBRARY = "library";
@@ -32,11 +33,8 @@ async function main(args: string[]) {
   console.log(
     `Built the Library from ${libraryDir}: ${count(library.bodiesOfLaw.length, "body of law", "bodies of law")}, ${count(provisions, "provision", "provisions")}.`,
   );
-  for (const report of build.checkReport.bodiesOfLaw) {
-    if (report.definitionSetAside !== undefined) console.error(`${report.shortName}: ${report.definitionSetAside}`);
-    if (report.problem !== undefined) console.error(`No text of ${report.shortName} is served: ${report.problem}`);
-    for (const problem of report.amendments?.problems ?? []) console.error(`${report.shortName}: ${problem}`);
-  }
+  // The Review inbox lists these same lines under "Problem".
+  for (const { line } of startUpProblems(build)) console.error(line);
   // Neither file is read to serve anything (ADR 0004), so one that cannot be read or written is reported and the Reader is still served.
   try {
     console.log(describeRecordReport(await reconcileRecord(libraryDir, library)));

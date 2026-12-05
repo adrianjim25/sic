@@ -136,9 +136,8 @@ async function registerAsSigned(libraryDir: string, trial: TrialBuild, baseText:
   return { kind: "to sign", register, language, fingerprint: shownFingerprintOf(register), ...(history.kind === "problem" ? { problem: history.problem } : {}) };
 }
 
-/** What the review page showed and sends back when the lawyer signs: the two fingerprints, and the register's. */
+/** What the review page showed and sends back when the lawyer signs: the base PDF's fingerprint, and the register's. */
 export interface ShownForSigning {
-  definition: string;
   baseText: string;
   register: string;
 }
@@ -146,8 +145,9 @@ export interface ShownForSigning {
 /**
  * The register to sign on the review page (issue #90), with the definition's
  * fingerprint in it; or why nothing may be signed. The trial build is run
- * again now: the register is signed only if the definition and base text it
- * read still have the fingerprints the page showed, and it passed. What is
+ * again now: the register is signed only if the base text it read still has
+ * the fingerprint the page showed, and it passed. The definition may have
+ * changed: it is recorded as it is now, and not signed for (ADR 0009). What is
  * signed names the fingerprints of exactly the bytes that trial build read,
  * whatever is on disk by the time the signature is written. Whether the page
  * check has finished, and every flagged page is compared, is the caller's to
@@ -163,8 +163,9 @@ export async function registerToSignFromReview(
   const { review } = read;
   // A failed trial build may not have read the base text, so it is named first: nothing is signed either way.
   if (!review.trial.passed) return { kind: "refused", why: "The trial build failed, so the register cannot be signed. Correct the definition, then open the review page again." };
-  if (review.definitionSha256 === undefined || review.baseText === undefined || review.definitionSha256 !== shown.definition || review.baseText.sha256 !== shown.baseText) {
-    return { kind: "refused", why: "The definition or the base text has changed since the review page showed it. Open the review page again and review it before signing." };
+  // The definition is not signed for (ADR 0009): a definition changed since the page was shown is not refused. Its fingerprint is recorded as of now.
+  if (review.definitionSha256 === undefined || review.baseText === undefined || review.baseText.sha256 !== shown.baseText) {
+    return { kind: "refused", why: "The base PDF has changed since the review page showed it. Open the review page again and review it before signing." };
   }
   const toSign = review.register;
   if (toSign.kind === "problem") return { kind: "refused", why: toSign.problem };

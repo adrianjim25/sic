@@ -21,7 +21,7 @@ You never write or change the tool's code, an amendment register (`library/regis
 
 ## Before you start
 
-- The lawyer has put the base PDF in `library/sources/<short name>/` and signed its fingerprint. The short name is lowercase letters, digits and `-`, starts with a letter or digit and is at most 100 characters (`lpau`, `rpc`, `ley-38`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
+- The lawyer has put the base PDF in `library/sources/<short name>/` and signed its fingerprint, at the terminal or with "Sign as received" on the Review page. The short name is lowercase letters, digits and `-`, starts with a letter or digit and is at most 100 characters (`lpau`, `rpc`, `ley-38`); it becomes every address of the body of law, so use the one the lawyer gave, or ask.
 - Work on your own branch, cut from a fresh `origin/main`, and run `npm ci`.
 - The base text is the text in the language the body of law is officially enacted in: the Spanish for Puerto Rico law, the English for a law officially enacted in English, such as a United States federal statute (ADR 0006 and its addendum). An English translation of a Spanish text is never the base text of a definition.
 
@@ -91,7 +91,7 @@ Write `library/sources/<short name>/README.md` beside the base PDF, as `library/
 Commit only the two files, on your own branch, and open a pull request; `npm run check` runs on it. In the pull request and in your report to the lawyer, say:
 
 - the trial build's result, with the number of headings found and the counts of lines each set-aside rule took;
-- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Bodies of law" on `/review` while no signed amendment register names its definition and base PDF, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it, and runs the page check, which reads every page with OCR and flags each one the lawyer must compare by eye (it needs Tesseract and its data in the base text's language, Spanish or English; see the README). Name the rules and pages you are least sure of;
+- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Needs you" on `/review` while it is waiting to be turned on, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it, and runs the page check, which reads every page with OCR and flags each one the lawyer must compare by eye (it needs Tesseract and its data in the base text's language, Spanish or English; see the README). Name the rules and pages you are least sure of;
 - any feature of the PDF the definition could not describe, with its page.
 
 The lawyer reviews the definition there and signs; you sign nothing.

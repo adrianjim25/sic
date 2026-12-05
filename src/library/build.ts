@@ -31,7 +31,8 @@
 // uses it, so its definition is always words of the text (defined-terms.ts).
 
 import { execFile } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
+import { readFile } from "./files-read.ts";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -72,6 +73,7 @@ import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
 import { CompilersNoteCutter, linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
+import { recordingReads, type FilesRead } from "./files-read.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -234,6 +236,8 @@ export interface BaseTextReport {
   pagesWithoutWords?: number[];
   /** The amendment register the body of law is served under, verified, when its text is served. */
   register?: RegisterContents;
+  /** Every file the build read for the body of law, by its fingerprint, taken just before it read them (files-read.ts). */
+  filesRead?: FilesRead;
   /** What the build did with the body of law's amendment records, when its text is served. */
   amendments?: AmendmentsReport;
   /** The defined terms kept, and any left out of the list and why, when its text is served. */
@@ -345,7 +349,10 @@ export async function buildLibrary(
   const setAside = new Map<string, string>();
   const definitionFingerprints = new Map<string, string>();
   const languages = new Map<string, Language>();
+  // What the build read for each body of law: the fingerprint of every input its readers consumed (files-read.ts).
+  const filesRead = new Map<string, FilesRead>();
   for (const folder of folders) {
+    const { read: inputs } = await recordingReads(async () => {
     const dir = join(bodiesDir, folder);
     // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
     // says why; every other body of law is still built (ADR 0007).
@@ -353,7 +360,7 @@ export async function buildLibrary(
     if (read.setAside !== undefined) setAside.set(folder, read.setAside);
     if (read.kind === "refused") {
       reports.push(notBuilt({ shortName: folder, title: folder, file: read.file }, read.problem));
-      continue;
+      return;
     }
     const definition = read.definition;
     const definitionSha256 = read.sha256;
@@ -365,7 +372,7 @@ export async function buildLibrary(
     } catch (error) {
       if (!(error instanceof BuildError)) throw error;
       reports.push(notBuilt({ shortName: folder, title: definition.title, file: read.file }, `${read.file} is refused: ${error.message}`));
-      continue;
+      return;
     }
     definitions.set(definition.shortName, definition);
     definitionFiles.set(definition.shortName, read.file);
@@ -459,6 +466,8 @@ export async function buildLibrary(
       if (!(error instanceof BuildError)) throw error;
       reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), ...(error.at ? { problemAt: error.at } : {}), crossReferences: patterns });
     }
+    });
+    filesRead.set(folder, inputs);
   }
 
   // A second cite reaches one provision: a body of law with a provision that would carry
@@ -520,6 +529,8 @@ export async function buildLibrary(
     if (definitionSha256 !== undefined) report.definitionSha256 = definitionSha256;
     const language = languages.get(report.shortName);
     if (language !== undefined) report.language = language;
+    const read = filesRead.get(report.shortName);
+    if (read !== undefined) report.filesRead = read;
   }
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }

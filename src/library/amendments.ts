@@ -33,7 +33,7 @@
 // record's own wording.
 
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "./files-read.ts";
 import { join, relative } from "node:path";
 
 import { formatAddress, formatIdentity } from "./address.ts";
@@ -46,6 +46,7 @@ import type { RegisterContents } from "./register.ts";
 import { isObject } from "./record.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
 import { sha256Of } from "./signed-base-text.ts";
+import { writeInPlace } from "./write-in-place.ts";
 
 export const AMENDMENTS_FOLDER = "amendments";
 
@@ -134,6 +135,8 @@ export interface AppliedOperation {
   transcribedBy: Transcription;
   /** The day the lawyer approved the wording against the scan. */
   approvedOn: string;
+  /** The fingerprint of the operation as the build applied it, so what is on disk now can be told apart from it. */
+  fingerprint: string;
 }
 
 /** What the build did with a body of law's amendment records. */
@@ -155,7 +158,7 @@ export function secondDraftFileOf(recordPath: string): string {
 
 /** The amendment records in a body of law's amendments folder, by file name, in a fixed order. The approvals and second drafts beside them are not records. */
 export async function recordFilesIn(folder: string): Promise<string[]> {
-  return (await readdir(folder, { withFileTypes: true }))
+  return (await readdir(folder))
     .filter((e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".approval.json") && !e.name.endsWith(".second-draft.json"))
     .map((e) => e.name)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
@@ -321,7 +324,7 @@ export async function approveRecord(
     return { ...approval, signature: signStatement(unlocked.signingKey, statement(record.bodyOfLaw, approval)) };
   });
   const path = approvalFileOf(recordPath);
-  await writeFile(path, JSON.stringify({ approvals }, null, 2) + "\n");
+  await writeInPlace(path, JSON.stringify({ approvals }, null, 2) + "\n");
   return { kind: "approved", path };
 }
 
@@ -478,7 +481,7 @@ export async function applyAmendments(
         amendments.drafts.push(name);
         continue;
       }
-      const applied = { law: record.law, language: operation.language, pdf: record.pdf, transcribedBy: operation.transcribedBy, approvedOn: approval.approvedOn };
+      const applied = { law: record.law, language: operation.language, pdf: record.pdf, transcribedBy: operation.transcribedBy, approvedOn: approval.approvedOn, fingerprint };
       switch (operation.operation) {
         case "replace":
           replaced.set(`${operation.identity} ${operation.language}`, operation.wording.map(asServed));

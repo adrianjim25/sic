@@ -10,7 +10,9 @@ import { join } from "node:path";
 
 import type { AmendmentRecord, Operation, SecondDraftOperation } from "./amendments.ts";
 import { AMENDMENTS_FOLDER, approvalsOf, fingerprintOf, readAmendmentRecord, readSecondDraft, recordFilesIn, scanOf } from "./amendments.ts";
+import { readVerificationKey } from "./keys.ts";
 import { runPoppler } from "./pdf.ts";
+import { checkRegister } from "./register.ts";
 import { sha256Of } from "./signed-base-text.ts";
 
 /** A record by its body of law's short name and its file name without ".json": the two parts of its review page's path. */
@@ -68,6 +70,8 @@ export interface RecordUnderReview extends RecordName {
   approvalProblems: string[];
   /** Why the second draft beside the record could not be shown, if it could not. */
   secondDraftProblem?: string;
+  /** Whether the law is in its body of law's amendment register, as the register's file now verifies. Until it is, nothing in the record applies. */
+  inRegister: boolean;
 }
 
 export type ReviewOutcome = RecordUnderReview | { kind: "not found" } | { kind: "problem"; problem: string };
@@ -108,7 +112,14 @@ export async function readForReview(libraryDir: string, named: RecordName): Prom
     operations,
     approvalProblems: approvals.problems,
     ...(second.kind === "problem" ? { secondDraftProblem: second.problem } : {}),
+    inRegister: await isInRegister(libraryDir, named.shortName, record.law),
   };
+}
+
+/** Whether a law is in a body of law's amendment register, as its file now verifies. */
+async function isInRegister(libraryDir: string, shortName: string, law: string): Promise<boolean> {
+  const verdict = await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
+  return verdict.kind === "verified" && verdict.register.laws.some((l) => l.law === law);
 }
 
 /** How many pages a scan has, read from exactly the bytes whose fingerprint was checked. */
