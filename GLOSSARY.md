@@ -7,12 +7,16 @@ A legal research tool for one Puerto Rico litigator's own practice. It holds the
 ### What is held
 
 **Library**:
-The stored text of every body of law the lawyer holds, with each provision's text status and links. It is the one thing the lawyer and the lawyer's agents both read.
+The stored text of every body of law the lawyer holds, with each provision's text status and links. It is the one thing the lawyer and the lawyer's agents both read. It is the user's own: it stays on their computer, in the `library/` folder, with a local history of its own, and is never part of the tool's repository (ADR 0010).
 _Avoid_: platform, corpus, database, store
 
 **Body of law**:
 One instrument held in full, such as the Reglas de Procedimiento Civil de Puerto Rico.
 _Avoid_: corpus, code, statute (as a general name)
+
+**Ingesting**:
+Bringing a PDF into the Library by handing it to an agent with "Ingest this". The agent works out whether it is a new body of law, a newer compilation of one held, or a law that amends one, files it, writes the definition and the agent's reading, and ends with one link where the lawyer signs once.
+_Avoid_: upload, import, onboarding
 
 **Definition**:
 What the tool is told about one body of law's base text: how its headings and numbers are printed, which lines are no part of its provisions, and how its text names other provisions. It decides the text and nothing else: defined terms are in the agent's reading. An agent may write it; the lawyer's signature on the amendment register covers it.
@@ -128,7 +132,7 @@ The secret only the lawyer knows, which the signing key is made from each time t
 _Avoid_: password, PIN
 
 **Signed fingerprint**:
-A base PDF's fingerprint, signed with the passphrase when the lawyer adds the PDF. The tool serves no text from a PDF that does not match its signed fingerprint.
+A base PDF's fingerprint, signed with the passphrase: on the body of law's review page, in the same act as its first amendment register, or when the lawyer puts the PDF in by hand. The tool serves no text from a PDF that does not match its signed fingerprint.
 _Avoid_: hash, checksum (as a name for the signed record)
 
 **Approval**:
@@ -140,7 +144,7 @@ A provision's words taken from an approved amendment record instead of the base 
 _Avoid_: patched text, manual edit
 
 **Trial build**:
-A run of the build for one body of law that is not yet served, before its amendment register is signed. It vouches for nothing and serves nothing; it shows whether the definition splits the base text and passes the checks.
+A run of the build for one body of law that is not yet served, before its amendment register is signed, and on a base PDF that may not be signed yet. It vouches for nothing and serves nothing; it shows whether the definition splits the base text and passes the checks.
 _Avoid_: dry run, preview, test build
 
 **Page check**:
