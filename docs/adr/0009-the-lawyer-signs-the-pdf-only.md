@@ -12,7 +12,9 @@ The lawyer signs the base PDF and the amendment register. A changed definition n
 
 - The build no longer compares `definition.json` with the fingerprint the register names. A register still records that fingerprint when it is signed, as a record of what the definition was that day; nothing checks it.
 - The review page is no longer offered "because the definition is new", and the terminal's register command signs whether or not the definition changed.
-- Agents may write the definition as well as the agent's reading. The base text, the registers, the amendment records and every signature file stay closed to them.
+- Agents may write the definition as well as the agent's reading, and the amendment record of a law, by the recipe `docs/agents/prepare-an-amendment.md`: a model's draft, marked `"transcribedBy": "model draft"`, that applies only once the lawyer has approved each wording against the law's scan and the signed register enters the law. The base text, the registers, the approvals and every signature file stay closed to them.
+
+Corrected on 2026-12-05 (issue #191): this record first said the amendment records stay closed to agents, while every record in the Library was already an agent's draft. Agents prepare them by the recipe; only the lawyer approves and signs.
 
 ## What still guards the text
 
