@@ -41,8 +41,27 @@
   color-scheme: light;
 }
 
+/* Dark when the lawyer picks it with the masthead button, or, until they pick, when the system is dark (set before the page paints, by theme.js). */
+:root[data-theme="dark"] {
+  --paper: #131517;
+  --card: #1d2024;
+  --ink: #e7e5e0;
+  --ink-2: #c3c6c9;
+  --muted: #9aa0a7;
+  --rule: rgb(231 229 224 / 0.09);
+  --rule-strong: rgb(231 229 224 / 0.16);
+  --hover: rgb(231 229 224 / 0.05);
+  --accent: #8cc2b0;
+  --accent-ink: #12201b;
+  --attention: #f0a070;
+  --mine: #b9a0e0;
+  --agents: #e0c070;
+  --shadow: none;
+  color-scheme: dark;
+}
+/* With scripts off nothing sets data-theme, so the system's setting alone decides. Keep these colours the same as the block above. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     --paper: #131517;
     --card: #1d2024;
     --ink: #e7e5e0;
@@ -64,6 +83,8 @@
 @media (prefers-contrast: more) { :root { --glass: var(--card); --blur: none; --rule: var(--muted); --rule-strong: var(--ink-2); } }
 
 * { box-sizing: border-box; }
+/* Buttons set their own display, which would otherwise show a hidden one. */
+[hidden] { display: none !important; }
 
 body {
   margin: 0;
