@@ -314,3 +314,21 @@ test("a body of law the library does not hold has no review page", async (t) => 
   assert.equal((await fetch(new URL(REVIEW("mercados"), tool.url))).status, 404);
   assert.equal((await fetch(new URL("/definition-review/..%2Fregisters", tool.url))).status, 404);
 });
+
+test("what is there for reference is folded to one line with its count, and a failed trial build opens itself", async (t) => {
+  const library = await copyWithUnregisteredMercados({
+    lines: ["Sección 1.4.- Puestos.", "(a) Los puestos se asig nan por sorteo."],
+    definition: (definition) => {
+      definition.spacingFixes = [{ page: 2, printed: "asig nan", reads: "asignan" }];
+    },
+  });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const html = await (await fetch(new URL(REVIEW("mercados"), tool.url))).text();
+
+  assert.match(sectionOf(html, "trial"), /^\s*<details class="fold" open>\s*<summary><h2>Trial build <span class="chip flagged">Failed<\/span><\/h2>/, "the failed trial build is open");
+  assert.match(sectionOf(html, "to-check"), /^\s*<details class="fold">\s*<summary><h2>To check against the PDF<\/h2> <span class="count">1 place where the tool changed or doubted what it read<\/span><\/summary>/);
+  assert.match(sectionOf(html, "outside"), /^\s*<details class="fold">/, "the outside references are folded");
+  assert.doesNotMatch(html, /class="review-steps"/, "one way to move through the page: no second list of its sections");
+});

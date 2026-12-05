@@ -36,8 +36,11 @@ ${records
   return renderPage("Review", `${head}\n${content}\n${renderDefinitionList(definitions, masthead.bodies)}`, registers, "", "", { ...masthead, review: true });
 }
 
-/** One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it. */
-export function renderReviewPage(review: RecordUnderReview, scanPages: number, registers: RegisterLine[], masthead: Masthead): string {
+/**
+ * One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it.
+ * `names` heads each provision the Library holds as the Reader heads it (its provision word, number and title), by its identity.
+ */
+export function renderReviewPage(review: RecordUnderReview, scanPages: number, registers: RegisterLine[], masthead: Masthead, names: ReadonlyMap<string, string> = new Map()): string {
   const { record } = review;
   const path = reviewPathOf(review);
   const notes: string[] = [];
@@ -81,7 +84,7 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
 <p class="not-library">Neither draft on this page is Library text. Approving signs the record's own wording; the second draft is shown only to mark where the two differ.</p>
 </details>
 ${notes.map((n) => `<p class="problem">${escapeHtml(n)}</p>`).join("\n")}
-${review.operations.map(renderOperation).join("\n")}
+${review.operations.map((o) => renderOperation(o, names)).join("\n")}
 ${form}
 </section>`;
 
@@ -110,11 +113,11 @@ export function renderApprovalAnswer(review: RecordName & { law?: string }, outc
   );
 }
 
-function renderOperation({ operation, fingerprint, approvedOn, second }: OperationUnderReview): string {
+function renderOperation({ operation, fingerprint, approvedOn, second }: OperationUnderReview, names: ReadonlyMap<string, string>): string {
   const state =
     approvedOn === undefined
-      ? `<p class="state not-approved"><span class="chip waiting">Waiting for approval</span> Not approved: this ${operation.operation === "renumber" ? "renumbering" : "wording"} is a draft.</p>`
-      : `<p class="state approved"><span class="chip served">Approved</span> against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</p>`;
+      ? `<p class="state not-approved"><span class="chip waiting">Waiting for approval</span> <span>Not approved: this ${operation.operation === "renumber" ? "renumbering" : "wording"} is a draft.</span></p>`
+      : `<p class="state approved"><span class="chip served">Approved</span> <span>against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</span></p>`;
   if (operation.operation === "renumber") {
     // The whole map, since approving it signs the whole map (issue #15).
     const moves = operation.map.map(
@@ -131,10 +134,13 @@ ${moves.join("\n")}
 </article>`;
   }
   const marks = second === undefined ? undefined : differences(operation.wording, second.wording);
-  const heading =
+  // The provision by the name the lawyer knows it by; the exact operation, with its identity, in small beneath.
+  const what =
     operation.operation === "add"
       ? `Adds ${escapeHtml(operation.identity)} after ${escapeHtml(operation.after)} (${escapeHtml(operation.language)}), headed “${escapeHtml(operation.title)}”`
       : `Replaces the wording of ${escapeHtml(operation.identity)} (${escapeHtml(operation.language)})`;
+  const name = names.get(operation.identity) ?? (operation.operation === "add" ? `A new provision: ${operation.title}` : undefined);
+  const heading = name === undefined ? `<h3>${what}</h3>` : `<h3>${escapeHtml(name)}</h3>\n<p class="identity">${what}</p>`;
   const differing = marks === undefined ? undefined : Math.max(marks.first.size, marks.second.size);
   const secondDraft =
     second === undefined
@@ -152,7 +158,7 @@ ${renderWording(second.wording, marks?.second)}
         : `\n<p class="drafts differ"><span class="chip flagged">${differing === 1 ? "1 word differs" : `${differing} words differ`}</span> The two drafts differ at the marked words. Read those against the scan first.</p>`;
   const tooLong = second !== undefined && marks === undefined ? `\n<p class="problem">The drafts are too long to mark where they differ; read both in full.</p>` : "";
   return `<article class="operation" data-identity="${escapeHtml(operation.identity)}" data-fingerprint="${escapeHtml(fingerprint)}">
-<h3>${heading}</h3>
+${heading}
 ${state}${tooLong}${drafts}
 <div class="wordings"${differing === 0 || second === undefined ? "" : " data-two"}>
 <div class="wording first">

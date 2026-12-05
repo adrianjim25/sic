@@ -299,3 +299,16 @@ test("an approval file that cannot be used is reported on the review page, not p
   assert.match(html, /The approvals beside the record could not be used: it is not JSON\./);
   assert.match(html, /Not approved: this wording is a draft\./);
 });
+
+test("each provision is headed as the Reader heads it, with the exact change it makes beneath", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  await addLaw3Record(library);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const html = await (await fetch(new URL(REVIEW, tool.url))).text();
+  const operation = /<article\b[^>]*class="operation"[^>]*>([\s\S]*?)<\/article>/.exec(html)?.[1] ?? "";
+  assert.equal(visibleText(/<h3>([\s\S]*?)<\/h3>/.exec(operation)?.[1] ?? ""), "Artículo 6 Revocación.");
+  assert.equal(visibleText(/<p class="identity">([\s\S]*?)<\/p>/.exec(operation)?.[1] ?? ""), "Replaces the wording of huertos 6 from compilacion-2025 (es)");
+});

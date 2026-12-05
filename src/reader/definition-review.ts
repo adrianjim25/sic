@@ -1,16 +1,18 @@
 // The review page for a definition (issue #88, ADR 0007): where the lawyer
 // checks a new or changed definition's split against the base PDF before
-// signing its amendment register. It shows, in order, the trial build's
-// result; every heading the split found, each with its PDF page, rendered on
-// request; every line set aside, in full, under the rule that took it; the
-// compiler's notes and the front matter; the page check (issue #89), its
-// progress and then every flagged page, shown whole beside its reading, with
-// OCR's unfound words marked, and a mark the lawyer sets once it is compared;
-// what the check report lists for the lawyer to check; the outside references, counted by body of law; the
-// fingerprints of the definition and the base PDF; and the register as it
-// will be signed, with the form where the lawyer signs it (issue #90). Nothing
-// on it is served. A page's mark is held in the running tool's memory only;
-// signing writes the register, and nothing else.
+// signing its amendment register. Open, in order: what is left to do; the page
+// check (issue #89), its progress and then every flagged page, shown whole
+// beside its reading, with OCR's unfound words marked, and a mark the lawyer
+// sets once it is compared; and the form where the lawyer signs (issue #90).
+// Between the page check and the form, each folded to one line with its count
+// and opened by a click, or open already when it holds a problem: the trial
+// build's result; every heading the split found, each with its PDF page,
+// rendered on request; every line set aside, in full, under the rule that took
+// it; the compiler's notes and the front matter; what the check report lists
+// for the lawyer to check; the outside references, counted by body of law; the
+// fingerprints of the definition and the base PDF; and the register as it will
+// be signed. Nothing on it is served. A page's mark is held in the running
+// tool's memory only; signing writes the register, and nothing else.
 
 import type { BaseTextReport, HeadingFound } from "../library/build.ts";
 import type { DefinitionUnderReview } from "../library/definition-review.ts";
@@ -37,6 +39,19 @@ function servedChip(served: boolean): string {
 /** One line, with the detail behind "More". */
 function more(line: string, detail: string): string {
   return `<p class="summary-line">${line}</p>\n<details class="more"><summary>More</summary>\n${detail}\n</details>`;
+}
+
+/**
+ * A section folded to one line: its heading and how much it holds, the rest a click away. One that holds a
+ * problem for the lawyer is open from the start.
+ */
+function fold(heading: string, count: string, content: string, open = false): string {
+  return `<details class="fold"${open ? " open" : ""}>\n<summary><h2>${heading}</h2> <span class="count">${count}</span></summary>\n${content}\n</details>`;
+}
+
+/** "1 line", "3 lines". */
+function counted(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 /**
@@ -85,15 +100,16 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
   const checklist = body?.served === false ? renderChecklist(review, pageCheck) : undefined;
   const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${servedChip(body?.served === true)}</div>
 <p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>`;
+  // What the lawyer acts on is open; what they may check before signing is folded, each to one line.
   const sections = [
-    renderSteps(review, pageCheck),
     head,
     ...(checklist ? [checklist.section] : []),
+    renderPageCheck(shortName, review.baseText, pageCheck),
+    `<p class="fold-intro">For reference before you sign: open any line to read it in full.</p>`,
     renderTrial(review),
     renderHeadings(review),
     renderSetAside(report),
     renderNotes(review),
-    renderPageCheck(shortName, review.baseText, pageCheck),
     renderToCheck(report),
     renderOutside(review),
     renderFingerprints(review),
@@ -101,31 +117,6 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
     renderSigning(review),
   ];
   return renderPage(`Review the definition of ${body?.title ?? shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", { ...masthead, review: true });
-}
-
-/**
- * The page's own contents, beside its sections: each section by name, with how much it holds, and what in it
- * still asks for the lawyer in the attention colour. The page is long; this is how the lawyer moves through it.
- */
-function renderSteps({ trial }: DefinitionUnderReview, pageCheck: PageCheckOnPage): string {
-  const report = trial.report;
-  const state = pageCheck.kind === "state" ? pageCheck.state : undefined;
-  const toCompare = state?.kind === "finished" ? state.flagged.filter(({ page }) => !state.compared.has(page)).length : 0;
-  const toCheck = (report?.spacingFixes ?? []).length + (report?.footnoteMarkers ?? []).length + (report?.readAsText ?? []).length + (report?.skippedLabels ?? []).length;
-  const count = (n: number | undefined) => (n === undefined || n === 0 ? "" : ` <span class="count">${n}</span>`);
-  const items = [
-    `<a href="#trial">Trial build</a>${trial.passed ? "" : ` <span class="count attention">failed</span>`}`,
-    `<a href="#headings">Headings found</a>${count(report?.headings?.length)}`,
-    `<a href="#set-aside">Lines set aside</a>${count((report?.setAside ?? []).reduce((sum, { taken }) => sum + taken.length, 0))}`,
-    `<a href="#notes">Notes and front matter</a>`,
-    `<a href="#page-check">Page check</a>${toCompare > 0 ? ` <span class="count attention">${toCompare} to compare</span>` : state?.kind === "running" ? ` <span class="count">reading</span>` : ""}`,
-    `<a href="#to-check">To check against the PDF</a>${count(toCheck)}`,
-    `<a href="#outside">Outside references</a>`,
-    `<a href="#fingerprints">What was reviewed</a>`,
-    `<a href="#register">The register</a>`,
-    `<a href="#signing">Sign</a>`,
-  ];
-  return `<nav class="review-steps" aria-label="Sections of this review">\n<ol>\n${items.map((item) => `<li>${item}</li>`).join("\n")}\n</ol>\n</nav>`;
 }
 
 /**
@@ -172,7 +163,7 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
 <h2>To turn it on</h2>
 <progress value="${done}" max="${steps.length}">${done} of ${steps.length}</progress>
 <ol>
-${steps.map(([isDone, html]) => `<li class="${isDone ? "done" : "to-do"}"><span class="tick" aria-hidden="true">${isDone ? "✓" : "○"}</span> ${html}</li>`).join("\n")}
+${steps.map(([isDone, html]) => `<li class="${isDone ? "done" : "to-do"}"><span class="tick" aria-hidden="true">${isDone ? "✓" : "○"}</span> <div>${html}</div></li>`).join("\n")}
 </ol>
 </section>`,
   };
@@ -186,23 +177,24 @@ function list(heading: string, items: string[]): string {
 
 function renderTrial({ trial, offeredBecause }: DefinitionUnderReview): string {
   const failures =
-    trial.failures.length === 0 ? "" : `\n<ul class="failures">\n${trial.failures.map((failure) => `<li>${escapeHtml(describeFailure(failure))}</li>`).join("\n")}\n</ul>`;
+    trial.failures.length === 0 ? "" : `<ul class="failures">\n${trial.failures.map((failure) => `<li>${escapeHtml(describeFailure(failure))}</li>`).join("\n")}\n</ul>\n`;
   return `<section class="trial" id="trial">
-<h2>Trial build ${trial.passed ? `<span class="chip served">Passed</span>` : `<span class="chip flagged">Failed</span>`}</h2>${failures}
-${more(
-  "A fresh run of the split, made when this page opened. It serves nothing.",
-  `<p class="not-library">Run again now, when this page was opened. It vouches for nothing and serves nothing; nothing on this page is in the Library.</p>
+${fold(
+  `Trial build ${trial.passed ? `<span class="chip served">Passed</span>` : `<span class="chip flagged">Failed</span>`}`,
+  "a test run of how the PDF splits into provisions, made when this page opened",
+  `${failures}<p class="not-library">Run again now, when this page was opened. It vouches for nothing and serves nothing; nothing on this page is in the Library.</p>
 <p>This page is offered because:</p>
 <ul class="offered">
 ${offeredBecause.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("\n")}
 </ul>`,
+  !trial.passed,
 )}
 </section>`;
 }
 
 function renderHeadings({ shortName, trial, baseText }: DefinitionUnderReview): string {
   const headings = trial.report?.headings;
-  if (headings === undefined) return `<section class="headings" id="headings">\n<h2>Headings found</h2>\n<p class="problem">The split did not run, so no heading was found.</p>\n</section>`;
+  if (headings === undefined) return `<section class="headings" id="headings">\n${fold("Headings found", "none: the split did not run", `<p class="problem">The split did not run, so no heading was found.</p>`)}\n</section>`;
   const pdf = baseText?.isPdf ? baseText : undefined;
   const note = pdf
     ? "Every structure heading, rule group and provision heading the split found, in order. Open a page to see it beside the heading, rendered from the signed PDF."
@@ -214,11 +206,14 @@ function renderHeadings({ shortName, trial, baseText }: DefinitionUnderReview): 
     return `<li class="heading depth-${Math.min(heading.depth, 4)}" data-kind="${escapeHtml(heading.kind)}" data-page="${heading.page}"><span class="name">${escapeHtml(describeHeading(heading))}</span> ${page}</li>`;
   };
   return `<section class="headings" id="headings">
-<h2>Headings found</h2>
-${more(`${headings.length === 1 ? "1 heading" : `${headings.length} headings`}, in order, each with its page.`, `<p>${note}</p>`)}
+${fold(
+  "Headings found",
+  `${counted(headings.length, "heading", "headings")}, in order, each with its page`,
+  `<p>${note}</p>
 <ol class="headings">
 ${headings.map(item).join("\n")}
-</ol>
+</ol>`,
+)}
 </section>`;
 }
 
@@ -235,10 +230,14 @@ function renderSetAside(report: BaseTextReport | undefined): string {
 ${taken.length === 0 ? "" : `<ul class="lines">\n${taken.map(({ page, line, words }) => `<li>Page ${page}, line ${line}: <q>${escapeHtml(words)}</q></li>`).join("\n")}\n</ul>`}
 </article>`,
   );
+  const lines = rules.reduce((sum, { taken }) => sum + taken.length, 0);
   return `<section class="set-aside" id="set-aside">
-<h2>Lines set aside</h2>
-${more("Lines a declared rule left out of the text. Read each one.", `<p>Every line a declared rule set aside, in full, under the rule that took it. These lines are in neither reading, so the mechanical check cannot see a word of the law among them: read each one.</p>`)}
-${rules.length === 0 ? `<p class="nothing-found">No declared rule sets lines aside.</p>` : groups.join("\n")}
+${fold(
+  "Lines left out of the text",
+  rules.length === 0 ? "none" : `${counted(lines, "line", "lines")}, such as running headers and page numbers, under ${counted(rules.length, "rule", "rules")}: read each one`,
+  `<p>Every line a declared rule set aside, in full, under the rule that took it. These lines are in neither reading, so the mechanical check cannot see a word of the law among them: read each one.</p>
+${rules.length === 0 ? `<p class="nothing-found">No declared rule sets lines aside.</p>` : groups.join("\n")}`,
+)}
 </section>`;
 }
 
@@ -247,12 +246,16 @@ function renderNotes({ trial }: DefinitionUnderReview): string {
   const inText = trial.report?.compilersNotesInText ?? [];
   const whole = body
     ? `${list("Front matter", body.frontMatter)}\n${list("Compiler's notes set aside by whole lines", body.compilersNotes)}`
-    : `<p class="problem">The front matter and the compiler's notes set aside by whole lines are shown once the trial build passes. Their lines are under "Lines set aside".</p>`;
+    : `<p class="problem">The front matter and the compiler's notes set aside by whole lines are shown once the trial build passes. Their lines are under "Lines left out of the text".</p>`;
+  const count = body ? counted(body.frontMatter.length + body.compilersNotes.length + inText.length, "item", "items") : "shown once the trial build passes";
   return `<section class="notes" id="notes">
-<h2>The compiler's notes and the front matter</h2>
-<p>In full: none of them is part of a provision's words.</p>
+${fold(
+  "The compiler's notes and the front matter",
+  `${count}, none of them part of a provision's words`,
+  `<p>In full: none of them is part of a provision's words.</p>
 ${whole}
-${list("Compiler's notes found inside provisions", inText.map(({ address, page, markName, words }) => `${address}, page ${page} (${markName}): ${words}`))}
+${list("Compiler's notes found inside provisions", inText.map(({ address, page, markName, words }) => `${address}, page ${page} (${markName}): ${words}`))}`,
+)}
 </section>`;
 }
 
@@ -316,11 +319,10 @@ function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: strin
     whole || phrases.length === 0
       ? ""
       : `\n<p class="look-for">Look for: ${phrases.map((phrase) => `<span class="ocr-words">${escapeHtml(phrase)}</span>`).join(" ")}</p>`;
+  const head = `<h3>Page ${page} ${compared ? `<span class="chip served">Compared</span>` : `<span class="chip flagged">Flagged</span>`}</h3>`;
+  // A page already compared asks nothing more of the lawyer, so it folds to its heading.
   return `<article class="flagged-page" id="${flaggedPageAnchorOf(page)}" data-page="${page}"${compared ? " data-compared" : ""}>
-<div class="flagged-head">
-<h3>Page ${page} ${compared ? `<span class="chip served">Compared</span>` : `<span class="chip flagged">Flagged</span>`}</h3>
-${mark}
-</div>${lookFor}
+${compared ? `<details class="compared-page">\n<summary class="flagged-head">${head}</summary>` : `<div class="flagged-head">\n${head}\n${mark}\n</div>`}${lookFor}
 <div class="beside">
 <img loading="lazy" src="${escapeHtml(pageImagePathOf(shortName, pdf.sha256, page))}" alt="Page ${page} of ${escapeHtml(pdf.file)}">
 <div>
@@ -330,17 +332,24 @@ ${mark}
 ${why}
 <div class="machine-read">${words}</div>
 </div>
-</div>
+</div>${compared ? "\n</details>" : ""}
 </article>`;
 }
 
 function renderToCheck(report: BaseTextReport | undefined): string {
+  const lists: [string, string[]][] = [
+    ["Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`)],
+    ["Footnote markers dropped", (report?.footnoteMarkers ?? []).map(({ page, printed, marker }) => `Page ${page}: "${marker}" dropped from "${printed}"`)],
+    ["Headings read as a sentence's next line", (report?.readAsText ?? []).map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`)],
+    ["Inciso labels that skip ahead", (report?.skippedLabels ?? []).map(({ number, label, follows }) => `${number} ${label} follows ${follows}`)],
+  ];
+  const total = lists.reduce((sum, [, items]) => sum + items.length, 0);
   return `<section class="to-check" id="to-check">
-<h2>To check against the PDF</h2>
-${list("Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`))}
-${list("Footnote markers dropped", (report?.footnoteMarkers ?? []).map(({ page, printed, marker }) => `Page ${page}: "${marker}" dropped from "${printed}"`))}
-${list("Headings read as a sentence's next line", (report?.readAsText ?? []).map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`))}
-${list("Inciso labels that skip ahead", (report?.skippedLabels ?? []).map(({ number, label, follows }) => `${number} ${label} follows ${follows}`))}
+${fold(
+  "To check against the PDF",
+  total === 0 ? "none" : `${counted(total, "place", "places")} where the tool changed or doubted what it read`,
+  lists.map(([heading, items]) => list(heading, items)).join("\n"),
+)}
 </section>`;
 }
 
@@ -351,20 +360,29 @@ function renderOutside({ trial, outside }: DefinitionUnderReview): string {
     : outside.length === 0
       ? `<p class="nothing-found">None.</p>`
       : `<ul class="outside">\n${outside.map(({ body, count }) => `<li data-body="${escapeHtml(body)}">${escapeHtml(body)}: ${count === 1 ? "1 reference" : `${count} references`}</li>`).join("\n")}\n</ul>`;
+  const references = outside.reduce((sum, { count }) => sum + count, 0);
   return `<section class="outside" id="outside">
-<h2>Bodies of law the Library does not hold</h2>
-<p>References to them, counted by body of law: what this body of law leans on.</p>
-${content}
+${fold(
+  "Laws it refers to that the Library does not hold",
+  !found ? "found once the trial build passes" : outside.length === 0 ? "none" : `${counted(references, "reference", "references")} to ${counted(outside.length, "body of law", "bodies of law")}`,
+  `<p>References to them, counted by body of law: what this body of law leans on.</p>
+${content}`,
+)}
 </section>`;
 }
 
 function renderFingerprints({ definitionSha256, baseText }: DefinitionUnderReview): string {
+  const unread = definitionSha256 === undefined || baseText === undefined;
   return `<section class="fingerprints" id="fingerprints">
-<h2>What was reviewed</h2>
-<dl>
+${fold(
+  "What was reviewed",
+  unread ? "a file could not be read" : `definition.json and ${escapeHtml(baseText.file)}, by their fingerprints`,
+  `<dl>
 <dt>Definition</dt><dd>${definitionSha256 === undefined ? "could not be read" : `definition.json, SHA-256 fingerprint <code>${escapeHtml(definitionSha256)}</code>`}</dd>
 <dt>Base text</dt><dd>${baseText === undefined ? "could not be read" : `${escapeHtml(baseText.file)}, SHA-256 fingerprint <code>${escapeHtml(baseText.sha256)}</code>, signed on ${escapeHtml(baseText.signedOn)}`}</dd>
-</dl>
+</dl>`,
+  unread,
+)}
 </section>`;
 }
 
@@ -412,7 +430,8 @@ export function renderSigningAnswer(shortName: string, outcome: { signed: boolea
 }
 
 function renderRegister({ register: toSign }: DefinitionUnderReview): string {
-  if (toSign.kind === "problem") return `<section class="register" id="register">\n<h2>The amendment register as it will be signed</h2>\n<p class="problem">${escapeHtml(toSign.problem)}</p>\n</section>`;
+  const heading = "The amendment register as it will be signed";
+  if (toSign.kind === "problem") return `<section class="register" id="register">\n${fold(heading, "it cannot be signed", `<p class="problem">${escapeHtml(toSign.problem)}</p>`, true)}\n</section>`;
   const { register, language, problem } = toSign;
   const base = register.baseTexts[language];
   const laws = register.laws.map((law) => {
@@ -420,13 +439,17 @@ function renderRegister({ register: toSign }: DefinitionUnderReview): string {
     return `<li>${escapeHtml(touches)}<br><a href="${escapeHtml(link)}" rel="noreferrer">${escapeHtml(link)}</a></li>`;
   });
   return `<section class="register" id="register">
-<h2>The amendment register as it will be signed</h2>
-${problem === undefined ? "" : `<p class="problem">${escapeHtml(problem)}</p>`}
+${fold(
+  heading,
+  `no. ${register.number}, ${laws.length === 0 ? "with no law" : counted(laws.length, "law", "laws")}${problem === undefined ? "" : ": it cannot be signed"}`,
+  `${problem === undefined ? "" : `<p class="problem">${escapeHtml(problem)}</p>`}
 <dl>
 <dt>Register number</dt><dd>${register.number}</dd>
 <dt>Base text (${escapeHtml(language)})</dt><dd>${base ? `${escapeHtml(base.file)}, SHA-256 fingerprint <code>${escapeHtml(base.sha256)}</code>` : "none"}</dd>
 <dt>Provision identities</dt><dd>${register.identities.length}</dd>
 </dl>
-${laws.length === 0 ? `<p>Laws: none.</p>` : `<p>Laws (${laws.length}), latest last:</p>\n<ul class="laws">\n${laws.join("\n")}\n</ul>`}
+${laws.length === 0 ? `<p>Laws: none.</p>` : `<p>Laws (${laws.length}), latest last:</p>\n<ul class="laws">\n${laws.join("\n")}\n</ul>`}`,
+  problem !== undefined,
+)}
 </section>`;
 }

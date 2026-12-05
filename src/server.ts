@@ -304,7 +304,13 @@ export async function serve(
     if (review.kind === "not found") return send(response, 404, "text/plain; charset=utf-8", "No such amendment record.\n");
     if (review.kind === "problem") return send(response, 409, "text/plain; charset=utf-8", `The amendment record could not be read: ${review.problem}\n`);
     const pages = review.scan.kind === "matches" ? await pagesOf(review.scan.bytes) : 0;
-    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead));
+    // Each provision the Library holds, headed as the Reader heads it, so the lawyer knows it by its number and title.
+    const names = new Map<string, string>();
+    for (const { operation } of review.operations) {
+      const held = operation.operation === "renumber" ? undefined : heldWithIdentity(build, operation.identity);
+      if (operation.operation !== "renumber" && held) names.set(operation.identity, `${held.body.provisionWord} ${held.numbered.address.number} ${held.numbered.title}`);
+    }
+    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, names));
   };
 
   // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).

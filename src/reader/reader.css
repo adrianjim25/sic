@@ -748,13 +748,15 @@ main:has(> .review) { max-width: none; padding: 0; }
   .review, .review:has(.wordings[data-two]) { grid-template-columns: 1fr; }
   .review .scan { position: static; height: auto; border-left: 0; border-top: 1px solid var(--rule-strong); }
 }
-.review dl.record, .definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font: 14px/1.5 var(--ui); }
+.review dl.record, .definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font: 15px/1.5 var(--ui); }
+.review dl.record code { font: 12px/1.5 var(--mono); color: var(--muted); }
 .review dl.record dt, .definition-review dt { color: var(--muted); }
 .review dl.record dd, .definition-review dd { margin: 0; overflow-wrap: anywhere; }
-.review .not-library { margin-bottom: 0; font: 14px/1.5 var(--ui); color: var(--muted); }
+.review .not-library { margin-bottom: 0; font: 13px/1.5 var(--ui); color: var(--muted); }
 .review .operation { padding: var(--s5) 0; border-top: 1px solid var(--rule); }
-.review .operation h3 { margin: 0 0 var(--s2); font: 600 17px/1.4 var(--ui); }
-.review .state, .review .drafts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font: 14px/1.4 var(--ui); color: var(--ink-2); }
+.review .operation h3 { margin: 0 0 var(--s1); font: 650 17px/1.4 var(--ui); }
+.review .operation p.identity { margin: 0 0 var(--s3); font: 13px/1.4 var(--ui); color: var(--muted); }
+.review .state, .review .drafts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font: 15px/1.4 var(--ui); color: var(--ink-2); }
 .review .state.not-approved, .review .drafts.differ { color: var(--attention); }
 .review .state.approved { color: var(--accent); }
 .review .wordings { display: grid; gap: var(--s5); margin-top: var(--s4); }
@@ -771,7 +773,7 @@ main:has(> .review) { max-width: none; padding: 0; }
 .review .wording .depth-4 { margin-left: 96px; }
 .review mark.differs { background: color-mix(in srgb, var(--attention) 30%, transparent); box-shadow: 0 2px 0 var(--attention); }
 .review form.approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--s4); padding: var(--s4) var(--s5); background: var(--card); border: 1px solid var(--accent); border-radius: var(--r); font: 15px/1.5 var(--ui); }
-.review form.approve p { flex-basis: 100%; margin: 0 0 var(--s2); color: var(--ink-2); font-size: 14px; }
+.review form.approve p { flex-basis: 100%; margin: 0 0 var(--s2); color: var(--ink-2); }
 .review form.approve input[type="password"] { margin: 0 8px; }
 .review .problem { color: var(--attention); }
 /* The lists of amendment records and of definitions to review. */
@@ -1016,29 +1018,32 @@ body.panel-follows aside.side-panel { display: none; }
 }
 .side-panel-following .panel-for { margin: 0 0 var(--s4); padding-left: var(--s3); border-left: 2px solid var(--accent); font: 600 17px/1.4 var(--print); color: var(--ink); }
 
-/* The review page for a definition (issue #88): as wide as the window. Its sections' names stay at the left;
-   each section keeps to a reading measure but the page check, where a PDF page and its reading need the room. */
-main:has(> .definition-review) { max-width: none; padding-inline: var(--s6); }
-.definition-review > * { max-width: 54rem; }
-.definition-review > .page-check { max-width: none; }
-@media (min-width: 64rem) {
-  .definition-review { display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: var(--s6); }
-  .definition-review > * { grid-column: 2; }
-  .definition-review > .review-steps { grid-column: 1; grid-row: 1 / span 20; align-self: start; position: sticky; top: calc(var(--bar) + var(--s5)); }
-}
-.review-steps ol { list-style: none; margin: 0 0 var(--s5); padding: 0; font: 14px/1.4 var(--ui); }
-.review-steps li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
-.review-steps a { flex: 1; padding: 6px var(--s2); border-radius: 6px; color: var(--ink-2); text-decoration: none; }
-.review-steps a:hover { background: var(--hover); color: var(--ink); }
-.review-steps .count { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.review-steps .count.attention { color: var(--attention); font-weight: 600; }
+/* The review page for a definition (issue #88): one column, wide enough for a PDF page beside its reading. What
+   the lawyer acts on is open; each section to check for reference is one line, its heading and how much it holds,
+   that opens on a click. Type: the tool's words in the UI face at 13, 15 and 17px, headings at 17px and the page's
+   at 26px; the law's words, and OCR's reading of them, in the print face at 17px; monospace for fingerprints only. */
+main:has(> .definition-review) { max-width: 76rem; padding-inline: var(--s6); }
+.definition-review { font: 15px/1.55 var(--ui); }
 .definition-review section { margin: 0; padding: var(--s5) 0; border-top: 1px solid var(--rule); scroll-margin-top: var(--bar); }
 .definition-review section > :last-child { margin-bottom: 0; }
-.definition-review section > h2 { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s2); font-size: 19px; }
+.definition-review section > h2, .definition-review details.fold h2 { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s2); font: 650 17px/1.35 var(--ui); letter-spacing: -0.01em; }
 .definition-review h3 { font: 600 15px/1.4 var(--ui); }
-.definition-review .not-library, .definition-review .label { font: 14px/1.5 var(--ui); color: var(--muted); }
+.definition-review .fold-intro { margin: var(--s6) 0 0; padding-bottom: var(--s2); color: var(--muted); font-size: 13px; }
+.definition-review section:has(> details.fold) { padding: 0; }
+.definition-review details.fold > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s3); padding: var(--s3) 0; list-style: none; }
+.definition-review details.fold > summary::-webkit-details-marker { display: none; }
+.definition-review details.fold > summary::before { content: "›"; width: 1ch; color: var(--muted); transition: rotate 120ms var(--ease); }
+.definition-review details.fold[open] > summary::before { rotate: 90deg; }
+.definition-review details.fold > summary h2 { margin: 0; }
+.definition-review details.fold > summary .count { color: var(--muted); font-size: 13px; }
+.definition-review details.fold[open] > summary { margin-bottom: var(--s2); }
+.definition-review details.fold[open] { padding-bottom: var(--s5); }
+.definition-review details.fold > :not(summary) { margin-left: calc(1ch + var(--s3)); }
+.definition-review code { font: 12px/1.5 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+.definition-review .checklist code { font-size: 14px; color: inherit; }
+.definition-review .not-library, .definition-review .label { font: 13px/1.5 var(--ui); color: var(--muted); }
 /* Every heading on one line, its page at the right; an opened page shows under it at full width. */
-.definition-review ol.headings { list-style: none; padding-left: 0; font-size: 14px; }
+.definition-review ol.headings { list-style: none; padding-left: 0; }
 .definition-review li.heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s4); padding: 3px 0; border-bottom: 1px solid var(--rule); }
 .definition-review li.heading.depth-1 { padding-left: 28px; }
 .definition-review li.heading.depth-2 { padding-left: 56px; }
@@ -1050,26 +1055,30 @@ main:has(> .definition-review) { max-width: none; padding-inline: var(--s6); }
 .definition-review li.heading details[open] { flex-basis: 100%; }
 .definition-review li.heading img { display: block; width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--rule); background: #fff; }
 .definition-review .page { font: 13px/1.4 var(--ui); color: var(--muted); }
-.definition-review ul.lines q { font-family: var(--mono); quotes: none; }
+.definition-review ul.lines { padding-left: 0; list-style: none; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.definition-review ul.lines q { color: var(--ink); font: 17px/1.5 var(--print); quotes: none; }
 /* A flagged page: the PDF page large on the left, staying put; on the right what OCR saw, then the reading in the
    law's own typeface. The button that marks it compared stays in reach at the top. */
 .definition-review .flagged-page { margin: var(--s5) 0 0; padding: 0 var(--s5) var(--s5); border: 1px solid var(--rule-strong); border-radius: var(--r); background: var(--card); scroll-margin-top: var(--bar); }
 .definition-review .flagged-page[data-compared] { border-color: var(--rule); }
 .definition-review .flagged-head { position: sticky; top: var(--bar); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) 0; background: var(--card); }
 .definition-review .flagged-head h3 { display: flex; align-items: center; gap: var(--s3); margin: 0; font-size: 17px; }
+.definition-review details.compared-page > summary.flagged-head { position: static; list-style: none; }
+.definition-review details.compared-page > summary::-webkit-details-marker { display: none; }
+.definition-review .flagged-page:has(details.compared-page:not([open])) { padding-bottom: 0; }
 .definition-review .flagged-head form { margin: 0; }
-.definition-review .look-for { margin: 0 0 var(--s4); padding: var(--s2) var(--s3); border-left: 3px solid var(--attention); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: color-mix(in srgb, var(--attention) 8%, var(--card)); font: 14px/1.9 var(--ui); max-height: 9.5em; overflow-y: auto; }
-.definition-review .ocr-words { padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--attention) 22%, transparent); font-family: var(--print); font-size: 15px; }
+.definition-review .look-for { margin: 0 0 var(--s4); padding: var(--s2) var(--s3); border-left: 3px solid var(--attention); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: color-mix(in srgb, var(--attention) 8%, var(--card)); font: 13px/2.1 var(--ui); max-height: 10em; overflow-wrap: anywhere; overflow-y: auto; }
+.definition-review .ocr-words { padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--attention) 22%, transparent); font: 17px/1.5 var(--print); }
 .definition-review .flagged-page .beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); align-items: start; }
 .definition-review .flagged-page img { position: sticky; top: calc(var(--bar) + 4rem); width: 100%; height: auto; border: 1px solid var(--rule); background: #fff; }
 @media (max-width: 60rem) {
-  .definition-review .flagged-page .beside { grid-template-columns: 1fr; }
+  .definition-review .flagged-page .beside { grid-template-columns: minmax(0, 1fr); }
   .definition-review .flagged-page img { position: static; }
 }
 .definition-review .flagged-page h4 { font: 600 13px/1.4 var(--ui); color: var(--muted); margin: 0 0 var(--s2); }
 /* The reading keeps the page's own lines, so each can be found on the page: small enough that a line fits. */
-.definition-review .flagged-page pre.reading { margin: 0 0 var(--s5); white-space: pre-wrap; font: 14px/1.6 var(--print); }
-.definition-review .flagged-page .machine-read { white-space: pre-wrap; font: 13px/1.5 var(--mono); color: var(--muted); border-left: 2px dashed var(--rule-strong); padding-left: 8px; }
+.definition-review .flagged-page pre.reading { margin: 0 0 var(--s5); white-space: pre-wrap; overflow-wrap: anywhere; font: 17px/1.6 var(--print); }
+.definition-review .flagged-page .machine-read { white-space: pre-wrap; overflow-wrap: anywhere; font: 17px/1.6 var(--print); color: var(--ink-2); border-left: 2px dashed var(--rule-strong); padding-left: var(--s3); }
 .definition-review .flagged-page mark.unfound { background: var(--attention); color: var(--card); }
 .definition-review .page-check .problem { color: var(--attention); }
 .definition-review .page-check .approved { color: var(--accent); }
@@ -1080,8 +1089,9 @@ main:has(> .definition-review) { max-width: none; padding-inline: var(--s6); }
 .definition-review .checklist li { display: flex; flex-wrap: wrap; gap: 0 var(--s2); padding: var(--s2) 0; margin: 0; border-top: 1px solid var(--rule); }
 .definition-review .checklist li.done { color: var(--muted); }
 .definition-review .checklist .tick { display: inline-block; width: 1.4em; }
+.definition-review .checklist li > div { flex: 1; min-width: 0; }
 .definition-review .checklist li.done > .tick { color: var(--accent); }
-.definition-review .checklist ul.pages { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding-left: 1.4em; margin: 4px 0; }
+.definition-review .checklist ul.pages { display: flex; flex-wrap: wrap; gap: 4px 16px; list-style: none; padding-left: 0; margin: 4px 0; }
 .definition-review .checklist ul.pages li { display: list-item; border: 0; padding: 0; }
 progress { width: 100%; height: 6px; accent-color: var(--accent); }
 
@@ -1126,7 +1136,8 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
   .masthead { padding: 8px 16px; }
   .masthead form.search { flex-wrap: wrap; }
   .masthead form.jump { margin-left: 0; }
-  main { padding: 24px 12px 64px; }
+  main, main:has(> .definition-review) { padding: 24px 12px 64px; }
+  .definition-review section.checklist { padding: var(--s4); }
   .text { font-size: 17px; }
 }
 
