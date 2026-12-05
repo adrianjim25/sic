@@ -316,7 +316,7 @@ export const BODIES_FOLDER = "bodies";
  * `now` dates the mechanical check; it is the moment the build runs.
  *
  * `trial` names a body of law built without its amendment register, as the
- * trial build does (trial.ts): its signed base text is read, split and checked
+ * trial build does (trial.ts): its signed base text, or one with no signature file yet, is read, split and checked
  * like every other's, and its provisions take the identities a new register
  * would give them. The result vouches for nothing and is never served.
  *

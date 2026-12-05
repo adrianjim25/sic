@@ -233,8 +233,10 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     }
   }
 
-  // PDFs that arrived unsigned: signed before an agent makes anything from them. One an agent has already
-  // worked on is a problem, signed only at the terminal, never by the intake button.
+  // PDFs that arrived unsigned. One the lawyer put in by hand is signed as received. One an agent has already
+  // prepared a body of law from is signed on that body's review page, with its amendment register, by one passphrase
+  // entry (issue #192): the body's own item below says so.
+  const preparedUnsigned = new Map<string, string[]>();
   for (const pdf of await unsignedPdfs(libraryDir)) {
     if (pdf.unused) {
       // A PDF kept beside a body of law's sources that its definition does not name: no agent worked on it, and none of it is served.
@@ -249,14 +251,7 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
       continue;
     }
     if (pdf.preparedFor !== undefined) {
-      inbox.problems.push({
-        state: "Problem",
-        title: "An unsigned PDF that an agent has already worked on",
-        body: titleOf(pdf.preparedFor),
-        says: "A definition of its body of law already exists, so it was not signed before an agent worked on it. It cannot be signed as received here. Check what was prepared from it, then sign it at the terminal with the command under Details.",
-        actions: [],
-        details: [pdf.file, `SHA-256 fingerprint ${pdf.sha256}`, `npm run passphrase -- sign library/${pdf.file}`],
-      });
+      preparedUnsigned.set(pdf.preparedFor, [...(preparedUnsigned.get(pdf.preparedFor) ?? []), pdf.file, `SHA-256 fingerprint ${pdf.sha256}`]);
       continue;
     }
     inbox.needsYou.push({
@@ -272,7 +267,13 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
   for (const [shortName, title] of titles) {
     const href = `/definition-review/${shortName}`;
     const body = bodyOf(shortName);
-    const standing = bodyStanding(body);
+    let standing = bodyStanding(body);
+    const unsigned = preparedUnsigned.get(shortName);
+    if (unsigned !== undefined) {
+      const signOnce = "On its review page, compare the pages the page check flags, then type your passphrase once: it signs the PDF and its amendment register together. Compare the PDF's fingerprint, under Details, with the one your agent reported.";
+      const says = standing.says.startsWith("A new body of law") ? `A new body of law waiting to be turned on, from a PDF not signed yet. ${signOnce}` : `${standing.says} Its PDF is not signed yet. ${signOnce}`;
+      standing = { ...standing, says, details: [...unsigned, ...standing.details] };
+    }
     const actions: NextAction[] = standing.says.startsWith("A new body of law") ? [{ kind: "open", href, label: "Check it and sign" }] : [{ kind: "open", href, label: "Open its review page" }];
     if (standing.buildAgain) actions.push(BUILD_AGAIN_ACTION);
     (standing.state === "Problem" ? inbox.problems : standing.state === "In force" ? inbox.done : inbox.needsYou).push({ state: standing.state, says: standing.says, details: standing.details, title, actions });

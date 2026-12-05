@@ -459,7 +459,7 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
     send(response, 200, "text/html; charset=utf-8", renderPageCheck(shortName, { sha256, isPdf: true }, { kind: "state", state }));
   };
 
-  // A page of the base PDF the review page showed, only from bytes with the fingerprint it showed, which the lawyer signed.
+  // A page of the base PDF the review page showed, only from bytes with the fingerprint it showed, which the lawyer signed or is about to.
   const showBasePdfPage = async (response: ServerResponse, shortName: string, sha256: string, page: number) => {
     const read = await basePdfPage(libraryDir, shortName, sha256, page);
     if (read.kind === "none") return send(response, 404, "text/plain; charset=utf-8", `No page is shown. ${read.why}\n`);
@@ -1066,9 +1066,9 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       if (form === undefined) return;
       const file = receivedPdfOf(libraryDir, form.get("file") ?? "");
       if (file === undefined) return refuse(404, "No such PDF waits to be signed. Nothing was signed.");
-      // Intake only: a PDF is signed here before any agent works on it, never after (issue #191, 1e).
+      // Intake only: a PDF the lawyer put in by hand. One an agent has prepared a body of law from is signed on its review page (issue #192).
       if (await isPrepared(libraryDir, file.split("/")[1])) {
-        return refuse(409, "A definition of this body of law already exists, so an agent has already worked on this PDF. It is not signed as received here: check what was prepared from it, then sign it at the terminal with npm run passphrase -- sign. Nothing was signed.");
+        return refuse(409, "A definition of this body of law already exists, so this PDF is not signed as received here. The PDF its definition names is signed on that body of law's review page, with its amendment register, by one passphrase entry. Nothing was signed.");
       }
       const path = join(libraryDir, file);
       let bytes: Buffer;

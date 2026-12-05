@@ -13,8 +13,10 @@
 //
 // Reading it writes nothing. Pages of the base PDF are rendered on request
 // only from bytes that still have the fingerprint the page showed and that
-// the lawyer signed (ADR 0004). The lawyer signs the register on the page
-// (issue #90) only over the definition and base PDF it showed.
+// the lawyer signed (ADR 0004), or that have no signature yet. The lawyer
+// signs the register on the page (issue #90) only over the definition and
+// base PDF it showed, and a base PDF not signed yet by the same passphrase
+// entry, first (issue #192).
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
