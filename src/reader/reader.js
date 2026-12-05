@@ -11,6 +11,8 @@ import { newerRegisterSeen } from "/registers-seen.js";
 // Which card the side panel shows (issue #26, side-panel.js). Until that module
 // has loaded, or if it cannot load, the panel follows the reading line alone.
 let follower = { choose() {}, navigated() {}, cardToShow: (inFocus) => inFocus };
+// How far the rail scrolls to show a link; until the module loads, it stays where it is.
+let railScrollBy = () => 0;
 
 document.addEventListener("click", async (event) => {
   const target = event.target instanceof Element ? event.target : null;
@@ -285,7 +287,10 @@ function markInRail(card) {
   railChapter = list;
   list.hidden = false;
   if (list.previousElementSibling?.matches("ol a")) list.previousElementSibling.setAttribute("aria-current", "location");
-  link.scrollIntoView({ block: "nearest" });
+  // Only the rail's own box moves. Below the wide shell the rail is part of the page, and bringing the link
+  // into view the browser's way would scroll the page back up to it.
+  const rail = link.closest(".rail");
+  if (rail) rail.scrollTop += railScrollBy(rail.getBoundingClientRect(), link.getBoundingClientRect());
 }
 listProvisionsInRail();
 
@@ -359,8 +364,9 @@ document.addEventListener("click", (event) => {
 // The module is loaded apart and last, so that if it cannot load nothing above stops with it, such as the
 // rollback warning (ADR 0004).
 import("/side-panel.js").then(
-  ({ panelFollower }) => {
+  ({ panelFollower, railScrollBy: scrollBy }) => {
     follower = panelFollower();
+    railScrollBy = scrollBy;
   },
   () => console.warn("The side panel's module did not load; the panel follows the reading line only."),
 );

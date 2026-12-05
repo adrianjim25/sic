@@ -168,9 +168,14 @@ function renderWording(wording: Paragraph[], marked: Set<number> | undefined): s
   let at = 0;
   return wording
     .map((p) => {
-      const tokens = tokensOf(p).map((token) => {
+      // The words usually start with the inciso's own label, so its address is not printed before them a
+      // second time. An address that differs between the drafts is always printed, marked.
+      const label = p.inciso === undefined ? undefined : /\([^()]+\)$/.exec(p.inciso)?.[0];
+      const tokens = tokensOf(p).flatMap((token, index) => {
+        const differs = marked?.has(at++) === true;
+        if (index === 0 && p.inciso !== undefined && !differs && label !== undefined && p.words.trimStart().startsWith(label)) return [];
         const html = escapeHtml(token);
-        return marked?.has(at++) ? `<mark class="differs">${html}</mark>` : html;
+        return [differs ? `<mark class="differs">${html}</mark>` : html];
       });
       return `<p class="depth-${Math.min(p.depth, 4)}">${tokens.join(" ")}</p>`;
     })
@@ -179,8 +184,7 @@ function renderWording(wording: Paragraph[], marked: Set<number> | undefined): s
 
 function tokensOf(p: Paragraph): string[] {
   const words = p.words.split(/\s+/).filter((w) => w !== "");
-  const label = p.inciso === undefined ? undefined : /\([^()]+\)$/.exec(p.inciso)?.[0];
-  return p.inciso === undefined || (label !== undefined && words[0] === label) ? words : [p.inciso, ...words];
+  return p.inciso === undefined ? words : [p.inciso, ...words];
 }
 
 // Comparing two drafts takes time and memory in proportion to the product of their lengths.

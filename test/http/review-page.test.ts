@@ -118,6 +118,35 @@ test("the review page says first whether the two drafts agree, and folds away a 
   assert.doesNotMatch(differs, /<details class="second-draft">/);
 });
 
+test("the same words under a different inciso are a difference between the drafts, shown and marked", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  const record = await addLaw3Record(library);
+  const words = "(1) cuando el huerto quede abandonado por más de tres meses.";
+  const stored = JSON.parse(await readFile(record, "utf8")) as { operations: { wording: unknown }[] };
+  stored.operations[0].wording = [{ inciso: "(a)(1)", depth: 1, words }];
+  await writeFile(record, JSON.stringify(stored));
+  const secondDraft = (inciso: string) =>
+    writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [{ inciso, depth: 1, words }] }] }));
+  const marksIn = (html: string, draft: string) =>
+    [...(new RegExp(`<div\\b[^>]*class="wording ${draft}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "").matchAll(/<mark\b[^>]*>([^<]*)<\/mark>/g)].map((m) => m[1]);
+
+  await secondDraft("(b)(1)");
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const differs = await (await fetch(new URL(REVIEW, tool.url))).text();
+  assert.deepEqual(marksIn(differs, "first"), ["(a)(1)"], "the record's inciso is shown and marked");
+  assert.deepEqual(marksIn(differs, "second"), ["(b)(1)"], "and the second draft's");
+  assert.match(visibleText(differs), /1 word differs/);
+  assert.doesNotMatch(differs, /<details class="second-draft">/, "a draft that differs is never folded away");
+
+  // The same inciso in both: the drafts agree, and the label the words already start with is not printed twice.
+  await secondDraft("(a)(1)");
+  const same = await (await fetch(new URL(REVIEW, tool.url))).text();
+  assert.match(visibleText(same), /reads the same, word for word/);
+  assert.ok(!visibleText(same).includes("(a)(1)"), "an inciso that agrees is not printed before the words that carry its label");
+});
+
 test("approving on the review page with the passphrase makes the amendment apply when the tool next starts", async (t) => {
   const library = await copyOfFixture();
   await enterLaw3Of2026(library);

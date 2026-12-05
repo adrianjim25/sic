@@ -11,4 +11,7 @@ export interface PanelFollower<Card> {
   cardToShow(inFocus: Card, onScreen: (card: Card) => boolean): Card;
 }
 
+/** How far the rail's own box scrolls to show a link inside it, from where each sits in the window; 0 when the link is in view. */
+export function railScrollBy(rail: { top: number; bottom: number }, link: { top: number; bottom: number }): number;
+
 export function panelFollower<Card>(): PanelFollower<Card>;

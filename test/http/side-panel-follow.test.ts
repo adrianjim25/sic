@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { panelFollower } from "../../src/reader/side-panel.js";
+import { panelFollower, railScrollBy } from "../../src/reader/side-panel.js";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { startTool } from "./tool.ts";
 
@@ -69,4 +69,15 @@ test("going back or forward through the browser's history moves the panel, even 
   assert.match(script, /addEventListener\("popstate", wentTo\);/);
   // A page the browser kept whole, as when Back returns from a word search, comes back with its old state: it is placed again.
   assert.match(script, /addEventListener\("pageshow", \(event\) => \{\s*if \(event\.persisted\) wentTo\(\);/);
+});
+
+test("marking the provision being read in the rail scrolls the rail's own box, never the page", () => {
+  // The rail's box from 100 to 300 down the window; a link in view, one above it and one below it.
+  const rail = { top: 100, bottom: 300 };
+  assert.equal(railScrollBy(rail, { top: 150, bottom: 170 }), 0);
+  assert.equal(railScrollBy(rail, { top: 60, bottom: 80 }), -40);
+  assert.equal(railScrollBy(rail, { top: 290, bottom: 310 }), 10);
+  // Below the wide shell the rail is part of the page, so the browser's own way of bringing a link into view would move the page.
+  assert.doesNotMatch(script, /link\.scrollIntoView/);
+  assert.match(script, /rail\.scrollTop \+= railScrollBy\(/);
 });

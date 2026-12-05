@@ -8,6 +8,16 @@
 // The Reader's script loads this module from /side-panel.js. It touches no
 // page of its own, so the tests can hand it cards.
 
+/**
+ * How far the rail's own box must scroll to bring a link inside it into view: the box's scroll position
+ * alone moves, never the page, which would pull the lawyer away from the provision being read.
+ */
+export function railScrollBy(rail, link) {
+  if (link.top < rail.top) return link.top - rail.top;
+  if (link.bottom > rail.bottom) return link.bottom - rail.bottom;
+  return 0;
+}
+
 /** A new follower, showing the card at the reading line. Its types are in side-panel.d.ts. */
 export function panelFollower() {
   // The card whose term the lawyer clicked, until the lawyer goes elsewhere.
