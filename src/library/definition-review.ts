@@ -185,6 +185,8 @@ export async function registerToSignFromReview(
   }
   const register = { ...toSign.register, definition: { file: DEFINITION_FILE, sha256: review.definitionSha256 } };
   if (review.baseText.signedOn !== undefined) return { kind: "to sign", register, isPdf: review.baseText.isPdf };
+  // shortcut: only a body of law not yet turned on; a newer compilation of one in force waits for its own review of what changes (issue #192, slice 5).
+  if (review.registerSigned) return { kind: "refused", why: "This body of law is already turned on, so a base PDF not signed yet is not signed here: replacing its base PDF is not supported yet." };
   // A base PDF with no signature yet is signed first, by the fingerprint the page showed (issue #192).
   const unsignedPdf = review.trial.report?.pdf?.path;
   if (unsignedPdf === undefined) return { kind: "refused", why: "The base text is not a PDF and is not signed. Sign it at the terminal with npm run passphrase -- sign, then open the review page again." };

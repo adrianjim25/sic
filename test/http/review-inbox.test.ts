@@ -426,7 +426,7 @@ test("an approval made in the browser changes the served text at once, with no r
   fields.append("passphrase", TEST_PASSPHRASE);
   const answer = await fetch(new URL("/review/huertos/ley-3-2026/approve", running.url), { method: "POST", headers: FROM_THE_READER(running.url), body: fields });
   assert.equal(answer.status, 200);
-  assert.match(visibleText(await answer.text()), /Approved Ley 3-2026\. Commit the approval's file, named under Details\. The Library was built again: In force\. Approved, in the amendment register, and served\./);
+  assert.match(visibleText(await answer.text()), /Approved Ley 3-2026\. The Library was built again: In force\. Approved, in the amendment register, and served\./);
 
   // The same tool, never stopped, now serves the new wording, and every page says In force.
   assert.ok(visibleText(await page(running, "/")).includes(LAW_3_WORDING), "the approved wording is served at once");

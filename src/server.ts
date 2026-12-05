@@ -579,8 +579,8 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       }
       const title = masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName;
       const signed = pdfSignature === undefined
-        ? `Signed amendment register no. ${read.register.number} of ${title}. Commit its file, named under Details.`
-        : `Signed the base PDF and amendment register no. ${read.register.number} of ${title}. Commit their files, named under Details.`;
+        ? `Signed amendment register no. ${read.register.number} of ${title}.`
+        : `Signed the base PDF and amendment register no. ${read.register.number} of ${title}.`;
       const files = [...(pdfSignature === undefined ? [] : [pdfSignature]), relative(libraryDir, outcome.path)];
       const rebuilt = await rebuild();
       if (!rebuilt) return send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message: `${signed} ${NOT_BUILT}`, details: files }, registers, masthead));
@@ -622,7 +622,7 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       if (passphrase === "") return refuse(400, "No passphrase was typed. Nothing was approved.", law);
       const outcome = await approveRecord(libraryDir, review.path, review.record, passphrase);
       if (outcome.kind === "refused") return refuse(403, `${outcome.reason} Nothing was approved.`, law);
-      const approved = `Approved ${law}. Commit the approval's file, named under Details.`;
+      const approved = `Approved ${law}.`;
       const details = [relative(libraryDir, outcome.path)];
       const answerWith = (message: string, rebuilt: LibraryBuild) =>
         send(response, 200, "text/html; charset=utf-8", renderApprovalAnswer({ ...named, law }, { approved: true, message, details }, registersOf(rebuilt), mastheadOf(rebuilt, undefined, "all")));

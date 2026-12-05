@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -88,7 +88,7 @@ test("signing on the review page with the fingerprints it showed signs the regis
   const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
 
   assert.equal(answer.status, 200);
-  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. Commit its file, named under Details\. The Library was built again: In force\. Served\. Details registers\/plazas\.json/);
+  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. The Library was built again: In force\. Served\. Details registers\/plazas\.json/);
   const register = await registerOf(library);
   assert.deepEqual(register?.definition, { file: "definition.json", sha256: await sha256(join(library, "bodies", "plazas", "definition.json")) });
   assert.deepEqual(register?.baseTexts, { es: { file: "texto.pdf", sha256: await sha256(join(library, "bodies", "plazas", "texto.pdf")) } });
@@ -418,4 +418,23 @@ test("when the register cannot be written after the base PDF was signed, the PDF
   assert.match(visibleText(signingSection(again.page)), /^Sign the amendment register /);
   assert.equal((await sign(tool, signingForm(again.page), TEST_PASSPHRASE)).status, 200);
   assert.match(await (await fetch(new URL("/?body=plazas", tool.url))).text(), ARTICLE_2);
+});
+
+test("a body of law already turned on whose base PDF was replaced by one not signed yet is not signed in one entry: that waits for newer compilations (issue #192, slice 5)", async (t) => {
+  const library = await copyWithUnregisteredPlazas();
+  await signRegisterWithTestPassphrase(library, "plazas");
+  const pdf = join(library, "bodies", "plazas", "texto.pdf");
+  await writeFile(pdf, textPdf([PLAZAS_PAGES[0], ["Artículo 2. Horario.", "Las plazas abren a las siete, salvo lo que dispone el Artículo 3."], PLAZAS_PAGES[2]]));
+  await rm(`${pdf}.signature.json`);
+  const before = await readFile(join(library, "registers", "plazas.json"), "utf8");
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { page } = await openUntilChecked(tool);
+
+  const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
+
+  assert.equal(answer.status, 409);
+  assert.match(visibleText(await answer.text()), /This body of law is already turned on, so a base PDF not signed yet is not signed here: replacing its base PDF is not supported yet\. Nothing was signed\./);
+  await assert.rejects(readFile(`${pdf}.signature.json`), { code: "ENOENT" });
+  assert.equal(await readFile(join(library, "registers", "plazas.json"), "utf8"), before);
 });
