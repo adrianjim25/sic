@@ -64,7 +64,7 @@ import { textStatusOf, wordingNotApprovedBy } from "./status.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
-import { checkSignedBaseText } from "./signed-base-text.ts";
+import { checkSignedBaseText, sha256Of, signatureFileOf } from "./signed-base-text.ts";
 import type { Language, RegisterContents } from "./register.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
@@ -200,6 +200,8 @@ export interface BaseTextReport {
   definitionSetAside?: string;
   /** The fingerprint the lawyer signed, which the base text's bytes matched. */
   signed?: SignedOn;
+  /** In a trial build only: the fingerprint of a base text that has no signature file yet, read all the same (issue #192). */
+  unsigned?: { sha256: string };
   /** The SHA-256 fingerprint of the definition file's bytes the build parsed, when it could be read (ADR 0007). */
   definitionSha256?: string;
   /** The base text's language, as the definition the build parsed gives it. */
@@ -378,7 +380,8 @@ export async function buildLibrary(
     definitionFiles.set(definition.shortName, read.file);
     const file = basename(definition.baseText.file);
     try {
-      const baseText = await readBaseText(join(dir, definition.baseText.file), key);
+      // A trial build reads a base text the lawyer has not signed yet, and vouches for nothing (issue #192).
+      const baseText = await readBaseText(join(dir, definition.baseText.file), key, folder === trial);
       // The register is checked before anything is read from the base text: it must verify, and name exactly these bytes.
       // A trial build reads the signed base text without one.
       let register: RegisterContents | undefined;
@@ -386,7 +389,7 @@ export async function buildLibrary(
         const verdict = await checkRegister(key, libraryDir, definition.shortName);
         if (verdict.kind === "problem") throw new BuildError(verdict.problem);
         register = verdict.register;
-        const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
+        const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.sha256);
         if (unnamed !== undefined) throw new BuildError(unnamed);
         // The definition is not checked against the register: the lawyer signs the PDF only (ADR 0009).
       }
@@ -397,7 +400,7 @@ export async function buildLibrary(
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
       const howRead = {
         extraction: baseText.extraction,
-        signed: baseText.signed,
+        ...(baseText.signed ? { signed: baseText.signed } : { unsigned: { sha256: baseText.sha256 } }),
         check,
         ...(baseText.pagesWithoutWords.length > 0 ? { pagesWithoutWords: baseText.pagesWithoutWords } : {}),
       };
@@ -587,7 +590,7 @@ export async function readBodyOfLawForRegister(
     const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
     // The mechanical check is left to the build, which runs it at every start.
     const { body } = inTime(DEFAULT_TIME_LIMIT_MS, "splitting its base text", () => splitBodyOfLaw(definition, baseText.text));
-    return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.signed.sha256, source: definition.baseText.source, addresses: addressesOf(body), definitionSha256: read.sha256 };
+    return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.sha256, source: definition.baseText.source, addresses: addressesOf(body), definitionSha256: read.sha256 };
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
     return { kind: "problem", problem: error.message };
@@ -722,12 +725,15 @@ function markerFault(printed: string, marker: string): string | undefined {
  * A base text's words with its layout kept, and a second reading of it for the
  * mechanical check, each with how it was read. The file is read once; its
  * bytes must match the fingerprint the lawyer signed, and only those bytes are
- * read further.
+ * read further. With `unsignedAllowed`, as in a trial build, a base text with
+ * no signature file at all is read with none; one whose signature does not
+ * verify is still refused.
  */
 async function readBaseText(
   path: string,
   key: VerificationKeyOutcome,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; signed: SignedOn; pdf?: ServedPdf; pagesWithoutWords: number[] }> {
+  unsignedAllowed = false,
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; sha256: string; signed: SignedOn | undefined; pdf?: ServedPdf; pagesWithoutWords: number[] }> {
   const file = basename(path);
   let bytes: Buffer;
   try {
@@ -735,14 +741,18 @@ async function readBaseText(
   } catch (error) {
     throw new BuildError(`${file} could not be read: ${error instanceof Error ? error.message : error}`);
   }
-  const verdict = await checkSignedBaseText(key, path, bytes);
-  if (verdict.kind === "problem") throw new BuildError(verdict.problem);
-  const signed: SignedOn = { sha256: verdict.sha256, signedOn: verdict.signedOn };
+  const sha256 = sha256Of(bytes);
+  let signed: SignedOn | undefined;
+  if (!unsignedAllowed || (await hasSignatureFile(path))) {
+    const verdict = await checkSignedBaseText(key, path, bytes);
+    if (verdict.kind === "problem") throw new BuildError(verdict.problem);
+    signed = { sha256: verdict.sha256, signedOn: verdict.signedOn };
+  }
 
   if (!path.toLowerCase().endsWith(".pdf")) {
     // A text file needs no extraction, so its second reading checks the split alone.
     const [text, secondReading] = [bytes.toString("utf8"), bytes.toString("utf8")];
-    return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time", signed, pagesWithoutWords: [] };
+    return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time", sha256, signed, pagesWithoutWords: [] };
   }
   // The split needs the layout, where indentation shows inciso nesting. The
   // second reading keeps the order the content is drawn in, and poppler joins
@@ -770,6 +780,7 @@ async function readBaseText(
       extraction: `poppler pdftotext ${version}, ${options.join(" ")}`,
       secondReading: second,
       secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
+      sha256,
       signed,
       pdf: { path, pages: pages.length },
       pagesWithoutWords,
@@ -780,6 +791,17 @@ async function readBaseText(
       throw new BuildError(`Reading ${file} needs poppler's pdftotext, which was not found. Install poppler.`);
     }
     throw new BuildError(`pdftotext could not read ${file}: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+/** Whether a base text has a signature file beside it at all, whatever it holds. */
+async function hasSignatureFile(path: string): Promise<boolean> {
+  try {
+    await readFile(signatureFileOf(path));
+    return true;
+  } catch (error) {
+    // A file that is there but cannot be read is a signature that does not verify, never none.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
 }
 
