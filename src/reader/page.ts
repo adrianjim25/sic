@@ -601,8 +601,7 @@ export function renderPage(place: string, content: string, registers: RegisterLi
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(place)} · Sic</title>
 <link rel="stylesheet" href="/reader.css">
-<!-- The "theme" key is also read and written by reader.js. -->
-<script>{ let chosen; try { chosen = localStorage.getItem("theme"); } catch {} document.documentElement.dataset.theme = chosen ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }</script>
+<script src="/theme.js"></script>
 <script type="module" src="/reader.js"></script>
 </head>
 <body>

@@ -329,8 +329,8 @@ document.addEventListener("click", (event) => {
 });
 
 // The masthead's light/dark button. The choice is kept in this browser; until the lawyer makes one,
-// the page follows the system's setting (the page head sets it before the page paints).
-const THEME = "theme"; // also read by the page head (page.ts)
+// the page follows the system's setting (theme.js sets it in the page head, before the page paints).
+const THEME = "theme"; // also read by theme.js, in the page head
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const themeButton = document.querySelector("button.theme-toggle");
 function showTheme(theme) {
@@ -341,11 +341,27 @@ function showTheme(theme) {
 }
 // A browser that refuses storage still switches; it just forgets the choice on the next page.
 let chosenTheme;
-try {
-  chosenTheme = localStorage.getItem(THEME);
-} catch {}
-systemDark.addEventListener("change", (event) => {
-  if (!chosenTheme) showTheme(event.matches ? "dark" : "light");
+function storedTheme() {
+  try {
+    return localStorage.getItem(THEME);
+  } catch {
+    return chosenTheme;
+  }
+}
+/** Shows the stored choice, or the system's setting if none: on load, on Back, and when another tab chooses. */
+function followChoice() {
+  chosenTheme = storedTheme();
+  showTheme(chosenTheme ?? (systemDark.matches ? "dark" : "light"));
+}
+systemDark.addEventListener("change", () => {
+  if (!chosenTheme) followChoice();
+});
+addEventListener("storage", (event) => {
+  if (event.key === THEME || event.key === null) followChoice();
+});
+// A page brought back by the Back button is not loaded again, so it would keep the mode it had.
+addEventListener("pageshow", (event) => {
+  if (event.persisted) followChoice();
 });
 themeButton?.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -355,4 +371,4 @@ themeButton?.addEventListener("click", () => {
   } catch {}
   showTheme(next);
 });
-showTheme(document.documentElement.dataset.theme ?? "light");
+followChoice();

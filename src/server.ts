@@ -88,6 +88,8 @@ const SCRIPT = new URL("./reader/reader.js", import.meta.url);
 /** The module the Reader's script loads to decide which card the side panel shows (issue #26). */
 const SIDE_PANEL_SCRIPT = new URL("./reader/side-panel.js", import.meta.url);
 const REGISTERS_SEEN_SCRIPT = new URL("./reader/registers-seen.js", import.meta.url);
+/** The page head's script that sets light or dark before the page paints; a file, as the security policy refuses inline scripts. */
+const THEME_SCRIPT = new URL("./reader/theme.js", import.meta.url);
 
 export interface ServingTool {
   server: Server;
@@ -142,6 +144,7 @@ export async function serve(
   const script = await readFile(SCRIPT, "utf8");
   const sidePanelScript = await readFile(SIDE_PANEL_SCRIPT, "utf8");
   const registersSeenScript = await readFile(REGISTERS_SEEN_SCRIPT, "utf8");
+  const themeScript = await readFile(THEME_SCRIPT, "utf8");
   const answerAgentRequest = agentAccess(build, watch, additions, suggestions);
   const numbering = numberingFingerprintOf(build);
   // The page check of each body of law under review, and the lawyer's marks, for as long as the tool runs (issue #89).
@@ -264,6 +267,8 @@ export async function serve(
       send(response, 200, "text/javascript; charset=utf-8", sidePanelScript);
     } else if (path === "/registers-seen.js") {
       send(response, 200, "text/javascript; charset=utf-8", registersSeenScript);
+    } else if (path === "/theme.js") {
+      send(response, 200, "text/javascript; charset=utf-8", themeScript);
     } else {
       send(response, 404, "text/plain; charset=utf-8", "Not found\n");
     }
