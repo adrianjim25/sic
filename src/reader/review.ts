@@ -1,9 +1,9 @@
 // The review page (issue #13): where the lawyer reads an amendment record's
-// draft beside the law's scan, and approves it by typing the passphrase. A
-// second, independent draft of the same wording, where there is one, is shown
-// beside the first with the words where they differ marked, to direct the
-// lawyer's attention. Neither draft is Library text: approving signs the
-// record's own wording, and the build applies it at the next start.
+// draft beside the law's scan, and approves it by typing the passphrase. The
+// tool's own OCR of the scan (issue #191, 2c) is shown beside the draft with
+// the words where they differ marked, to direct the lawyer's attention. Neither
+// is Library text: approving signs the record's own wording, and the Library is
+// built again with it at once.
 
 import type { Paragraph } from "../library/build.ts";
 import type { RegisterLine } from "../library/served.ts";
@@ -88,7 +88,7 @@ export function renderInboxAnswer(message: string, registers: RegisterLine[], ma
 }
 
 /**
- * One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it.
+ * One record's review page: the draft, with the tool's reading of the scan, beside the scan's pages, and the form that approves it.
  * `names` heads each provision the Library holds as the Reader heads it (its provision word, number and title), by its identity.
  */
 export function renderReviewPage(
@@ -99,6 +99,7 @@ export function renderReviewPage(
   standing: Standing,
   names: ReadonlyMap<string, string> = new Map(),
   before: ReadonlyMap<string, Paragraph[]> = new Map(),
+  scanReading?: { reading: true } | { problem: string },
 ): string {
   const { record } = review;
   const path = reviewPathOf(review);
@@ -113,14 +114,19 @@ export function renderReviewPage(
   }
   if (review.approvalProblems.length > 0) notes.push({ says: "Some approvals beside the record could not be used.", details: review.approvalProblems });
   if (review.skipped.length > 0) notes.push({ says: `${review.skipped.length === 1 ? "1 change" : `${review.skipped.length} changes`} in the record cannot be approved here.`, details: review.skipped.map((skip) => `Not approved here: ${skip}`) });
-  if (standing.details.length > 0) notes.push({ says: "The tool did not apply this law when it started.", details: standing.details });
-  if (review.secondDraftProblem !== undefined) notes.push({ says: "The second draft beside the record could not be shown.", details: [review.secondDraftProblem] });
+  if (standing.details.length > 0) notes.push({ says: "The tool did not apply this law when it last built the Library.", details: standing.details });
+  if (scanReading !== undefined && "problem" in scanReading) notes.push({ says: "The tool could not read this scan; compare the wording with the scan yourself.", details: [scanReading.problem] });
+  // Read in the background; the page's script says when it is read, and the approval form never waits for it.
+  const reading =
+    scanReading !== undefined && "reading" in scanReading
+      ? `\n<p class="scan-reading" data-reading="${escapeHtml(path)}/scan-reading">The tool is reading the scan with OCR, to mark where it differs from the draft. Open this page again in a moment to see it; you can read and approve the draft meanwhile.</p>`
+      : "";
 
   const canApprove = review.scan.kind === "matches" && review.operations.length > 0;
   const form = canApprove
     ? `<form class="approve" method="post" action="${escapeHtml(path)}/approve">
 ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="${escapeHtml(o.fingerprint)}">`).join("\n")}
-<p>Approving signs the record's wording above, exactly as shown, for each provision, against this scan. Any later edit to the record withdraws the approval. It applies when the tool is next started.</p>
+<p>Approving signs the record's wording above, exactly as shown, for each provision, against this scan. Any later edit to the record withdraws the approval. Once you approve, the Library is built again at once, and the answer says where the law stands.</p>
 <label>Passphrase <input type="password" name="passphrase" autocomplete="off" required></label>
 <button type="submit">Approve the wording</button>
 </form>`
@@ -140,9 +146,9 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
 <dt>PDF on SUTRA</dt><dd><a href="${escapeHtml(record.pdf)}" rel="noreferrer">${escapeHtml(record.pdf)}</a></dd>
 <dt>Scan</dt><dd>${escapeHtml(record.scan.file)}, SHA-256 fingerprint <code>${escapeHtml(record.scan.sha256)}</code></dd>
 </dl>
-<p class="not-library">Neither draft on this page is Library text. Approving signs the record's own wording; the second draft is shown only to mark where the two differ.</p>
+<p class="not-library">Neither the draft nor the tool's reading of the scan is Library text. Approving signs the record's own wording; the reading, made by OCR, is shown only to mark where the two differ, and is never stored or served.</p>
 </details>
-${notes.map((n) => `<p class="problem">${escapeHtml(n.says)}</p>\n${detailsFold(n.details)}`).join("\n")}
+${notes.map((n) => `<p class="problem">${escapeHtml(n.says)}</p>\n${detailsFold(n.details)}`).join("\n")}${reading}
 ${review.operations.map((o) => renderOperation(o, names, before)).join("\n")}
 ${form}
 </section>`;
@@ -205,17 +211,17 @@ ${moves.join("\n")}
     second === undefined
       ? ""
       : `<div class="wording second">
-<p class="label">Second draft, ${escapeHtml(second.transcribedBy)}: shown only for comparison</p>
+<p class="label">The scan, ${escapeHtml(second.transcribedBy)}: shown only for comparison</p>
 ${renderWording(second.wording, marks?.second)}
 </div>`;
-  const compared = differing === 0 ? `\n<details class="second-draft"><summary>Show the second draft</summary>\n${secondDraft}\n</details>` : second === undefined ? "" : `\n${secondDraft}`;
+  const compared = differing === 0 ? `\n<details class="second-draft"><summary>Show the tool's reading of the scan</summary>\n${secondDraft}\n</details>` : second === undefined ? "" : `\n${secondDraft}`;
   const drafts =
     second === undefined || differing === undefined
       ? ""
       : differing === 0
-        ? `\n<p class="drafts agree">The second draft, ${escapeHtml(second.transcribedBy)}, reads the same, word for word.</p>`
-        : `\n<p class="drafts differ"><span class="chip flagged">${differing === 1 ? "1 word differs" : `${differing} words differ`}</span> The two drafts differ at the marked words. Read those against the scan first.</p>`;
-  const tooLong = second !== undefined && marks === undefined ? `\n<p class="problem">The drafts are too long to mark where they differ; read both in full.</p>` : "";
+        ? `\n<p class="drafts agree">The scan, ${escapeHtml(second.transcribedBy)}, reads the same, word for word.</p>`
+        : `\n<p class="drafts differ"><span class="chip flagged">${differing === 1 ? "1 word differs" : `${differing} words differ`}</span> The draft and the tool's reading of the scan differ at the marked words. Read those against the scan first.</p>`;
+  const tooLong = second !== undefined && marks === undefined ? `\n<p class="problem">The draft and the tool's reading of the scan are too long to mark where they differ; read both in full.</p>` : "";
   // The wording before, beside the wording after, so the lawyer sees what the change does (issue #191, 1c).
   const was = operation.operation === "add" ? undefined : before.get(operation.identity);
   const beforeColumn = `<div class="wording before">
@@ -240,24 +246,22 @@ function renderWording(wording: Paragraph[], marked: Set<number> | undefined): s
   let at = 0;
   return wording
     .map((p) => {
-      // An inciso is left unprinted only when the words' own first word is that whole inciso, so nothing is
-      // hidden that the words do not show: "(a)" before "(a) En general", never "(a)(1)" before "(1) …". This
-      // holds whether or not the drafts were compared. One that differs between the drafts is printed, marked.
-      const all = tokensOf(p);
-      const tokens = all.flatMap((token, index) => {
-        const differs = marked?.has(at++) === true;
-        if (index === 0 && p.inciso !== undefined && !differs && all[1] === p.inciso) return [];
+      const tokens = tokensOf(p).map((token) => {
         const html = escapeHtml(token);
-        return [differs ? `<mark class="differs">${html}</mark>` : html];
+        return marked?.has(at++) === true ? `<mark class="differs">${html}</mark>` : html;
       });
       return `<p class="depth-${Math.min(p.depth, 4)}">${tokens.join(" ")}</p>`;
     })
     .join("\n");
 }
 
+/**
+ * A paragraph's words, with its inciso's full label first unless the words open with that whole label, so
+ * nothing is hidden that the words do not show: "(a) En general" once, but "(a)(1)" before "(1) …".
+ */
 function tokensOf(p: Paragraph): string[] {
   const words = p.words.split(/\s+/).filter((w) => w !== "");
-  return p.inciso === undefined ? words : [p.inciso, ...words];
+  return p.inciso === undefined || words[0] === p.inciso ? words : [p.inciso, ...words];
 }
 
 // Comparing two drafts takes time and memory in proportion to the product of their lengths.

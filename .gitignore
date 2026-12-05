@@ -10,3 +10,5 @@ __pycache__/
 *.log
 # Never commit client or matter files
 matters/
+# The lawyer's marks of compared pages: a convenience kept on this computer (issue #191)
+.page-marks/

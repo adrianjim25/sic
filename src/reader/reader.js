@@ -400,6 +400,31 @@ const followPageCheck = async () => {
 };
 void followPageCheck();
 
+// An amendment's review page follows the tool's reading of the scan while it runs (issue #191, 2c), and offers the
+// comparison once it is read, without reloading by itself, so nothing the lawyer has typed is lost.
+const followScanReading = async () => {
+  const note = document.querySelector("p.scan-reading[data-reading]");
+  const where = note?.dataset.reading;
+  if (!note || !where) return;
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    let answer;
+    try {
+      answer = await fetch(where, { cache: "no-store" });
+    } catch {
+      continue;
+    }
+    if (answer.status === 202) continue;
+    note.textContent = "The tool has finished reading the scan. ";
+    const link = document.createElement("a");
+    link.href = location.pathname;
+    link.textContent = "Show the comparison";
+    note.append(link);
+    return;
+  }
+};
+void followScanReading();
+
 // The masthead's dropdown of bodies of law closes when the lawyer clicks anywhere else.
 document.addEventListener("click", (event) => {
   const picker = document.querySelector("details.picker[open]");

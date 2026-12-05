@@ -127,7 +127,7 @@ Commit only `reading.json`, on your own branch cut from a fresh `origin/main`, a
 - how many concepts and implied meanings it holds;
 - any scope you were unsure of, and any meaning the text gives that the file cannot describe.
 
-The lawyer signs nothing: the reading is served at the tool's next start.
+The lawyer signs nothing: the reading is served once the Library is built again (the **Build the Library again** button on the Review page, or the tool's next start).
 
 ## When to stop and tell the lawyer
 

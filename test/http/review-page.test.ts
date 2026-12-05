@@ -7,13 +7,16 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { access, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { access, chmod, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { LAW_3_WORDING, addLaw3Record, approvalOf, enterLaw3Of2026 } from "../fixtures/amendments.ts";
 import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
-import { cardOf, statusOf, visibleText } from "./cards.ts";
+import { cardOf, reviewPageOnceScanRead, statusOf, visibleText } from "./cards.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
+import { textPdf } from "../fixtures/text-pdf.ts";
 import { startTool } from "./tool.ts";
 
 const REVIEW = "/review/huertos/ley-3-2026";
@@ -65,129 +68,132 @@ test("the review page shows the record's draft beside the law's scan", async (t)
   assert.equal((await fetch(new URL(`${REVIEW}/scan/2.png`, tool.url))).status, 404, "the scan has one page");
 });
 
-test("a second, independent draft is shown beside the record's, with the words where they differ marked", async (t) => {
+/** The words marked in one column of the review page: "first" (the record's draft) or "second" (the tool's reading of the scan). */
+function marksIn(html: string, column: string): string[] {
+  return [...(new RegExp(`<div\\b[^>]*class="wording ${column}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "").matchAll(/<mark\b[^>]*>([^<]*)<\/mark>/g)].map((m) => m[1]);
+}
+
+test("the review page shows the tool's own OCR of the scan beside the draft, with the words where they differ marked; a second-draft file changes nothing shown (issue #191, 2c)", async (t) => {
   const library = await copyOfFixture();
   await enterLaw3Of2026(library);
   const record = await addLaw3Record(library);
-  await writeFile(
-    `${record}.second-draft.json`,
-    JSON.stringify({
-      operations: [
-        {
-          identity: "huertos 6 from compilacion-2025",
-          language: "es",
-          transcribedBy: "OCR draft",
-          wording: [{ depth: 0, words: "La Junta podrá revocar un permiso por voto de la mayoría de sus miembros cuando el huerto quede abandonado por más de cuatro meses." }],
-        },
-      ],
-    }),
-  );
   const tool = await startTool(library);
   t.after(() => tool.stop());
 
-  const html = await (await fetch(new URL(REVIEW, tool.url))).text();
-  const first = /<div\b[^>]*class="wording first"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
+  // The fixture's scan prints the law without accents, so OCR reads "podra", "mayoria" and "mas".
+  const html = await reviewPageOnceScanRead(tool.url, REVIEW);
+  assert.deepEqual(marksIn(html, "first"), ["podrá", "mayoría", "más"], "the record's draft is marked where the scan reads otherwise");
+  assert.deepEqual(marksIn(html, "second"), ["podra", "mayoria", "mas"], "and so is the tool's reading");
   const second = /<div\b[^>]*class="wording second"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
-  assert.deepEqual([...first.matchAll(/<mark\b[^>]*>([^<]*)<\/mark>/g)].map((m) => m[1]), ["tres"], "only the word that differs is marked in the record's draft");
-  assert.deepEqual([...second.matchAll(/<mark\b[^>]*>([^<]*)<\/mark>/g)].map((m) => m[1]), ["cuatro"], "and in the second draft");
-  assert.match(visibleText(second), /OCR draft/);
-  assert.match(visibleText(html), /Neither draft on this page is Library text/);
+  assert.match(visibleText(second), /The scan, read by the tool's OCR: shown only for comparison La Junta podra revocar un permiso .* por mas de tres meses\./, "only the passage the draft transcribes, not the whole law");
+  assert.doesNotMatch(visibleText(second), /Articulo 2/);
+  assert.match(visibleText(html), /3 words differ The draft and the tool's reading of the scan differ at the marked words\./);
+  assert.match(visibleText(html), /Neither the draft nor the tool's reading of the scan is Library text/);
 
-  // The build never reads the second draft: the tool started without a problem about it, and its wording is on no card.
-  assert.doesNotMatch(tool.output(), /second-draft/);
-  assert.ok(!(await (await fetch(tool.url)).text()).includes("cuatro meses"));
+  // A second-draft file beside the record is no longer read: the page is the same, word for word.
+  await writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [{ depth: 0, words: "Otras palabras del todo." }] }] }));
+  assert.equal(await (await fetch(new URL(REVIEW, tool.url))).text(), html);
+
+  // Nothing OCR read is served, and nothing is written beside the record.
+  assert.ok(!(await (await fetch(tool.url)).text()).includes("podra revocar"));
+  assert.deepEqual((await readdir(join(library, "amendments", "huertos"))).sort(), ["ley-3-2026.json", "ley-3-2026.json.second-draft.json", "ley-3-2026.pdf"]);
 });
 
-test("the review page says first whether the two drafts agree, and folds away a second draft that adds nothing", async (t) => {
-  const pageWithSecondDraft = async (words: string) => {
-    const library = await copyOfFixture();
-    await enterLaw3Of2026(library);
-    const record = await addLaw3Record(library);
-    await writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [{ depth: 0, words }] }] }));
-    const tool = await startTool(library);
-    t.after(() => tool.stop());
-    return (await fetch(new URL(REVIEW, tool.url))).text();
+test("the review page says first whether the draft and the tool's reading of the scan agree, and folds away a reading that adds nothing", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  const record = await addLaw3Record(library);
+  // A scan that prints the draft's very words, accents included.
+  const scan = textPdf([["Ley 3-2026 de Villa Inventada", "La Junta podrá revocar un permiso por voto de la mayoría de sus miembros", "cuando el huerto quede abandonado por más de tres meses.", "Artículo 2.- Esta Ley comenzará a regir inmediatamente."]]);
+  await writeFile(join(library, "amendments", "huertos", "ley-3-2026.pdf"), scan);
+  const stored = JSON.parse(await readFile(record, "utf8"));
+  stored.scan.sha256 = createHash("sha256").update(scan).digest("hex");
+  await writeFile(record, JSON.stringify(stored, null, 2));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const same = await reviewPageOnceScanRead(tool.url, REVIEW);
+  assert.match(visibleText(same), /The scan, read by the tool's OCR, reads the same, word for word\./);
+  assert.match(same, /<details class="second-draft"><summary>Show the tool's reading of the scan<\/summary>\s*<div class="wording second">/);
+  assert.doesNotMatch(same, /<mark class="differs">/);
+});
+
+/** The first file of that name on the PATH, as the tool would find it. */
+async function onPath(program: string): Promise<string> {
+  for (const folder of (process.env.PATH ?? "").split(delimiter)) {
+    if (await exists(join(folder, program))) return join(folder, program);
+  }
+  throw new Error(`${program} is not installed`);
+}
+
+test("the review page is sent at once while the tool reads the scan, a reading that hangs is stopped and said plainly, and the next opening reads it again", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  await addLaw3Record(library);
+  // A PATH with poppler's programs and a stand-in for Tesseract: it hangs while a "hang" file is in its folder, and otherwise answers after two seconds.
+  const stub = await temporaryFolder();
+  for (const program of ["pdftotext", "pdftoppm", "pdfinfo"]) await symlink(await onPath(program), join(stub, program));
+  await writeFile(join(stub, "reads.txt"), `Artículo 1.- Se enmienda el Artículo 6 para que lea:\n${LAW_3_WORDING}\n`);
+  await writeFile(join(stub, "hang"), "");
+  await writeFile(
+    join(stub, "tesseract"),
+    `#!/bin/sh\nif [ "$1" = "--list-langs" ]; then echo 'List of available languages in "/nowhere/" (1):'; echo spa; exit 0; fi\n${await onPath("cat")} > /dev/null\nif [ -f "${stub}/hang" ]; then exec ${await onPath("sleep")} 600; fi\n${await onPath("sleep")} 2\nexec ${await onPath("cat")} "${stub}/reads.txt"\n`,
+  );
+  await chmod(join(stub, "tesseract"), 0o755);
+  const tool = await startTool(library, { env: { PATH: stub, LEX_WORKBENCH_OCR_PAGE_LIMIT_MS: "3000" } });
+  t.after(() => tool.stop());
+  const timed = async () => {
+    const started = Date.now();
+    const html = await (await fetch(new URL(REVIEW, tool.url))).text();
+    return { html, ms: Date.now() - started };
   };
 
-  const same = await pageWithSecondDraft(LAW_3_WORDING);
-  assert.match(visibleText(same), /The second draft, OCR draft, reads the same, word for word\./);
-  assert.match(same, /<details class="second-draft"><summary>Show the second draft<\/summary>\s*<div class="wording second">/);
-  assert.doesNotMatch(same, /<mark class="differs">/);
+  const hanging = await timed();
+  assert.ok(hanging.ms < 1500, `the page is sent at once, not after the reading (${hanging.ms} ms)`);
+  assert.match(visibleText(hanging.html), /The tool is reading the scan with OCR, to mark where it differs from the draft\./);
+  assert.match(hanging.html, /<form class="approve"/, "the approval form never waits for the reading");
+  const stopped = await reviewPageOnceScanRead(tool.url, REVIEW);
+  assert.match(visibleText(stopped), /The tool could not read this scan; compare the wording with the scan yourself\. Details .*tesseract did not finish within 3 seconds/);
 
-  const differs = await pageWithSecondDraft(LAW_3_WORDING.replace("tres", "cuatro"));
-  assert.match(visibleText(differs), /1 word differs The two drafts differ at the marked words\./);
-  assert.doesNotMatch(differs, /<details class="second-draft">/);
+  // Not kept as for good: the next opening reads the scan again, slowly this time, and the page still comes at once.
+  await rm(join(stub, "hang"));
+  const slow = await timed();
+  assert.ok(slow.ms < 1500, `the page is sent at once (${slow.ms} ms)`);
+  assert.match(visibleText(slow.html), /The tool is reading the scan with OCR/);
+  const read = await reviewPageOnceScanRead(tool.url, REVIEW);
+  assert.match(visibleText(read), /The scan, read by the tool's OCR, reads the same, word for word\./);
+  assert.doesNotMatch(visibleText(read), /could not read this scan|is reading the scan/);
 });
 
-test("the same words under a different inciso are a difference between the drafts, shown and marked", async (t) => {
+test("a paragraph's inciso is printed once when its words open with it, and in full before words that show only its last label", async (t) => {
   const library = await copyOfFixture();
   await enterLaw3Of2026(library);
   const record = await addLaw3Record(library);
   const words = "(1) cuando el huerto quede abandonado por más de tres meses.";
   const stored = JSON.parse(await readFile(record, "utf8")) as { operations: { wording: unknown }[] };
-  const opening = { inciso: "(a)", depth: 0, words: "(a) La Junta podrá revocar un permiso:" };
-  stored.operations[0].wording = [opening, { inciso: "(a)(1)", depth: 1, words }];
+  stored.operations[0].wording = [{ inciso: "(a)", depth: 0, words: "(a) La Junta podrá revocar un permiso:" }, { inciso: "(a)(1)", depth: 1, words }];
   await writeFile(record, JSON.stringify(stored));
-  const secondDraft = (inciso: string) =>
-    writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [opening, { inciso, depth: 1, words }] }] }));
-  const marksIn = (html: string, draft: string) =>
-    [...(new RegExp(`<div\\b[^>]*class="wording ${draft}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "").matchAll(/<mark\b[^>]*>([^<]*)<\/mark>/g)].map((m) => m[1]);
-
-  await secondDraft("(b)(1)");
-  const tool = await startTool(library);
-  t.after(() => tool.stop());
-  const differs = await (await fetch(new URL(REVIEW, tool.url))).text();
-  assert.deepEqual(marksIn(differs, "first"), ["(a)(1)"], "the record's inciso is shown and marked");
-  assert.deepEqual(marksIn(differs, "second"), ["(b)(1)"], "and the second draft's");
-  assert.match(visibleText(differs), /1 word differs/);
-  assert.doesNotMatch(differs, /<details class="second-draft">/, "a draft that differs is never folded away");
-
-  // The same inciso in both: the drafts agree. An inciso the words open with in full is not printed twice;
-  // one the words show only the last label of stays, so the page never hides which inciso a paragraph is under.
-  await secondDraft("(a)(1)");
-  const same = await (await fetch(new URL(REVIEW, tool.url))).text();
-  assert.match(visibleText(same), /reads the same, word for word/);
-  assert.ok(!visibleText(same).includes("(a) (a)"), "an inciso the words open with is not printed before them again");
-  assert.ok(visibleText(same).includes(`(a)(1) ${words}`), "a nested inciso is printed in full before its words");
-});
-
-test("drafts too long to compare still show each paragraph's full inciso", async (t) => {
-  const library = await copyOfFixture();
-  await enterLaw3Of2026(library);
-  const record = await addLaw3Record(library);
-  // 2,001 words in each draft: more than the comparison takes, so nothing is marked.
-  const words = `(1) ${Array.from({ length: 2000 }, () => "huerto").join(" ")}`;
-  const stored = JSON.parse(await readFile(record, "utf8")) as { operations: { wording: unknown }[] };
-  stored.operations[0].wording = [{ inciso: "(a)(1)", depth: 1, words }];
-  await writeFile(record, JSON.stringify(stored));
-  await writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [{ inciso: "(b)(1)", depth: 1, words }] }] }));
   const tool = await startTool(library);
   t.after(() => tool.stop());
 
   const html = await (await fetch(new URL(REVIEW, tool.url))).text();
-  const draft = (which: string) => visibleText(new RegExp(`<div\\b[^>]*class="wording ${which}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "");
-  assert.match(visibleText(html), /The drafts are too long to mark where they differ; read both in full\./);
-  assert.ok(draft("first").includes("(a)(1) (1) huerto"), "the record's draft shows its inciso");
-  assert.ok(draft("second").includes("(b)(1) (1) huerto"), "and the second draft shows its own");
-  assert.doesNotMatch(html, /<details class="second-draft">/, "drafts that were not compared are never folded away");
+  const draft = visibleText(/<div\b[^>]*class="wording first"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "");
+  assert.ok(!draft.includes("(a) (a)"), "an inciso the words open with is not printed before them again");
+  assert.ok(draft.includes(`(a)(1) ${words}`), "a nested inciso is printed in full before its words");
 });
 
-test("approving on the review page with the passphrase makes the amendment apply when the tool next starts", async (t) => {
+test("approving on the review page with the passphrase makes the amendment apply at once, with no restart", async (t) => {
   const library = await copyOfFixture();
   await enterLaw3Of2026(library);
   const record = await addLaw3Record(library);
-  const first = await startTool(library);
-
-  const answer = await submitApproval(first.url, TEST_PASSPHRASE);
-  assert.equal(answer.status, 200, await answer.clone().text());
-  assert.match(visibleText(await answer.text()), /Approved Ley 3-2026\. .* It applies when the tool is next started\./);
-  assert.ok(await exists(approvalOf(record)), "the approval is written beside the record");
-  assert.ok(!visibleText(cardOf(await (await fetch(first.url)).text(), "huertos 6")).includes(LAW_3_WORDING), "what is served changes only at the next start");
-  assert.match(visibleText(await (await fetch(new URL(REVIEW, first.url))).text()), /Approved against the scan on \d{4}-\d{2}-\d{2}/);
-  await first.stop();
-
   const tool = await startTool(library);
   t.after(() => tool.stop());
+
+  const answer = await submitApproval(tool.url, TEST_PASSPHRASE);
+  assert.equal(answer.status, 200, await answer.clone().text());
+  assert.match(visibleText(await answer.text()), /Approved Ley 3-2026\. .* The Library was built again: In force\./);
+  assert.ok(await exists(approvalOf(record)), "the approval is written beside the record");
+  assert.match(visibleText(await (await fetch(new URL(REVIEW, tool.url))).text()), /Approved against the scan on \d{4}-\d{2}-\d{2}/);
   const card = cardOf(await (await fetch(tool.url)).text(), "huertos 6");
   assert.ok(visibleText(card).includes(LAW_3_WORDING), visibleText(card));
   assert.equal(statusOf(card)?.mark, "hand-applied");

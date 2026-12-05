@@ -42,3 +42,17 @@ export async function everyBodyPage(url: string): Promise<string> {
   }));
   return pages.join("\n");
 }
+
+/**
+ * An amendment's review page once the tool has read its scan (issue #191, 2c): opening it starts the reading, which
+ * runs in the background, so the page is asked for again once its reading has ended.
+ */
+export async function reviewPageOnceScanRead(url: string, path: string, limitMs = 60_000): Promise<string> {
+  await (await fetch(new URL(path, url))).text();
+  const until = Date.now() + limitMs;
+  while ((await fetch(new URL(`${path}/scan-reading`, url))).status === 202) {
+    if (Date.now() > until) throw new Error(`the scan of ${path} was not read within ${limitMs} ms`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  return (await fetch(new URL(path, url))).text();
+}

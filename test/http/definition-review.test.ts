@@ -303,9 +303,9 @@ test("/review lists a body of law with no register as needing you, apart from th
   assert.match(list, /<a class="review-link button" href="\/review" aria-current="page">Review <span class="waiting-count">\d+<\/span><\/a>/);
 
   const checklist = visibleText(sectionOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text(), "checklist"));
-  assert.match(checklist, /^To turn it on 2 of 5 /);
+  assert.match(checklist, /^To turn it on 2 of 4 /);
   assert.match(checklist, /✓ Base PDF signed\.\s+✓ Trial build passed\./);
-  assert.match(checklist, /○ Restart the tool: Ctrl\+C, then npm start\s*\./);
+  assert.doesNotMatch(checklist, /restart|npm start/i, "no step tells the lawyer to restart the tool");
   assert.equal(sectionOf(await (await fetch(new URL(REVIEW("huertos"), tool.url))).text(), "checklist"), "");
 });
 

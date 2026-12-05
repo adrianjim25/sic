@@ -45,12 +45,16 @@ const FINAL: readonly Stage[] = ["law"];
 
 /** The amendment watch for one running tool: the watch's files as last read, and the check, when one is running. */
 export class AmendmentWatch {
-  /** The watch's file for each body of law, as last read. The Reader and agent access read it; the watch replaces its entries after each check. */
-  readonly watch: Watch;
+  /**
+   * The watch's file for each body of law, as last read. The Reader and agent access read it; the watch replaces its
+   * entries after each check. A rebuild puts a new map here (useLibrary), so a request handler of an earlier build
+   * keeps the map it was made with, and only the current one is changed.
+   */
+  watch: Watch;
   /** Goes up by one each time a check ends, so the Reader's page is rendered again. */
   version = 0;
   private readonly libraryDir: string;
-  private readonly library: Library;
+  private library: Library;
   private readonly legislature: Legislature;
   private readonly now: () => Date;
   private running: Promise<void> | undefined;
@@ -63,8 +67,8 @@ export class AmendmentWatch {
    * failed, until a later check of that body of law is written.
    */
   private readonly unrecorded = new Map<string, LastCheck>();
-  /** The last read-and-write of each body of law's watch file this tool started, which the next one waits for. */
-  private readonly writing = new Map<string, Promise<void>>();
+  /** The last read-and-write of the watch's files this tool started, or the last publication of what they hold, which the next one waits for. */
+  private writing: Promise<void> = Promise.resolve();
 
   constructor(libraryDir: string, library: Library, watch: Watch, legislature: Legislature, now: () => Date = () => new Date()) {
     this.libraryDir = libraryDir;
@@ -72,6 +76,29 @@ export class AmendmentWatch {
     this.watch = watch;
     this.legislature = legislature;
     this.now = now;
+  }
+
+  /**
+   * Takes the Library a rebuild built (issue #191, 2a), and reads the watch's files again for it, in turn with every
+   * edit and check's write: whatever finished while the Library was being built is kept, and anything that finishes
+   * after is written to the new map. A check running goes on, and records as before.
+   */
+  useLibrary(library: Library): Promise<void> {
+    return this.inTurn(async () => {
+      const read = await readWatch(this.libraryDir, library);
+      this.library = library;
+      this.watch = read;
+      this.keepUnrecorded();
+      this.version++;
+    });
+  }
+
+  /** A check whose outcome could not be written still says it failed; a file that cannot be read already says why nothing was recorded. */
+  private keepUnrecorded(): void {
+    for (const [shortName, last] of this.unrecorded) {
+      const entry = this.watch.get(shortName);
+      if (entry && entry.unreadable === undefined) entry.lastCheck = last;
+    }
   }
 
   /** Whether a check is running now. */
@@ -126,22 +153,20 @@ export class AmendmentWatch {
    * never written.
    */
   edit(shortName: string, change: WatchEdit): Promise<string | undefined> {
-    return this.inTurn(shortName, () => this.editNow(shortName, change));
+    return this.inTurn(() => this.editNow(shortName, change));
   }
 
   /**
-   * Runs one read-and-write of a body of law's watch file after every other one
-   * this tool started on it has ended, so a button pressed during a check, or
-   * twice at once, never writes over another change. Another copy of the tool,
-   * or an editor, is not held back by this.
+   * Runs one read-and-write of a watch file, or one reading of them all into
+   * the map the Reader shows, after every other one this tool started has
+   * ended, so a button pressed during a check, twice at once, or during a
+   * rebuild never writes over another change, and the map never takes an older
+   * reading than the files. Another copy of the tool, or an editor, is not held
+   * back by this.
    */
-  private inTurn<T>(shortName: string, write: () => Promise<T>): Promise<T> {
-    const turn = (this.writing.get(shortName) ?? Promise.resolve()).then(write);
-    const done = turn.then(() => undefined, () => undefined);
-    this.writing.set(shortName, done);
-    void done.then(() => {
-      if (this.writing.get(shortName) === done) this.writing.delete(shortName);
-    });
+  private inTurn<T>(write: () => Promise<T>): Promise<T> {
+    const turn = this.writing.then(write);
+    this.writing = turn.then(() => undefined, () => undefined);
     return turn;
   }
 
@@ -173,13 +198,11 @@ export class AmendmentWatch {
         for (const body of this.library.bodiesOfLaw) this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: cut(reason, LONGEST_FAILURE) });
       })
       .finally(async () => {
-        const read = await readWatch(this.libraryDir, this.library).catch(() => undefined);
-        if (read) for (const [shortName, entry] of read) this.watch.set(shortName, entry);
-        // A file that cannot be read is already reported as such, and says why nothing was recorded.
-        for (const [shortName, last] of this.unrecorded) {
-          const entry = this.watch.get(shortName);
-          if (entry && entry.unreadable === undefined) entry.lastCheck = last;
-        }
+        await this.inTurn(async () => {
+          const read = await readWatch(this.libraryDir, this.library).catch(() => undefined);
+          if (read) for (const [shortName, entry] of read) this.watch.set(shortName, entry);
+          this.keepUnrecorded();
+        });
         this.running = undefined;
         this.version++;
       });
@@ -224,7 +247,7 @@ export class AmendmentWatch {
     // Each body of law's outcome is recorded on its own: one that cannot be written stops none of the others.
     for (const body of bodies) {
       try {
-        const outcome = await this.inTurn(body.shortName, () => this.record(body.shortName, foundFor(body.names, searches), stages, started));
+        const outcome = await this.inTurn(() => this.record(body.shortName, foundFor(body.names, searches), stages, started));
         if (outcome.recorded) this.unrecorded.delete(body.shortName);
         else this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: outcome.failed });
         if (outcome.failed !== undefined) console.error(`The amendment watch's check of ${body.shortName} failed: ${outcome.failed}`);

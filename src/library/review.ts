@@ -1,15 +1,16 @@
 // What the review page shows for one amendment record (issue #13): the record
 // as it stands on disk now, whether the scan beside it is the one it names,
-// which operations carry a valid approval, and any second draft. It is read
-// again for every request, because the lawyer and agents change drafts while
-// the tool runs. Nothing here is Library text: the build alone decides what is
-// served, at the next start (ADR 0004).
+// and which operations carry a valid approval. It is read again for every
+// request, because the lawyer and agents change drafts while the tool runs.
+// Nothing here is Library text: the build alone decides what is served
+// (ADR 0004).
 
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { AmendmentRecord, Operation, SecondDraftOperation } from "./amendments.ts";
-import { AMENDMENTS_FOLDER, approvalsOf, fingerprintOf, readAmendmentRecord, readSecondDraft, recordFilesIn, scanOf } from "./amendments.ts";
+import type { Paragraph } from "./build.ts";
+import type { AmendmentRecord, Operation } from "./amendments.ts";
+import { AMENDMENTS_FOLDER, approvalsOf, fingerprintOf, readAmendmentRecord, recordFilesIn, scanOf } from "./amendments.ts";
 import { readVerificationKey } from "./keys.ts";
 import { runPoppler } from "./pdf.ts";
 import { checkRegister } from "./register.ts";
@@ -49,8 +50,8 @@ export interface OperationUnderReview {
   fingerprint: string;
   /** The day a valid approval of it as it now stands was made, if there is one. */
   approvedOn?: string;
-  /** The second draft's wording of the same provision in the same language, if there is one. A renumbering has no wording to compare. */
-  second?: SecondDraftOperation;
+  /** The tool's own OCR of the scan's passage this wording transcribes, set by the review page: machine-read, for comparison only. A renumbering has no wording to compare. */
+  second?: { transcribedBy: string; wording: Paragraph[] };
 }
 
 export type ScanCheck =
@@ -68,8 +69,6 @@ export interface RecordUnderReview extends RecordName {
   operations: OperationUnderReview[];
   /** Why approvals beside the record could not be used. */
   approvalProblems: string[];
-  /** Why the second draft beside the record could not be shown, if it could not. */
-  secondDraftProblem?: string;
   /** Whether the law is in its body of law's amendment register, as the register's file now verifies. Until it is, nothing in the record applies. */
   inRegister: boolean;
 }
@@ -92,15 +91,10 @@ export async function readForReview(libraryDir: string, named: RecordName): Prom
   }
   const { record } = read;
   const approvals = await approvalsOf(libraryDir, path, record);
-  const second = await readSecondDraft(path);
   const operations = record.operations.map((operation): OperationUnderReview => {
     const fingerprint = fingerprintOf(record, operation);
     const approvedOn = approvals.approvedOn.get(fingerprint);
-    const match =
-      second.kind === "draft" && operation.operation !== "renumber"
-        ? second.operations.find((s) => s.identity === operation.identity && s.language === operation.language)
-        : undefined;
-    return { operation, fingerprint, ...(approvedOn ? { approvedOn } : {}), ...(match ? { second: match } : {}) };
+    return { operation, fingerprint, ...(approvedOn ? { approvedOn } : {}) };
   });
   return {
     kind: "review",
@@ -111,7 +105,6 @@ export async function readForReview(libraryDir: string, named: RecordName): Prom
     scan: await checkScan(path, record),
     operations,
     approvalProblems: approvals.problems,
-    ...(second.kind === "problem" ? { secondDraftProblem: second.problem } : {}),
     inRegister: await isInRegister(libraryDir, named.shortName, record.law),
   };
 }

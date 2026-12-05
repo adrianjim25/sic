@@ -26,11 +26,10 @@
 // law's operations are applied, no two provisions may share an address, or
 // the body of law is not served.
 //
-// Beside a record there may be a second, independent draft of
-// the same wording, <record>.second-draft.json, such as an OCR draft beside a
-// model's: the review page marks where the two differ, to direct the lawyer's
-// attention. The build never reads it, and what is approved is always the
-// record's own wording.
+// A <record>.second-draft.json beside a record, from before issue #191, is
+// neither a record nor read: the review page compares the draft with the
+// tool's own OCR of the scan instead. What is approved is always the record's
+// own wording.
 
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "./files-read.ts";
@@ -152,54 +151,12 @@ export function approvalFileOf(recordPath: string): string {
   return `${recordPath}.approval.json`;
 }
 
-export function secondDraftFileOf(recordPath: string): string {
-  return `${recordPath}.second-draft.json`;
-}
-
 /** The amendment records in a body of law's amendments folder, by file name, in a fixed order. The approvals and second drafts beside them are not records. */
 export async function recordFilesIn(folder: string): Promise<string[]> {
   return (await readdir(folder))
     .filter((e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".approval.json") && !e.name.endsWith(".second-draft.json"))
     .map((e) => e.name)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/** One operation of a second draft: the same provision and language as one in the record, transcribed apart from it. */
-export interface SecondDraftOperation {
-  identity: string;
-  language: WordingLanguage;
-  transcribedBy: Transcription;
-  wording: Paragraph[];
-}
-
-/** The second draft beside a record, if there is one. Anything on this computer may have written it. */
-export async function readSecondDraft(
-  recordPath: string,
-): Promise<{ kind: "none" } | { kind: "draft"; operations: SecondDraftOperation[] } | { kind: "problem"; problem: string }> {
-  let value: unknown;
-  try {
-    value = JSON.parse(await readFile(secondDraftFileOf(recordPath), "utf8"));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "none" };
-    return { kind: "problem", problem: error instanceof SyntaxError ? "it is not JSON." : `${error instanceof Error ? error.message : error}` };
-  }
-  // Shown on the same page as the record, so it may not hold what the record may not.
-  const found = unshowableIn(value);
-  if (found !== undefined) return { kind: "problem", problem: `it has ${UNSHOWABLE_SAYS} (${found}).` };
-  if (!isObject(value) || !Array.isArray(value.operations)) return { kind: "problem", problem: `it has no list of "operations".` };
-  const operations: SecondDraftOperation[] = [];
-  for (const [i, operation] of value.operations.entries()) {
-    const where = `operation ${i + 1} in "operations"`;
-    if (!isObject(operation)) return { kind: "problem", problem: `${where} is not an object.` };
-    const { identity, language, transcribedBy, wording } = operation;
-    if (!isShortLine(identity, 120)) return { kind: "problem", problem: `${where} has no provision "identity".` };
-    if (!WORDING_LANGUAGES.includes(language as WordingLanguage)) return { kind: "problem", problem: `${where} has no "language" of ${WORDING_LANGUAGES.join(" or ")}.` };
-    if (!TRANSCRIPTIONS.includes(transcribedBy as Transcription)) return { kind: "problem", problem: `${where} does not say in "transcribedBy" whether it was ${TRANSCRIPTIONS.join(", ")}.` };
-    const paragraphs = parseWording(wording);
-    if (paragraphs === undefined) return { kind: "problem", problem: `${where} has no "wording": a list of paragraphs, each with "words" and a "depth".` };
-    operations.push({ identity, language: language as WordingLanguage, transcribedBy: transcribedBy as Transcription, wording: paragraphs });
-  }
-  return { kind: "draft", operations };
 }
 
 /**

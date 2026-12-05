@@ -67,6 +67,11 @@ export function signPathOf(shortName: string): string {
   return `${definitionReviewPathOf(shortName)}/sign`;
 }
 
+/** Where the lawyer keeps the marks made before the tool last started. */
+export function keepEarlierPathOf(shortName: string): string {
+  return `${definitionReviewPathOf(shortName)}/page-check/keep-earlier`;
+}
+
 /** Where a flagged page is on its review page. */
 export function flaggedPageAnchorOf(page: number): string {
   return `page-check-${page}`;
@@ -86,7 +91,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
   const checklist = body?.served === false ? renderChecklist(review, pageCheck) : undefined;
   const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${stateChip(standing.state)}</div>
 <p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>${
-    standing.state === "In force" || checklist ? "" : `\n<p class="standing">${escapeHtml(standing.says)}</p>\n${detailsFold(standing.details)}`
+    standing.state === "In force" || (checklist && !checklist.allDone) ? "" : `\n<p class="standing">${escapeHtml(standing.says)}</p>\n${detailsFold(standing.details)}`
   }`;
   // What the lawyer acts on is open; what they may check before signing is folded, each to one line.
   const sections = [
@@ -102,7 +107,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
     renderOutside(review),
     renderFingerprints(review),
     renderRegister(review),
-    renderSigning(review),
+    renderSigning(review, pageCheck),
   ];
   return renderPage(`Review the definition of ${body?.title ?? shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", { ...masthead, review: true });
 }
@@ -113,7 +118,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
  * shows them, and a link to where each step is done; and, for the page's one
  * line, how many steps are done and which is next.
  */
-function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderReview, pageCheck: PageCheckOnPage): { summary: string; section: string } {
+function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderReview, pageCheck: PageCheckOnPage): { summary: string; section: string; allDone: boolean } {
   const state = pageCheck.kind === "state" ? pageCheck.state : undefined;
   let pagesDone = !baseText?.isPdf && baseText !== undefined;
   let comparing = "wait for the page check";
@@ -122,7 +127,7 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
     const done = state.flagged.filter(({ page }) => state.compared.has(page)).length;
     pagesDone = done === state.flagged.length;
     comparing = `compare ${state.flagged.length - done === 1 ? "1 flagged page" : `${state.flagged.length - done} flagged pages`}`;
-    const links = state.flagged.map(({ page }) => `<li><a href="#${flaggedPageAnchorOf(page)}">Page ${page}</a>${state.compared.has(page) ? ", compared" : ""}</li>`);
+    const links = state.flagged.map(({ page }) => `<li><a href="#${flaggedPageAnchorOf(page)}">Page ${page}</a>${state.compared.has(page) ? ", compared" : state.earlier.has(page) ? ", marked earlier, not yet counted" : ""}</li>`);
     pages = state.flagged.length === 0 ? "Pages to compare: none flagged." : `Pages to compare: ${done} of ${state.flagged.length} done.\n<ul class="pages">\n${links.join("\n")}\n</ul>`;
   } else if (state?.kind === "running") pages = `Pages to compare: <a href="#page-check">the page check</a> is still reading the PDF.`;
   const ready = baseText !== undefined && trial.passed && pagesDone;
@@ -141,12 +146,13 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
     [trial.passed, `Trial build ${trial.passed ? "passed." : `failed: see <a href="#trial">the trial build</a>.`}`, "fix the trial build"],
     [pagesDone, pages, comparing],
     [registerSigned, sign, "sign the amendment register"],
-    [false, "Restart the tool: Ctrl+C, then <code>npm start</code>.", "restart the tool"],
   ];
   const done = steps.filter(([isDone]) => isDone).length;
   const next = steps.find(([isDone]) => !isDone)?.[2];
   return {
-    summary: `${done} of ${steps.length} steps done. Next: ${next}.`,
+    // Once every step is done, where the body of law stands in the Library built since is what the page says.
+    summary: next === undefined ? `All ${steps.length} steps done.` : `${done} of ${steps.length} steps done. Next: ${next}.`,
+    allDone: next === undefined,
     section: `<section class="checklist">
 <h2>To turn it on</h2>
 <progress value="${done}" max="${steps.length}">${done} of ${steps.length}</progress>
@@ -257,7 +263,7 @@ export function renderPageCheck(shortName: string, pdf: { sha256: string; isPdf:
 ${more(
   "OCR reads every page of the base PDF and flags those to compare with their reading by eye.",
   `<p>OCR reads every page of the base PDF, and each page where it sees wording that the page's reading does not have at that place is flagged. Compare each flagged page with its reading by eye, then mark it as compared.</p>
-<p class="not-library">OCR's words are machine-read, for comparison only: they are never the Library's text, never served or given to an agent, and nothing here is kept once the tool stops.</p>`,
+<p class="not-library">OCR's words are machine-read, for comparison only: they are never the Library's text, never served or given to an agent, and never kept. Only your marks are kept, on this computer; marks from before the tool last started count only once you keep them here.</p>`,
 )}`;
   const saying = (className: string, words: string) => `<section class="page-check" id="page-check">\n${intro()}\n<p class="${className}">${escapeHtml(words)}</p>\n</section>`;
   if (!pdf?.isPdf) return saying("nothing-found", pdf ? "The base text is not a PDF, so it has no pages to check." : "The page check runs once the base PDF's signature verifies.");
@@ -273,21 +279,28 @@ ${intro()}
   }
   const { flagged, compared, pages } = state;
   const toCompare = flagged.filter(({ page }) => !compared.has(page)).length;
+  const earlier = flagged.filter(({ page }) => state.earlier.has(page)).map(({ page }) => page);
+  // Marks read back from the file are shown as such, and count only once the lawyer keeps them here.
+  const keep =
+    earlier.length === 0
+      ? ""
+      : `\n<div class="keep-earlier"><p class="problem">${earlier.length === 1 ? `Page ${earlier[0]} was` : `Pages ${earlier.join(", ")} were`} marked as compared before the tool last started. ${earlier.length === 1 ? "That mark is" : "Those marks are"} not counted until you keep ${earlier.length === 1 ? "it" : "them"}.</p>
+<form method="post" action="${escapeHtml(keepEarlierPathOf(shortName))}"><input type="hidden" name="pdf" value="${escapeHtml(pdf.sha256)}"><button type="submit">Keep the ${earlier.length === 1 ? "page" : `${earlier.length} pages`} I compared earlier</button></form></div>`;
   const standing =
     flagged.length === 0
       ? ""
       : toCompare === 0
         ? `\n<p class="approved">Every flagged page has been compared.</p>`
-        : `\n<p class="problem">${toCompare === 1 ? "1 flagged page is" : `${toCompare} flagged pages are`} still to be compared.</p>`;
+        : `\n<p class="problem">${toCompare === 1 ? "1 flagged page is" : `${toCompare} flagged pages are`} still to be compared.</p>${keep}`;
   const chip = flagged.length === 0 ? "" : toCompare === 0 ? ` <span class="chip served">Compared</span>` : ` <span class="chip flagged">${toCompare} flagged</span>`;
   return `<section class="page-check" id="page-check">
 ${intro(chip)}
 <p class="progress">Page check: finished. ${pages} ${pages === 1 ? "page" : "pages"} read; ${flagged.length === 0 ? "none" : flagged.length} flagged.</p>${standing}
-${flagged.map((page) => renderFlaggedPage(shortName, { file: state.file, sha256: pdf.sha256 }, page, compared.has(page.page))).join("\n")}
+${flagged.map((page) => renderFlaggedPage(shortName, { file: state.file, sha256: pdf.sha256 }, page, compared.has(page.page), state.earlier.has(page.page))).join("\n")}
 </section>`;
 }
 
-function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: string }, { page, reading, machineRead, whole }: FlaggedPage, compared: boolean): string {
+function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: string }, { page, reading, machineRead, whole }: FlaggedPage, compared: boolean, earlier: boolean): string {
   const words = machineRead.map(({ text, unfound }) => (unfound ? `<mark class="unfound">${escapeHtml(text)}</mark>` : escapeHtml(text))).join("");
   const why = whole
     ? `<p class="label">${escapeHtml(whole)}</p>`
@@ -307,7 +320,7 @@ function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: strin
     whole || phrases.length === 0
       ? ""
       : `\n<p class="look-for">Look for: ${phrases.map((phrase) => `<span class="ocr-words">${escapeHtml(phrase)}</span>`).join(" ")}</p>`;
-  const head = `<h3>Page ${page} ${compared ? `<span class="chip served">Compared</span>` : `<span class="chip flagged">Flagged</span>`}</h3>`;
+  const head = `<h3>Page ${page} ${compared ? `<span class="chip served">Compared</span>` : earlier ? `<span class="chip flagged">Marked earlier, not yet counted</span>` : `<span class="chip flagged">Flagged</span>`}</h3>`;
   // A page already compared asks nothing more of the lawyer, so it folds to its heading.
   return `<article class="flagged-page" id="${flaggedPageAnchorOf(page)}" data-page="${page}"${compared ? " data-compared" : ""}>
 ${compared ? `<details class="compared-page">\n<summary class="flagged-head">${head}</summary>` : `<div class="flagged-head">\n${head}\n${mark}\n</div>`}${lookFor}
@@ -379,7 +392,7 @@ ${fold(
  * sends back the fingerprints the page showed, so a definition, base text or
  * register changed since is not signed.
  */
-function renderSigning({ shortName, trial, definitionSha256, baseText, register }: DefinitionUnderReview): string {
+function renderSigning({ shortName, trial, definitionSha256, baseText, register }: DefinitionUnderReview, pageCheck: PageCheckOnPage): string {
   const heading = `<h2>Sign the amendment register</h2>`;
   if (!trial.passed || definitionSha256 === undefined || baseText === undefined || register.kind === "problem" || register.problem !== undefined) {
     return `<section class="signing" id="signing">
@@ -388,11 +401,15 @@ ${heading}
 </section>`;
   }
   const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
+  const state = pageCheck.kind === "state" ? pageCheck.state : undefined;
+  const earlier = state?.kind === "finished" ? state.flagged.filter(({ page }) => state.earlier.has(page)).length : 0;
+  const notCounted =
+    earlier === 0 ? "" : `<p class="problem">${earlier === 1 ? "1 page marked" : `${earlier} pages marked`} as compared before the tool last started ${earlier === 1 ? "is" : "are"} not counted yet: keep ${earlier === 1 ? "it" : "them"} on <a href="#page-check">the page check</a> before you sign.</p>\n`;
   return `<section class="signing" id="signing">
 ${heading}
-${more(
+${notCounted}${more(
   "Signing vouches for the register and the base PDF shown above.",
-  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed". It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. The body of law is served when the tool is next started.</p>`,
+  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed". It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. Once you sign, the Library is built again at once, and the answer says whether the body of law is served.</p>`,
 )}
 <form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
 ${hidden("pdf", baseText.sha256)}
