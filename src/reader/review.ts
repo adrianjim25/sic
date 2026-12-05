@@ -61,23 +61,33 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
 </form>`
     : "";
 
+  const waiting = review.operations.filter((o) => o.approvedOn === undefined).length;
+  const standing =
+    review.operations.length === 0
+      ? ""
+      : waiting === 0
+        ? `<span class="chip served">All approved</span>`
+        : `<span class="chip waiting">${waiting === review.operations.length ? "" : `${waiting} of ${review.operations.length} `}waiting for approval</span>`;
   const draft = `<section class="draft">
 <h2>${escapeHtml(record.law)} for ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}</h2>
+<p class="summary-line">${standing} <span>${waiting === 0 ? "Nothing here waits for you." : "Read each wording against the scan beside it, then approve at the foot of this column."}</span></p>
+<details class="more"><summary>The record</summary>
 <dl class="record">
 <dt>Law approved on</dt><dd><time datetime="${escapeHtml(record.lawApprovedOn)}">${escapeHtml(record.lawApprovedOn)}</time></dd>
 <dt>Effective date</dt><dd>${escapeHtml(record.effectiveDate)}</dd>
 <dt>PDF on SUTRA</dt><dd><a href="${escapeHtml(record.pdf)}" rel="noreferrer">${escapeHtml(record.pdf)}</a></dd>
 <dt>Scan</dt><dd>${escapeHtml(record.scan.file)}, SHA-256 fingerprint <code>${escapeHtml(record.scan.sha256)}</code></dd>
 </dl>
-${notes.map((n) => `<p class="problem">${escapeHtml(n)}</p>`).join("\n")}
 <p class="not-library">Neither draft on this page is Library text. Approving signs the record's own wording; the second draft is shown only to mark where the two differ.</p>
+</details>
+${notes.map((n) => `<p class="problem">${escapeHtml(n)}</p>`).join("\n")}
 ${review.operations.map(renderOperation).join("\n")}
 ${form}
 </section>`;
 
   const pages = Array.from({ length: scanPages }, (_, i) => i + 1);
   const scan = `<section class="scan">
-<h2>The law's scan</h2>
+<h2>The law's scan <span class="pages">${scanPages === 1 ? "1 page" : `${scanPages} pages`}</span></h2>
 ${
   review.scan.kind !== "matches"
     ? `<p class="problem">No page of the scan is shown.</p>`
@@ -125,19 +135,26 @@ ${moves.join("\n")}
     operation.operation === "add"
       ? `Adds ${escapeHtml(operation.identity)} after ${escapeHtml(operation.after)} (${escapeHtml(operation.language)}), headed “${escapeHtml(operation.title)}”`
       : `Replaces the wording of ${escapeHtml(operation.identity)} (${escapeHtml(operation.language)})`;
-  const compared =
+  const differing = marks === undefined ? undefined : Math.max(marks.first.size, marks.second.size);
+  const secondDraft =
     second === undefined
       ? ""
-      : `
-<div class="wording second">
+      : `<div class="wording second">
 <p class="label">Second draft, ${escapeHtml(second.transcribedBy)}: shown only for comparison</p>
 ${renderWording(second.wording, marks?.second)}
 </div>`;
+  const compared = differing === 0 ? `\n<details class="second-draft"><summary>Show the second draft</summary>\n${secondDraft}\n</details>` : second === undefined ? "" : `\n${secondDraft}`;
+  const drafts =
+    second === undefined || differing === undefined
+      ? ""
+      : differing === 0
+        ? `\n<p class="drafts agree">The second draft, ${escapeHtml(second.transcribedBy)}, reads the same, word for word.</p>`
+        : `\n<p class="drafts differ"><span class="chip flagged">${differing === 1 ? "1 word differs" : `${differing} words differ`}</span> The two drafts differ at the marked words. Read those against the scan first.</p>`;
   const tooLong = second !== undefined && marks === undefined ? `\n<p class="problem">The drafts are too long to mark where they differ; read both in full.</p>` : "";
   return `<article class="operation" data-identity="${escapeHtml(operation.identity)}" data-fingerprint="${escapeHtml(fingerprint)}">
 <h3>${heading}</h3>
-${state}${tooLong}
-<div class="wordings">
+${state}${tooLong}${drafts}
+<div class="wordings"${differing === 0 || second === undefined ? "" : " data-two"}>
 <div class="wording first">
 <p class="label">The record's draft, ${escapeHtml(operation.transcribedBy)}: what approving signs</p>
 ${renderWording(operation.wording, marks?.first)}
@@ -162,7 +179,8 @@ function renderWording(wording: Paragraph[], marked: Set<number> | undefined): s
 
 function tokensOf(p: Paragraph): string[] {
   const words = p.words.split(/\s+/).filter((w) => w !== "");
-  return p.inciso === undefined ? words : [p.inciso, ...words];
+  const label = p.inciso === undefined ? undefined : /\([^()]+\)$/.exec(p.inciso)?.[0];
+  return p.inciso === undefined || (label !== undefined && words[0] === label) ? words : [p.inciso, ...words];
 }
 
 // Comparing two drafts takes time and memory in proportion to the product of their lengths.

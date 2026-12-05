@@ -699,8 +699,12 @@ function renderBodyOfLaw(
   parts.push(renderFileProblems(problems.additions, "Your additions file", "additions"));
   parts.push(renderFileProblems(problems.suggestions, "The agents' suggestions file", "suggestions"));
   // Front matter and compiler's notes are shown apart from the provisions and have no address.
-  if (body.frontMatter.length > 0) parts.push(renderAside("front-matter", body.frontMatter));
-  if (body.compilersNotes.length > 0) parts.push(renderAside("compilers-notes", body.compilersNotes, "Compiler's note"));
+  // They mostly repeat the title, so they wait behind one line and the first provision is reached sooner.
+  const front = [
+    ...(body.frontMatter.length > 0 ? [renderAside("front-matter", body.frontMatter)] : []),
+    ...(body.compilersNotes.length > 0 ? [renderAside("compilers-notes", body.compilersNotes, "Compiler's note")] : []),
+  ];
+  if (front.length > 0) parts.push(`<details class="front"><summary>Front matter and compiler's notes</summary>\n${front.join("\n")}\n</details>`);
   // A rule group's heading is shown just before its first member.
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
 
@@ -1033,7 +1037,7 @@ function renderOfficialPage(body: BuiltBodyOfLaw, provision: Provision, replaced
   const images = provision.pages
     .map((page) => `<img data-src="/page/${encodeURIComponent(body.shortName)}/${page}.png" alt="Page ${page} of the base PDF">`)
     .join("\n");
-  return `<details class="official-page">
+  return `<details class="official-page" name="official-page">
 <summary>${replacedBy === undefined ? "Official page" : `The base text's page, with the words ${escapeHtml(replacedBy)} replaced`} (${escapeHtml(formatPages(provision.pages))})</summary>
 ${images}
 </details>`;

@@ -97,6 +97,27 @@ test("a second, independent draft is shown beside the record's, with the words w
   assert.ok(!(await (await fetch(tool.url)).text()).includes("cuatro meses"));
 });
 
+test("the review page says first whether the two drafts agree, and folds away a second draft that adds nothing", async (t) => {
+  const pageWithSecondDraft = async (words: string) => {
+    const library = await copyOfFixture();
+    await enterLaw3Of2026(library);
+    const record = await addLaw3Record(library);
+    await writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [{ depth: 0, words }] }] }));
+    const tool = await startTool(library);
+    t.after(() => tool.stop());
+    return (await fetch(new URL(REVIEW, tool.url))).text();
+  };
+
+  const same = await pageWithSecondDraft(LAW_3_WORDING);
+  assert.match(visibleText(same), /The second draft, OCR draft, reads the same, word for word\./);
+  assert.match(same, /<details class="second-draft"><summary>Show the second draft<\/summary>\s*<div class="wording second">/);
+  assert.doesNotMatch(same, /<mark class="differs">/);
+
+  const differs = await pageWithSecondDraft(LAW_3_WORDING.replace("tres", "cuatro"));
+  assert.match(visibleText(differs), /1 word differs The two drafts differ at the marked words\./);
+  assert.doesNotMatch(differs, /<details class="second-draft">/);
+});
+
 test("approving on the review page with the passphrase makes the amendment apply when the tool next starts", async (t) => {
   const library = await copyOfFixture();
   await enterLaw3Of2026(library);

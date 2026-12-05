@@ -31,6 +31,9 @@
   --bar: 56px;
   --foot: 28px;
   --side: 17rem;
+  /* The measure of the law's words, and the margin beside them that holds what surrounds the provision in focus. */
+  --measure: 44rem;
+  --margin: clamp(20rem, calc(100vw - var(--side) - 52rem), 32rem);
   --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 2px 8px rgb(0 0 0 / 0.04);
   /* The bar and the status line are translucent layers the text scrolls under. */
   --glass: color-mix(in srgb, var(--card) 72%, transparent);
@@ -240,21 +243,41 @@ h2.structure {
   color: var(--ink-2);
   letter-spacing: 0.02em;
 }
-h2.structure .level { color: var(--accent); margin-right: 8px; font: 600 12px/1.4 var(--ui); letter-spacing: 0.06em; text-transform: uppercase; }
+h2.structure .level { color: var(--accent); margin-right: 8px; font: 600 13px/1.4 var(--ui); }
 h2.structure .name { font-weight: 500; }
-h2.structure.depth-0 { margin: 64px 0 24px; text-align: center; font-size: 20px; line-height: 1.35; color: var(--ink); text-wrap: balance; }
-h2.structure.depth-0 .level { display: block; margin: 0 0 4px; }
+h2.structure.depth-0 { margin: var(--s7) 0 0; padding: var(--s7) 0 var(--s4); border-top: 2px solid var(--ink); font-size: 24px; line-height: 1.25; letter-spacing: 0; color: var(--ink); text-wrap: balance; }
+h2.structure.depth-0 .level { display: block; margin: 0 0 var(--s1); }
 
 /* The card: a provision's heading and tools, then the law's words, set like print. */
+/* The law reads as one continuous page: no card, a hairline between provisions. The words come straight after
+   the heading and whatever qualifies them; everything around them (what refers to the provision, the lawyer's
+   additions, the agents') follows the words. `order` does this, so the page reads the same without it. */
 .provision {
-  background: var(--card);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow);
-  padding: var(--s5);
-  margin: 0 0 var(--s4);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s6) 0 var(--s5);
+  border-top: 1px solid var(--rule);
 }
-.provision h3, .rule-group h3 { margin: 0; font: 600 18px/1.35 var(--print); text-wrap: balance; }
+:is(.provision, .rule-group) > * { order: 4; }
+:is(.provision, .rule-group) > :is(.card-head, h3, .status-band, p.renumbered) { order: 0; }
+:is(.provision, .rule-group) > :is(p.superseded, p.left-behind, p.quote-not-found) { order: 1; }
+:is(.provision, .rule-group) > .text { order: 2; }
+:is(.provision, .rule-group) > :is(.compilers-note, details.official-page, .label, ul.members) { order: 3; }
+:is(.provision, .rule-group) > aside.side-panel { order: 5; }
+h2.structure + .provision, h2.structure + .rule-group { border-top: 0; }
+/* The provision the margin shows: a rule in the gutter ties the two together. */
+body.panel-follows .provision.in-focus::before, body.panel-follows .rule-group.in-focus::before {
+  content: "";
+  position: absolute;
+  top: var(--s6);
+  bottom: var(--s5);
+  left: calc(-1 * var(--s5));
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.provision h3, .rule-group h3 { margin: 0; font: 600 21px/1.3 var(--print); text-wrap: balance; }
 .provision h3 .number, .rule-group h3 .number { color: var(--accent); margin-right: 8px; }
 .text { font-family: var(--print); font-size: 18px; line-height: 1.65; letter-spacing: 0; }
 .text p { margin: 0 0 12px; }
@@ -283,7 +306,8 @@ aside.side-panel .label,
   text-transform: none;
 }
 
-.rule-group { margin: 32px 0 16px; padding: 0 4px; }
+.rule-group { position: relative; display: flex; flex-direction: column; padding: var(--s6) 0 var(--s4); border-top: 1px solid var(--rule); }
+.rule-group + .provision { border-top: 0; padding-top: var(--s4); }
 .rule-group > .label { margin: 12px 0 0; }
 .rule-group ul.members { margin: 4px 0 0; padding-left: 20px; font: 15px/1.6 var(--ui); }
 .rule-group ul.members a { color: var(--accent); }
@@ -308,9 +332,14 @@ aside.side-panel .label,
 
 .empty { color: var(--muted); }
 
+.body-of-law > h1 { margin: var(--s4) 0 var(--s3); font: 600 34px/1.15 var(--print); letter-spacing: -0.01em; }
+/* The front matter and the compiler's note repeat the title: one quiet line until asked for. */
+details.front { margin: 0 0 var(--s4); }
+details.front > summary { width: fit-content; color: var(--muted); font-size: 13px; }
+details.front[open] > summary { margin-bottom: var(--s3); }
 /* One line, then "More": the detail behind a disclosure that grows from its own summary. */
 .summary-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s2); color: var(--ink-2); }
-details.more { margin: 0 0 var(--s5); }
+details.more { margin: 0 0 var(--s3); }
 details.more > summary { width: fit-content; color: var(--accent); font-size: 13px; font-weight: 500; }
 details.more[open] > summary { margin-bottom: var(--s3); }
 details.more[open] { padding: var(--s3) var(--s4); background: var(--card); border: 1px solid var(--rule); border-radius: var(--r); }
@@ -357,7 +386,7 @@ details.official-page .page-problem,
   font: 15px/1.5 var(--ui);
 }
 .provision p.superseded, .rule-group p.superseded, .provision p.left-behind, .rule-group p.left-behind { margin: 12px 0; }
-details.watch-notices { margin: 0 0 32px; }
+details.watch-notices { margin: 0 0 var(--s3); }
 details.watch-notices > summary { color: var(--attention); font-weight: 600; }
 details.watch-notices > p { margin: 8px 0; color: var(--ink-2); }
 details.watch-notices ul { margin: 8px 0 4px; padding-left: 20px; }
@@ -365,10 +394,15 @@ details.watch-notices li { margin: 0 0 8px; }
 details.watch-notices q { color: var(--ink-2); }
 
 /* A card's header: its heading, then the status mark, copy link and copy text. */
-.card-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; margin-bottom: 16px; }
+.card-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 16px; margin-bottom: var(--s3); }
 .card-head h3 { flex: 1 1 18rem; padding-top: 2px; }
 .card-head .second-cite { order: 1; }
 .card-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; font: 13px/1.4 var(--ui); }
+/* The tools wait until the provision is read, pointed at or reached by key; a touch screen always shows them. */
+@media (hover: hover) {
+  .card-tools { opacity: 0.35; transition: opacity 120ms var(--ease); }
+  .provision:is(:hover, :focus-within, .in-focus) .card-tools { opacity: 1; }
+}
 .card-tools a.copy-link, .card-tools button.copy-text, .card-tools a.courtlistener {
   justify-content: center;
   min-width: 28px;
@@ -401,19 +435,18 @@ details.status { position: relative; }
 details.status[data-status] .tool-label { position: static; width: auto; height: auto; clip-path: none; }
 .card-tools details.status[data-status="clear"] .tool-label { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 /* A provision whose words may not be current: a rust rule down the card and a band under its heading. */
-.provision:is([data-mark="superseded"], [data-mark="new-law"], [data-mark="attention"]) { box-shadow: inset 3px 0 0 var(--attention); }
 .status-band {
-  margin: calc(-1 * var(--s1)) calc(-1 * var(--s5)) var(--s4);
-  padding: var(--s2) var(--s5);
+  margin: 0 0 var(--s4);
+  padding: var(--s2) var(--s3);
   background: color-mix(in srgb, var(--attention) 8%, var(--card));
-  border-top: 1px solid color-mix(in srgb, var(--attention) 16%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--attention) 16%, transparent);
+  border-left: 3px solid var(--attention);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
   font: 14px/1.4 var(--ui);
 }
 /* Words applied by hand from a later law are current: their band is the tool's, not a warning. */
 .provision[data-mark="hand-applied"] .status-band {
   background: color-mix(in srgb, var(--accent) 7%, var(--card));
-  border-color: color-mix(in srgb, var(--accent) 16%, transparent);
+  border-color: var(--accent);
 }
 .provision[data-mark="hand-applied"] details.status > summary { color: var(--accent); }
 .provision[data-mark="hand-applied"] details.status > summary::before { border-color: var(--accent); background: var(--accent); }
@@ -488,16 +521,40 @@ form.record-comparison { display: inline; margin: 0 0 0 8px; }
 details.official-page { margin-top: 16px; font: 14px/1.4 var(--ui); }
 details.official-page > summary { color: var(--muted); }
 details.official-page img { display: block; width: 100%; height: auto; margin-top: 8px; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
+/* Comparing the words with their page: the page takes half the window, in a pane of its own that stays put
+   while the words scroll; the chapters and the margin step aside until it is closed. */
 @media (min-width: 70rem) {
-  main:has(details.official-page[open]) { max-width: 76rem; }
-  .provision:has(> details.official-page[open]) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    column-gap: 24px;
+  body:has(details.official-page[open]) :is(.rail, .side-panel-following) { display: none; }
+  body:has(details.official-page[open]) main:has(> .rail) { margin: 0 50vw 0 0; padding-inline: var(--s6); }
+  details.official-page[open] {
+    position: fixed;
+    z-index: 2;
+    top: var(--bar);
+    right: 0;
+    bottom: var(--foot);
+    width: 50vw;
+    margin: 0;
+    padding: 0 var(--s5) var(--s5);
+    overflow-y: auto;
+    background: var(--paper);
+    border-left: 1px solid var(--rule-strong);
   }
-  .provision:has(> details.official-page[open]) > :not(details.official-page) { grid-column: 1; }
-  /* The page spans every row the card's other parts take, however many there are. */
-  .provision > details.official-page[open] { grid-column: 2; grid-row: 1 / span 12; margin-top: 0; }
+  details.official-page[open] > summary {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    list-style: none;
+    background: var(--paper);
+    color: var(--ink);
+    font-weight: 600;
+  }
+  details.official-page[open] > summary::-webkit-details-marker { display: none; }
+  details.official-page[open] > summary::after { content: "Close (Esc)"; padding: 4px 10px; border: 1px solid var(--rule-strong); border-radius: var(--r-sm); color: var(--ink-2); font-weight: 400; }
+  details.official-page[open] img { margin-top: 0; margin-bottom: var(--s3); }
 }
 details.official-page img:not([src]) { display: none; }
 details.official-page .page-problem { margin: 8px 0 0; }
@@ -541,7 +598,7 @@ a.xref.set-aside { border-bottom: 1px dotted var(--muted); color: var(--muted); 
 .peek .go { margin: 12px 0 0; font: 14px/1.4 var(--ui); }
 
 /* What refers to a provision, at the top of its card; nothing is shown when nothing does. */
-.referred-to-by { margin: 0 0 16px; font: 15px/1.5 var(--ui); color: var(--ink-2); }
+.referred-to-by { margin: var(--s4) 0 0; font: 14px/1.5 var(--ui); color: var(--ink-2); }
 .referred-to-by[data-empty] { display: none; }
 .referred-to-by .label { display: inline; margin-right: 8px; }
 .referred-to-by ul { display: inline; margin: 0; padding: 0; list-style: none; }
@@ -582,6 +639,13 @@ a.xref.set-aside { border-bottom: 1px dotted var(--muted); color: var(--muted); 
 .rail ol a:hover { background: var(--hover); color: var(--ink); }
 .rail .level { display: block; color: var(--muted); font-size: 11px; }
 .rail .name { display: block; font-size: 12px; line-height: 1.45; }
+.rail ol a[aria-current] { background: var(--hover); color: var(--ink); }
+.rail ol a[aria-current] .level { color: var(--accent); }
+.rail ul.rail-provisions { margin: 2px 0 var(--s2) var(--s2); padding-left: var(--s2); border-left: 1px solid var(--rule); }
+.rail ul.rail-provisions a { display: flex; gap: var(--s2); padding: 3px var(--s2); border-radius: 6px; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.rail ul.rail-provisions a:hover { background: var(--hover); color: var(--ink); }
+.rail ul.rail-provisions a[aria-current] { color: var(--ink); font-weight: 600; }
+.rail ul.rail-provisions .number { flex: none; min-width: 2.6em; color: var(--ink-2); }
 /* The keys hint, small, at the rail's foot. */
 .keys { margin: var(--s4) var(--s2) 0; font: 12px/1.6 var(--ui); color: var(--muted); }
 kbd {
@@ -608,16 +672,7 @@ kbd {
 }
 .found { margin: 0 0 16px; font: 15px/1.4 var(--ui); color: var(--muted); }
 ol.results { list-style: none; margin: 0; padding: 0; }
-li.result {
-  background: var(--card);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow);
-  padding: 16px 20px;
-  margin: 0 0 12px;
-  transition: border-color 120ms var(--ease);
-}
-li.result:hover { border-color: var(--rule-strong); }
+li.result { padding: var(--s4) 0; border-top: 1px solid var(--rule); }
 li.result a { color: var(--accent); font-weight: 600; text-decoration: none; }
 /* A provision's heading is the law's own words, set as on its card. */
 li.result > a { font: 600 17px/1.4 var(--print); }
@@ -649,31 +704,52 @@ mark { background: color-mix(in srgb, var(--accent) 18%, transparent); color: in
 .added-not-approved h3 .number { color: var(--accent); }
 .added-not-approved .no-wording { margin: 0; color: var(--muted); font: 15px/1.5 var(--ui); }
 
-/* The review page (issue #13): the draft beside the law's scan. */
-main:has(> .review) { max-width: 90rem; }
-.review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
-@media (max-width: 60rem) { .review { grid-template-columns: 1fr; } }
-.review h2 { margin-top: 0; }
-.review .scan { position: sticky; top: 5rem; max-height: calc(100vh - 6rem - var(--foot)); overflow-y: auto; }
-.review .scan img { display: block; width: 100%; height: auto; margin-bottom: 12px; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
-.review dl.record, .definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font: 15px/1.5 var(--ui); }
+/* The review page (issue #13): a workspace as wide as the window. The wording at its reading measure on the
+   left, moving with the page; the law's scan on the right, as large as the room allows, staying put. */
+main:has(> .review) { max-width: none; padding: 0; }
+.review { display: grid; grid-template-columns: minmax(0, 46rem) minmax(0, 1fr); align-items: start; }
+.review:has(.wordings[data-two]) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.review .draft { padding: var(--s6) var(--s6) var(--s7); }
+.review .draft > h2 { margin: 0 0 var(--s3); font: 650 26px/1.15 var(--ui); letter-spacing: -0.02em; text-wrap: balance; }
+.review .scan {
+  position: sticky;
+  top: var(--bar);
+  height: calc(100vh - var(--bar) - var(--foot));
+  overflow-y: auto;
+  padding: 0 var(--s5) var(--s5);
+  background: color-mix(in srgb, var(--ink) 4%, var(--paper));
+  border-left: 1px solid var(--rule-strong);
+}
+.review .scan > h2 { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: var(--s3); margin: 0; padding: var(--s3) 0; background: inherit; font-size: 15px; }
+.review .scan .pages { color: var(--muted); font-weight: 400; font-size: 13px; }
+.review .scan img { display: block; width: 100%; height: auto; margin-bottom: var(--s3); border: 1px solid var(--rule); background: #fff; }
+@media (max-width: 60rem) {
+  .review, .review:has(.wordings[data-two]) { grid-template-columns: 1fr; }
+  .review .scan { position: static; height: auto; border-left: 0; border-top: 1px solid var(--rule-strong); }
+}
+.review dl.record, .definition-review dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; font: 14px/1.5 var(--ui); }
 .review dl.record dt, .definition-review dt { color: var(--muted); }
 .review dl.record dd, .definition-review dd { margin: 0; overflow-wrap: anywhere; }
-.review .not-library { font: 15px/1.5 var(--ui); color: var(--muted); }
-.review .operation { margin: 16px 0; padding: 20px 24px; background: var(--card); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow); }
-.review .operation h3 { margin-top: 0; font: 600 15px/1.4 var(--ui); }
-.review .state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); font: 14px/1.4 var(--ui); }
-.review .state.not-approved { color: var(--attention); }
+.review .not-library { margin-bottom: 0; font: 14px/1.5 var(--ui); color: var(--muted); }
+.review .operation { padding: var(--s5) 0; border-top: 1px solid var(--rule); }
+.review .operation h3 { margin: 0 0 var(--s2); font: 600 17px/1.4 var(--ui); }
+.review .state, .review .drafts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: 0 0 var(--s2); font: 14px/1.4 var(--ui); color: var(--ink-2); }
+.review .state.not-approved, .review .drafts.differ { color: var(--attention); }
 .review .state.approved { color: var(--accent); }
-.review .wordings { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 16px; }
-.review .wording { font-family: var(--print); }
+.review .wordings { display: grid; gap: var(--s5); margin-top: var(--s4); }
+.review .wordings[data-two] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.review .wording { font: 17px/1.65 var(--print); }
+.review .wording p { margin: 0 0 12px; }
 .review .wording .label { font: 13px/1.4 var(--ui); color: var(--muted); }
+.review .wording.second { color: var(--ink-2); }
+.review details.second-draft > summary { color: var(--muted); font-size: 13px; }
 .review .wording .depth-1 { margin-left: 24px; }
 .review .wording .depth-2 { margin-left: 48px; }
 .review .wording .depth-3 { margin-left: 72px; }
 .review .wording .depth-4 { margin-left: 96px; }
-.review mark.differs { background: color-mix(in srgb, var(--attention) 24%, transparent); }
-.review form.approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 24px; padding: 16px 20px; background: var(--card); border: 1px solid var(--rule); border-radius: 12px; font: 15px/1.5 var(--ui); }
+.review mark.differs { background: color-mix(in srgb, var(--attention) 30%, transparent); box-shadow: 0 2px 0 var(--attention); }
+.review form.approve { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: var(--s4); padding: var(--s4) var(--s5); background: var(--card); border: 1px solid var(--accent); border-radius: var(--r); font: 15px/1.5 var(--ui); }
+.review form.approve p { flex-basis: 100%; margin: 0 0 var(--s2); color: var(--ink-2); font-size: 14px; }
 .review form.approve input[type="password"] { margin: 0 8px; }
 .review .problem { color: var(--attention); }
 /* The lists of amendment records and of definitions to review. */
@@ -715,7 +791,7 @@ mark.quote { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 
 /* The lawyer's additions on a card. Those with something in them read in full; the empty ones fold into one
    quiet line of what can be added, after them. */
-.additions { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; margin: 0 0 16px; }
+.additions { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 16px; margin: var(--s4) 0 0; }
 .additions > .addition { flex: 1 1 100%; }
 .additions > .addition[data-empty]:not(:has(details[open])) {
   order: 1;
@@ -734,6 +810,7 @@ mark.quote { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 
 /* What can be added to a card is secondary: smaller, quieter buttons. */
 .additions summary.button { min-height: 28px; padding: 0 10px; font-size: 13px; font-weight: 400; color: var(--muted); }
+.additions > .addition[data-empty]:not(:has(details[open])) summary.button { padding: 0; border-color: transparent; background: none; }
 
 .also-read ul { margin: 4px 0; padding-left: 20px; }
 .also-read a { color: var(--accent); }
@@ -775,7 +852,7 @@ pre.draft { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; b
    choice or for something the tool checked. */
 .suggestions, main > p.suggestions-waiting { font: 15px/1.5 var(--ui); }
 .suggestions {
-  margin: 0 0 16px;
+  margin: var(--s4) 0 0;
   padding: 8px 12px;
   border-left: 2px dashed var(--agents);
   border-radius: 0 6px 6px 0;
@@ -812,7 +889,7 @@ main > p.suggestions-waiting a { color: var(--accent); }
    ochre with a solid rule (a suggestion's is dashed), never in a defined term's marking. */
 .agents-reading { font: 15px/1.5 var(--ui); }
 div.agents-reading {
-  margin: 0 0 16px;
+  margin: var(--s4) 0 0;
   padding: 8px 12px;
   border-left: 2px solid var(--agents);
   border-radius: 0 6px 6px 0;
@@ -827,7 +904,7 @@ div.agents-reading {
 .agents-reading form.dismiss-reading { display: inline; margin-left: 8px; }
 .concept-page .description { font-size: 16px; }
 /* The terms page (issue #162): each term with its provision, its definition or governing words, and where it is used. */
-.rail .rail-body > a.button { display: inline-flex; margin: 4px 8px; padding: 0 10px; font-weight: 400; }
+.rail .rail-body > a.button { display: inline-flex; margin: 0 8px var(--s3); padding: 0 10px; font-weight: 400; }
 .terms-page ul { list-style: none; padding-left: 0; }
 .terms-page li.term { margin: 0 0 16px; }
 .terms-page li.term > .term { font-weight: 600; }
@@ -861,7 +938,7 @@ details.governed .governed-by { color: var(--muted); }
 details.governed .governed-by a { color: var(--accent); }
 details.governed .governing-words { margin: 4px 0 8px; padding-left: 12px; border-left: 2px dashed var(--agents); font: 15px/1.55 var(--print); }
 details.governed .governing-title { font-weight: 600; }
-.mentioned-in { margin: 0 0 16px; font: 15px/1.5 var(--ui); color: var(--ink-2); border-left: 2px dashed var(--agents); padding-left: 8px; }
+.mentioned-in { margin: var(--s4) 0 0; font: 15px/1.5 var(--ui); color: var(--ink-2); border-left: 2px dashed var(--agents); padding-left: 8px; }
 .mentioned-in ul { margin: 0; padding-left: 20px; }
 .mentioned-in a { color: var(--accent); }
 
@@ -881,7 +958,7 @@ details.definition { margin: 4px 0; }
 .side-panel-following details.definition > summary::-webkit-details-marker { display: none; }
 .side-panel-following details.definition .term { display: block; font: 600 15px/1.4 var(--ui); }
 .side-panel-following details.definition .defined-in { display: block; font-size: 12px; }
-.side-panel-following details.definition .definition-words { margin: 8px 0 0; padding-left: 0; border-left: 0; font-size: 15px; color: var(--ink-2); }
+.side-panel-following details.definition .definition-words { margin: 8px 0 0; padding-left: 0; border-left: 0; font-size: 16px; line-height: 1.6; color: var(--ink); }
 details.definition .term { font-weight: 600; color: var(--ink); }
 details.definition .defined-in { color: var(--muted); }
 details.definition .defined-in a { color: var(--accent); }
@@ -902,53 +979,81 @@ details.definition .definition-words > div.depth-4 { margin-left: 64px; }
 
 /* With room beside the page, the script shows the panel of the provision in focus there, and the cards' own panels are hidden. */
 /* The page sits between the chapters sidebar and the panel (24.5rem), centred in the room left. */
-body.panel-follows main { margin-right: 24.5rem; }
+body.panel-follows main { margin-right: var(--margin); }
 body.panel-follows aside.side-panel { display: none; }
 .side-panel-following {
   position: fixed;
-  top: calc(var(--bar) + var(--s4));
-  right: 20px;
-  bottom: calc(var(--foot) + var(--s4));
-  width: 22rem;
+  top: var(--bar);
+  right: 0;
+  bottom: var(--foot);
+  width: var(--margin);
   overflow-y: auto;
-  padding: 16px 20px;
-  background: var(--card);
-  border: 1px solid var(--rule);
-  border-radius: var(--r-lg);
-  box-shadow: var(--shadow);
+  padding: var(--s6) var(--s5);
+  border-left: 1px solid var(--rule);
   font: 15px/1.5 var(--ui);
 }
-.side-panel-following .panel-for { margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); font: 600 15px/1.4 var(--print); color: var(--ink); }
+.side-panel-following .panel-for { margin: 0 0 var(--s4); padding-left: var(--s3); border-left: 2px solid var(--accent); font: 600 17px/1.4 var(--print); color: var(--ink); }
 
-/* The review page for a definition (issue #88): every heading with its PDF page on request, every line set aside. */
-.definition-review section { margin: 0 0 var(--s4); padding: var(--s5); background: var(--card); border: 1px solid var(--rule); border-radius: var(--r-lg); box-shadow: var(--shadow); }
+/* The review page for a definition (issue #88): as wide as the window. Its sections' names stay at the left;
+   each section keeps to a reading measure but the page check, where a PDF page and its reading need the room. */
+main:has(> .definition-review) { max-width: none; padding-inline: var(--s6); }
+.definition-review > * { max-width: 54rem; }
+.definition-review > .page-check { max-width: none; }
+@media (min-width: 64rem) {
+  .definition-review { display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: var(--s6); }
+  .definition-review > * { grid-column: 2; }
+  .definition-review > .review-steps { grid-column: 1; grid-row: 1 / span 20; align-self: start; position: sticky; top: calc(var(--bar) + var(--s5)); }
+}
+.review-steps ol { list-style: none; margin: 0 0 var(--s5); padding: 0; font: 14px/1.4 var(--ui); }
+.review-steps li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); }
+.review-steps a { flex: 1; padding: 6px var(--s2); border-radius: 6px; color: var(--ink-2); text-decoration: none; }
+.review-steps a:hover { background: var(--hover); color: var(--ink); }
+.review-steps .count { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.review-steps .count.attention { color: var(--attention); font-weight: 600; }
+.definition-review section { margin: 0; padding: var(--s5) 0; border-top: 1px solid var(--rule); scroll-margin-top: var(--bar); }
 .definition-review section > :last-child { margin-bottom: 0; }
-.definition-review section > h2 { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s2); font-size: 17px; }
+.definition-review section > h2 { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s2); font-size: 19px; }
 .definition-review h3 { font: 600 15px/1.4 var(--ui); }
-.definition-review .not-library, .definition-review .label { font: 15px/1.5 var(--ui); color: var(--muted); }
-.definition-review ol.headings { list-style: none; padding-left: 0; }
-.definition-review li.heading { margin: 4px 0; }
-.definition-review li.heading.depth-1 { margin-left: 28px; }
-.definition-review li.heading.depth-2 { margin-left: 56px; }
-.definition-review li.heading.depth-3 { margin-left: 84px; }
-.definition-review li.heading.depth-4 { margin-left: 112px; }
-.definition-review li.heading details { display: inline; font: 14px/1.4 var(--ui); color: var(--muted); }
-.definition-review li.heading details[open] { display: block; }
-.definition-review li.heading img { display: block; max-width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--rule); border-radius: 4px; background: #fff; }
-.definition-review .page { font: 14px/1.4 var(--ui); color: var(--muted); }
+.definition-review .not-library, .definition-review .label { font: 14px/1.5 var(--ui); color: var(--muted); }
+/* Every heading on one line, its page at the right; an opened page shows under it at full width. */
+.definition-review ol.headings { list-style: none; padding-left: 0; font-size: 14px; }
+.definition-review li.heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s4); padding: 3px 0; border-bottom: 1px solid var(--rule); }
+.definition-review li.heading.depth-1 { padding-left: 28px; }
+.definition-review li.heading.depth-2 { padding-left: 56px; }
+.definition-review li.heading.depth-3 { padding-left: 84px; }
+.definition-review li.heading.depth-4 { padding-left: 112px; }
+.definition-review li.heading details { font: 13px/1.4 var(--ui); color: var(--muted); }
+.definition-review li.heading details > summary { list-style: none; color: var(--accent); }
+.definition-review li.heading details > summary::-webkit-details-marker { display: none; }
+.definition-review li.heading details[open] { flex-basis: 100%; }
+.definition-review li.heading img { display: block; width: 100%; height: auto; margin: 8px 0; border: 1px solid var(--rule); background: #fff; }
+.definition-review .page { font: 13px/1.4 var(--ui); color: var(--muted); }
 .definition-review ul.lines q { font-family: var(--mono); quotes: none; }
-.definition-review .flagged-page { margin: var(--s4) 0 0; padding: var(--s4); border: 1px solid var(--rule); border-radius: var(--r); background: var(--paper); }
-.definition-review .flagged-page h3 { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s3); }
-.definition-review .flagged-page .beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-.definition-review .flagged-page img { width: 100%; border: 1px solid var(--rule); border-radius: 4px; }
-.definition-review .flagged-page h4 { font: 600 14px/1.4 var(--ui); margin: 8px 0 4px; }
-.definition-review .flagged-page pre.reading { white-space: pre-wrap; font: 13px/1.5 var(--mono); overflow-x: auto; }
-.definition-review .flagged-page .machine-read { white-space: pre-wrap; font: 13px/1.4 var(--mono); color: var(--muted); border-left: 2px dashed var(--rule-strong); padding-left: 8px; }
+/* A flagged page: the PDF page large on the left, staying put; on the right what OCR saw, then the reading in the
+   law's own typeface. The button that marks it compared stays in reach at the top. */
+.definition-review .flagged-page { margin: var(--s5) 0 0; padding: 0 var(--s5) var(--s5); border: 1px solid var(--rule-strong); border-radius: var(--r); background: var(--card); scroll-margin-top: var(--bar); }
+.definition-review .flagged-page[data-compared] { border-color: var(--rule); }
+.definition-review .flagged-head { position: sticky; top: var(--bar); z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s4); padding: var(--s3) 0; background: var(--card); }
+.definition-review .flagged-head h3 { display: flex; align-items: center; gap: var(--s3); margin: 0; font-size: 17px; }
+.definition-review .flagged-head form { margin: 0; }
+.definition-review .look-for { margin: 0 0 var(--s4); padding: var(--s2) var(--s3); border-left: 3px solid var(--attention); border-radius: 0 var(--r-sm) var(--r-sm) 0; background: color-mix(in srgb, var(--attention) 8%, var(--card)); font: 14px/1.9 var(--ui); max-height: 9.5em; overflow-y: auto; }
+.definition-review .ocr-words { padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, var(--attention) 22%, transparent); font-family: var(--print); font-size: 15px; }
+.definition-review .flagged-page .beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s5); align-items: start; }
+.definition-review .flagged-page img { position: sticky; top: calc(var(--bar) + 4rem); width: 100%; height: auto; border: 1px solid var(--rule); background: #fff; }
+@media (max-width: 60rem) {
+  .definition-review .flagged-page .beside { grid-template-columns: 1fr; }
+  .definition-review .flagged-page img { position: static; }
+}
+.definition-review .flagged-page h4 { font: 600 13px/1.4 var(--ui); color: var(--muted); margin: 0 0 var(--s2); }
+/* The reading keeps the page's own lines, so each can be found on the page: small enough that a line fits. */
+.definition-review .flagged-page pre.reading { margin: 0 0 var(--s5); white-space: pre-wrap; font: 14px/1.6 var(--print); }
+.definition-review .flagged-page .machine-read { white-space: pre-wrap; font: 13px/1.5 var(--mono); color: var(--muted); border-left: 2px dashed var(--rule-strong); padding-left: 8px; }
 .definition-review .flagged-page mark.unfound { background: var(--attention); color: var(--card); }
 .definition-review .page-check .problem { color: var(--attention); }
 .definition-review .page-check .approved { color: var(--accent); }
 /* What is left to turn a body of law on (issue #173): each step a row, done or to do, under a bar of how far along it is. */
-.definition-review .checklist { border-color: var(--accent); }
+.definition-review section.checklist { margin: var(--s3) 0 var(--s5); padding: var(--s5); background: var(--card); border: 1px solid var(--accent); border-radius: var(--r-lg); }
+.definition-review section.checklist + section { border-top: 0; }
 .definition-review .checklist ol { list-style: none; padding-left: 0; font: 15px/1.6 var(--ui); }
 .definition-review .checklist li { display: flex; flex-wrap: wrap; gap: 0 var(--s2); padding: var(--s2) 0; margin: 0; border-top: 1px solid var(--rule); }
 .definition-review .checklist li.done { color: var(--muted); }
@@ -973,26 +1078,33 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
     width: var(--side);
     margin: 0;
     padding: var(--s4) var(--s3);
-    background: var(--card);
     border-right: 1px solid var(--rule);
     overflow-y: auto;
     font-size: 14px;
   }
-  /* The law is chosen in the top bar, so the sidebar keeps to the one being read. */
-  .rail:has(.current) .rail-body:not(.current) { display: none; }
-  .rail .rail-body > a:first-child { padding: 0 var(--s2) var(--s2); color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+  /* The law is chosen in the top bar and named at the head of its text, so the sidebar is its contents only. */
+  .rail:has(.current) .rail-body:not(.current), .rail .rail-body.current > a:first-child { display: none; }
   .rail .name { font-size: 13px; }
   .rail ol a { padding: 6px var(--s2); }
-  main:has(> .rail) { max-width: none; margin: 0 0 0 var(--side); padding-inline: max(var(--s5), calc((100vw - var(--side) - 46rem) / 2)); }
-  body.panel-follows main:has(> .rail) { padding-inline: max(var(--s5), calc((100vw - var(--side) - 24.5rem - 46rem) / 2)); }
+  main:has(> .rail) { max-width: none; margin: 0 0 0 var(--side); padding-inline: var(--s6); }
+  main:has(> .rail) > :not(.rail) { max-width: var(--measure); margin-inline: auto; }
+  body.panel-follows main:has(> .rail) { margin-right: var(--margin); }
   .provision, .rule-group, h2.structure, .text p[id] { scroll-margin-top: calc(var(--bar) + var(--s4)); }
+}
+
+/* Below the wide shell the bar scrolls away with the page, so the words keep the screen; the contents sit in a
+   short box of their own above the text. */
+@media (max-width: 63.99rem) {
+  .masthead { position: static; }
+  .provision, .rule-group, h2.structure, .text p[id] { scroll-margin-top: var(--s4); }
+  .rail { max-height: 14rem; overflow-y: auto; padding: var(--s2); border: 1px solid var(--rule); border-radius: var(--r); }
 }
 
 @media (max-width: 40rem) {
   .masthead { padding: 8px 16px; }
+  .masthead form.search { flex-wrap: wrap; }
   .masthead form.jump { margin-left: 0; }
   main { padding: 24px 12px 64px; }
-  .provision { padding: 16px; }
   .text { font-size: 17px; }
 }
 

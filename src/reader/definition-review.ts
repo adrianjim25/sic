@@ -86,6 +86,7 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
   const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${servedChip(body?.served === true)}</div>
 <p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>`;
   const sections = [
+    renderSteps(review, pageCheck),
     head,
     ...(checklist ? [checklist.section] : []),
     renderTrial(review),
@@ -100,6 +101,31 @@ export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCh
     renderSigning(review),
   ];
   return renderPage(`Review the definition of ${body?.title ?? shortName}`, `<div class="definition-review">\n${sections.join("\n")}\n</div>`, registers, "", "", { ...masthead, review: true });
+}
+
+/**
+ * The page's own contents, beside its sections: each section by name, with how much it holds, and what in it
+ * still asks for the lawyer in the attention colour. The page is long; this is how the lawyer moves through it.
+ */
+function renderSteps({ trial }: DefinitionUnderReview, pageCheck: PageCheckOnPage): string {
+  const report = trial.report;
+  const state = pageCheck.kind === "state" ? pageCheck.state : undefined;
+  const toCompare = state?.kind === "finished" ? state.flagged.filter(({ page }) => !state.compared.has(page)).length : 0;
+  const toCheck = (report?.spacingFixes ?? []).length + (report?.footnoteMarkers ?? []).length + (report?.readAsText ?? []).length + (report?.skippedLabels ?? []).length;
+  const count = (n: number | undefined) => (n === undefined || n === 0 ? "" : ` <span class="count">${n}</span>`);
+  const items = [
+    `<a href="#trial">Trial build</a>${trial.passed ? "" : ` <span class="count attention">failed</span>`}`,
+    `<a href="#headings">Headings found</a>${count(report?.headings?.length)}`,
+    `<a href="#set-aside">Lines set aside</a>${count((report?.setAside ?? []).reduce((sum, { taken }) => sum + taken.length, 0))}`,
+    `<a href="#notes">Notes and front matter</a>`,
+    `<a href="#page-check">Page check</a>${toCompare > 0 ? ` <span class="count attention">${toCompare} to compare</span>` : state?.kind === "running" ? ` <span class="count">reading</span>` : ""}`,
+    `<a href="#to-check">To check against the PDF</a>${count(toCheck)}`,
+    `<a href="#outside">Outside references</a>`,
+    `<a href="#fingerprints">What was reviewed</a>`,
+    `<a href="#register">The register</a>`,
+    `<a href="#signing">Sign</a>`,
+  ];
+  return `<nav class="review-steps" aria-label="Sections of this review">\n<ol>\n${items.map((item) => `<li>${item}</li>`).join("\n")}\n</ol>\n</nav>`;
 }
 
 /**
@@ -176,7 +202,7 @@ ${offeredBecause.map((reason) => `<li>${escapeHtml(reason)}</li>`).join("\n")}
 
 function renderHeadings({ shortName, trial, baseText }: DefinitionUnderReview): string {
   const headings = trial.report?.headings;
-  if (headings === undefined) return `<section class="headings">\n<h2>Headings found</h2>\n<p class="problem">The split did not run, so no heading was found.</p>\n</section>`;
+  if (headings === undefined) return `<section class="headings" id="headings">\n<h2>Headings found</h2>\n<p class="problem">The split did not run, so no heading was found.</p>\n</section>`;
   const pdf = baseText?.isPdf ? baseText : undefined;
   const note = pdf
     ? "Every structure heading, rule group and provision heading the split found, in order. Open a page to see it beside the heading, rendered from the signed PDF."
@@ -187,7 +213,7 @@ function renderHeadings({ shortName, trial, baseText }: DefinitionUnderReview): 
       : `<span class="page">page ${heading.page}</span>`;
     return `<li class="heading depth-${Math.min(heading.depth, 4)}" data-kind="${escapeHtml(heading.kind)}" data-page="${heading.page}"><span class="name">${escapeHtml(describeHeading(heading))}</span> ${page}</li>`;
   };
-  return `<section class="headings">
+  return `<section class="headings" id="headings">
 <h2>Headings found</h2>
 ${more(`${headings.length === 1 ? "1 heading" : `${headings.length} headings`}, in order, each with its page.`, `<p>${note}</p>`)}
 <ol class="headings">
@@ -209,7 +235,7 @@ function renderSetAside(report: BaseTextReport | undefined): string {
 ${taken.length === 0 ? "" : `<ul class="lines">\n${taken.map(({ page, line, words }) => `<li>Page ${page}, line ${line}: <q>${escapeHtml(words)}</q></li>`).join("\n")}\n</ul>`}
 </article>`,
   );
-  return `<section class="set-aside">
+  return `<section class="set-aside" id="set-aside">
 <h2>Lines set aside</h2>
 ${more("Lines a declared rule left out of the text. Read each one.", `<p>Every line a declared rule set aside, in full, under the rule that took it. These lines are in neither reading, so the mechanical check cannot see a word of the law among them: read each one.</p>`)}
 ${rules.length === 0 ? `<p class="nothing-found">No declared rule sets lines aside.</p>` : groups.join("\n")}
@@ -222,7 +248,7 @@ function renderNotes({ trial }: DefinitionUnderReview): string {
   const whole = body
     ? `${list("Front matter", body.frontMatter)}\n${list("Compiler's notes set aside by whole lines", body.compilersNotes)}`
     : `<p class="problem">The front matter and the compiler's notes set aside by whole lines are shown once the trial build passes. Their lines are under "Lines set aside".</p>`;
-  return `<section class="notes">
+  return `<section class="notes" id="notes">
 <h2>The compiler's notes and the front matter</h2>
 <p>In full: none of them is part of a provision's words.</p>
 ${whole}
@@ -278,8 +304,23 @@ function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: strin
   const mark = compared
     ? ""
     : `<form method="post" action="${escapeHtml(pageComparedPathOf(shortName))}"><input type="hidden" name="pdf" value="${escapeHtml(pdf.sha256)}"><input type="hidden" name="page" value="${page}"><button type="submit">I have compared page ${page}</button></form>`;
+  // The marked words, run together where they follow one another, so the lawyer knows what to look for on the page.
+  const phrases: string[] = [];
+  let running = false;
+  for (const { text, unfound } of machineRead) {
+    if (unfound && running) phrases[phrases.length - 1] += ` ${text}`;
+    else if (unfound) phrases.push(text);
+    if (unfound || text.trim() !== "") running = unfound;
+  }
+  const lookFor =
+    whole || phrases.length === 0
+      ? ""
+      : `\n<p class="look-for">Look for: ${phrases.map((phrase) => `<span class="ocr-words">${escapeHtml(phrase)}</span>`).join(" ")}</p>`;
   return `<article class="flagged-page" id="${flaggedPageAnchorOf(page)}" data-page="${page}"${compared ? " data-compared" : ""}>
+<div class="flagged-head">
 <h3>Page ${page} ${compared ? `<span class="chip served">Compared</span>` : `<span class="chip flagged">Flagged</span>`}</h3>
+${mark}
+</div>${lookFor}
 <div class="beside">
 <img loading="lazy" src="${escapeHtml(pageImagePathOf(shortName, pdf.sha256, page))}" alt="Page ${page} of ${escapeHtml(pdf.file)}">
 <div>
@@ -290,12 +331,11 @@ ${why}
 <div class="machine-read">${words}</div>
 </div>
 </div>
-${mark}
 </article>`;
 }
 
 function renderToCheck(report: BaseTextReport | undefined): string {
-  return `<section class="to-check">
+  return `<section class="to-check" id="to-check">
 <h2>To check against the PDF</h2>
 ${list("Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`))}
 ${list("Footnote markers dropped", (report?.footnoteMarkers ?? []).map(({ page, printed, marker }) => `Page ${page}: "${marker}" dropped from "${printed}"`))}
@@ -311,7 +351,7 @@ function renderOutside({ trial, outside }: DefinitionUnderReview): string {
     : outside.length === 0
       ? `<p class="nothing-found">None.</p>`
       : `<ul class="outside">\n${outside.map(({ body, count }) => `<li data-body="${escapeHtml(body)}">${escapeHtml(body)}: ${count === 1 ? "1 reference" : `${count} references`}</li>`).join("\n")}\n</ul>`;
-  return `<section class="outside">
+  return `<section class="outside" id="outside">
 <h2>Bodies of law the Library does not hold</h2>
 <p>References to them, counted by body of law: what this body of law leans on.</p>
 ${content}
@@ -319,7 +359,7 @@ ${content}
 }
 
 function renderFingerprints({ definitionSha256, baseText }: DefinitionUnderReview): string {
-  return `<section class="fingerprints">
+  return `<section class="fingerprints" id="fingerprints">
 <h2>What was reviewed</h2>
 <dl>
 <dt>Definition</dt><dd>${definitionSha256 === undefined ? "could not be read" : `definition.json, SHA-256 fingerprint <code>${escapeHtml(definitionSha256)}</code>`}</dd>
@@ -372,14 +412,14 @@ export function renderSigningAnswer(shortName: string, outcome: { signed: boolea
 }
 
 function renderRegister({ register: toSign }: DefinitionUnderReview): string {
-  if (toSign.kind === "problem") return `<section class="register">\n<h2>The amendment register as it will be signed</h2>\n<p class="problem">${escapeHtml(toSign.problem)}</p>\n</section>`;
+  if (toSign.kind === "problem") return `<section class="register" id="register">\n<h2>The amendment register as it will be signed</h2>\n<p class="problem">${escapeHtml(toSign.problem)}</p>\n</section>`;
   const { register, language, problem } = toSign;
   const base = register.baseTexts[language];
   const laws = register.laws.map((law) => {
     const { touches, link } = describeLaw(law, language);
     return `<li>${escapeHtml(touches)}<br><a href="${escapeHtml(link)}" rel="noreferrer">${escapeHtml(link)}</a></li>`;
   });
-  return `<section class="register">
+  return `<section class="register" id="register">
 <h2>The amendment register as it will be signed</h2>
 ${problem === undefined ? "" : `<p class="problem">${escapeHtml(problem)}</p>`}
 <dl>

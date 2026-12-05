@@ -58,7 +58,10 @@ document.addEventListener(
   "toggle",
   (event) => {
     const details = event.target;
-    if (!(details instanceof HTMLDetailsElement) || !details.open || !details.classList.contains("official-page")) return;
+    if (!(details instanceof HTMLDetailsElement) || !details.classList.contains("official-page")) return;
+    // The page opens in a pane beside the words, which moves them: its provision is brought back to the reading line.
+    details.closest("article.provision")?.scrollIntoView({ block: "start" });
+    if (!details.open) return;
     for (const image of details.querySelectorAll("img[data-src]")) loadPage(image);
   },
   true,
@@ -141,7 +144,9 @@ function typing(element) {
 document.addEventListener("keydown", (event) => {
   if (event.ctrlKey || event.altKey || event.metaKey || typing(event.target)) return;
   const box = { g: "form.jump input", "/": "form.search input" }[event.key];
-  if (event.key === "j") move(1);
+  const page = document.querySelector("details.official-page[open]");
+  if (event.key === "Escape" && page) page.open = false;
+  else if (event.key === "j") move(1);
   else if (event.key === "k") move(-1);
   else if (box) document.querySelector(box)?.focus();
   else return;
@@ -221,18 +226,78 @@ function cardInFocus() {
 /** Shows a card's own panel in #side-panel. */
 function follow(card) {
   if (!sidePanel || card === following) return;
+  following?.classList.remove("in-focus");
   following = card;
+  card?.classList.add("in-focus");
+  markInRail(card);
   const own = card?.querySelector(":scope > aside.side-panel");
   sidePanel.replaceChildren(...(own ? [...own.childNodes].map((node) => node.cloneNode(true)) : []));
   for (const definition of sidePanel.querySelectorAll("details.definition")) definition.open = true;
 }
+
+// The rail's contents (the chapters, from the page itself) gain each chapter's provisions, listed under the
+// chapter being read only, and mark where the lawyer is. A body of law with no chapters lists its provisions.
+const railContents = document.querySelector(".rail .rail-body.current");
+const railLinkOf = new Map();
+let railChapter = null;
+let railCard = null;
+
+function listProvisionsInRail() {
+  if (!railContents) return;
+  const chapterLinks = new Map([...railContents.querySelectorAll("ol a[href^='#']")].map((a) => [decodeURIComponent(a.hash.slice(1)), a]));
+  let list = null;
+  for (const element of document.querySelectorAll("h2.structure[id], article.provision")) {
+    const chapter = chapterLinks.get(element.id);
+    if (element.matches("h2") && !chapter) continue;
+    if (chapter || !list) {
+      list = document.createElement("ul");
+      list.className = "rail-provisions";
+      // With chapters, only the one being read shows its provisions.
+      list.hidden = chapterLinks.size > 0;
+      if (chapter) chapter.after(list);
+      else railContents.append(list);
+      if (chapter) continue;
+    }
+    const link = document.createElement("a");
+    link.href = `#${encodeURIComponent(element.id)}`;
+    const number = document.createElement("span");
+    number.className = "number";
+    number.textContent = element.dataset.address?.replace(/^\S+ /, "") ?? "";
+    link.append(number, element.querySelector("h3 .title")?.textContent ?? "");
+    const item = document.createElement("li");
+    item.append(link);
+    list.append(item);
+    railLinkOf.set(element, link);
+  }
+}
+
+/** Marks the card being read in the rail, and opens its chapter's list. */
+function markInRail(card) {
+  if (card === railCard) return;
+  railCard = card;
+  for (const marked of railContents?.querySelectorAll("[aria-current]") ?? []) marked.removeAttribute("aria-current");
+  // A rule group stands just before its first member.
+  const link = railLinkOf.get(card) ?? railLinkOf.get(card?.nextElementSibling);
+  if (!link) return;
+  link.setAttribute("aria-current", "location");
+  const list = link.closest("ul.rail-provisions");
+  if (railChapter && railChapter !== list) railChapter.hidden = true;
+  railChapter = list;
+  list.hidden = false;
+  if (list.previousElementSibling?.matches("ol a")) list.previousElementSibling.setAttribute("aria-current", "location");
+  link.scrollIntoView({ block: "nearest" });
+}
+listProvisionsInRail();
 
 function placePanel() {
   if (!sidePanel) return;
   const beside = roomForPanel.matches;
   document.body.classList.toggle("panel-follows", beside);
   sidePanel.hidden = !beside;
-  if (!beside) return;
+  if (!beside) {
+    markInRail(cardInFocus());
+    return;
+  }
   const onScreen = (card) => {
     const { top, bottom } = card.getBoundingClientRect();
     return bottom > readingLine(card) && top < innerHeight;
