@@ -14,8 +14,8 @@ import { join, relative, resolve, sep } from "node:path";
 import { BODIES_FOLDER, type LibraryBuild } from "./build.ts";
 import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
-import { checkRegister } from "./register.ts";
-import { isShortName, listRecords, readForReview } from "./review.ts";
+import { checkRegister, languagesOf } from "./register.ts";
+import { isShortName, listRecords, readForReview, type RecordUnderReview } from "./review.ts";
 import { registersOf } from "./served.ts";
 import { sha256Of, signatureFileOf } from "./signed-base-text.ts";
 import { readWatchFile } from "./watch.ts";
@@ -95,12 +95,14 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
 
   // The laws each register enters, as its file now verifies.
   const key = await readVerificationKey(libraryDir);
-  const registered = new Map<string, Set<string>>();
+  const registered = new Map<string, { law: string; inBaseText: boolean }[]>();
   for (const shortName of titles.keys()) {
     const verdict = await checkRegister(key, libraryDir, shortName);
-    registered.set(shortName, new Set(verdict.kind === "verified" ? verdict.register.laws.map((l) => l.law) : []));
+    if (verdict.kind !== "verified") continue;
+    const [language] = languagesOf(verdict.register);
+    registered.set(shortName, verdict.register.laws.map((l) => ({ law: l.law, inBaseText: language !== undefined && l.includedInBaseText[language] === true })));
   }
-  const inRegister = (shortName: string, law: string) => registered.get(shortName)?.has(law) === true;
+  const inRegister = (shortName: string, law: string) => registered.get(shortName)?.some((l) => l.law === law) === true;
 
   // Amendment records: each waits for approval, for the register, or is in force.
   const recorded = new Set<string>();
@@ -114,22 +116,11 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     }
     const { record } = review;
     recorded.add(`${named.shortName}\n${record.law}`);
-    const item = (state: ItemState, says: string): InboxItem => ({ state, title: record.law, body: titleOf(named.shortName), says, actions: [{ kind: "open", href, label: "Open the record" }], details: [`${named.shortName}/${named.name}.json`] });
-    const waiting = review.operations.filter((o) => o.approvedOn === undefined).length;
-    if (review.scan.kind !== "matches") inbox.problems.push(item("Problem", "The law's scan beside this record is missing or is not the one the record names, so it cannot be read or approved."));
-    else if (waiting > 0) inbox.needsYou.push(item("Needs you", `Read the draft against the law's scan and approve it: ${waiting === 1 ? "1 change waits" : `${waiting} changes wait`} for your approval.`));
-    else if (!review.inRegister) inbox.needsYou.push(item("Needs you", "Approved, but the law is not in the amendment register, so nothing in it applies until it is entered there and the register is signed."));
-    else {
-      // In force only once the build this tool serves has applied it; what that build refused is a problem.
-      const report = build.checkReport.bodiesOfLaw.find((b) => b.shortName === named.shortName);
-      const refused = [...(report?.problem === undefined ? [] : [report.problem]), ...(report?.amendments?.problems ?? [])].filter((p) => names(p, record.law));
-      const applied = report?.amendments?.applied.some((a) => a.law === record.law) === true;
-      if (refused.length > 0) {
-        inbox.problems.push({ ...item("Problem", "Approved and in the amendment register, but when the tool started it did not apply this law. Open Details for why. Once it is mended, restart the tool (Ctrl+C, then npm start)."), details: [`${named.shortName}/${named.name}.json`, ...refused] });
-      } else if (applied) inbox.done.push(item("In force", "Approved, in the amendment register, and served."));
-      else inbox.needsYou.push(item("Needs you", "Approved and in the amendment register, but not served yet. Restart the tool (Ctrl+C, then npm start) to apply it."));
-    }
+    const standing = standingOf(review, build);
+    const item: InboxItem = { ...standing, title: record.law, body: titleOf(named.shortName), actions: [{ kind: "open", href, label: "Open the record" }], details: [`${named.shortName}/${named.name}.json`, ...standing.details] };
+    (standing.state === "Problem" ? inbox.problems : standing.state === "In force" ? inbox.done : inbox.needsYou).push(item);
   }
+  const unreadable = new Set(inbox.problems.filter((p) => p.title === "An amendment record that cannot be read").map((p) => p.body));
 
   // The watch: laws that passed and are not prepared, bills whose stage it cannot tell, notices to follow or dismiss, and bills on their way.
   for (const shortName of titles.keys()) {
@@ -228,8 +219,23 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     const href = `/definition-review/${shortName}`;
     if (served.has(shortName)) {
       inbox.done.push({ state: "In force", title, says: "Served.", actions: [{ kind: "open", href, label: "Open its review page" }], details: [] });
-      for (const law of registered.get(shortName) ?? []) {
-        if (!recorded.has(`${shortName}\n${law}`)) inbox.done.push({ state: "In force", title: law, body: title, says: "In the amendment register.", actions: [], details: [] });
+      // A law the register enters is in force only when the base text already holds it; any other is served only
+      // from its approved record, which the record's own item follows.
+      for (const { law, inBaseText } of registered.get(shortName) ?? []) {
+        if (recorded.has(`${shortName}\n${law}`)) continue;
+        if (inBaseText) inbox.done.push({ state: "In force", title: law, body: title, says: "In the amendment register, and already in the base text.", actions: [], details: [] });
+        else if (unreadable.has(title)) {
+          inbox.problems.push({ state: "Problem", title: law, body: title, says: "In the amendment register, but not served: no record of it can be read, and a record of this body of law cannot be read. It may be this law's: open Details of that record's problem.", actions: [], details: [] });
+        } else {
+          inbox.needsYou.push({
+            state: "Needs you",
+            title: law,
+            body: title,
+            says: `Not prepared yet. ${law} is in the amendment register but has no record, so its changes are not served. Copy the request and give it to the agent, which drafts the record for you to approve.`,
+            actions: [{ kind: "copy", label: "Copy the request for the agent", text: requestFor(law, undefined, title, shortName, undefined) }],
+            details: [],
+          });
+        }
       }
     } else {
       inbox.needsYou.push({ state: "Needs you", title, says: "A new body of law waiting to be turned on: check it and sign its amendment register.", actions: [{ kind: "open", href, label: "Check it and sign" }], details: [] });
@@ -238,15 +244,38 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
   return inbox;
 }
 
+/** Where a record stands: one calculation for the Review inbox and the record's own review page, fed with what the running build applied and refused. */
+export interface Standing {
+  state: ItemState;
+  says: string;
+  /** The build's own words, when it refused the law. */
+  details: string[];
+}
+
+export function standingOf(review: RecordUnderReview, build: LibraryBuild): Standing {
+  const waiting = review.operations.filter((o) => o.approvedOn === undefined).length;
+  const law = review.record.law;
+  const stand = (state: ItemState, says: string, details: string[] = []): Standing => ({ state, says, details });
+  if (review.scan.kind !== "matches") return stand("Problem", "The law's scan beside this record is missing or is not the one the record names, so it cannot be read or approved.");
+  if (waiting > 0) return stand("Needs you", `Read each wording against the law's scan and approve it: ${waiting === review.operations.length ? "" : `${waiting} of ${review.operations.length} `}${waiting === 1 ? "change waits" : "changes wait"} for your approval.`);
+  if (!review.inRegister) return stand("Needs you", "Approved, but the law is not in the amendment register, so nothing in it applies until it is entered there and the register is signed.");
+  // In force only once the build this tool serves has applied it; what that build refused is a problem.
+  const report = build.checkReport.bodiesOfLaw.find((b) => b.shortName === review.shortName);
+  const refused = [...(report?.problem === undefined ? [] : [report.problem]), ...(report?.amendments?.problems ?? [])].filter((p) => names(p, law));
+  if (refused.length > 0) return stand("Problem", "Approved and in the amendment register, but when the tool started it did not apply this law. Open Details for why. Once it is mended, restart the tool (Ctrl+C, then npm start).", refused);
+  if (report?.amendments?.applied.some((a) => a.law === law) === true) return stand("In force", "Approved, in the amendment register, and served. Nothing here waits for you.");
+  return stand("Needs you", "Approved and in the amendment register, but not served yet. Restart the tool (Ctrl+C, then npm start) to apply it.");
+}
+
 /** Whether a message names this law, and not another whose name begins the same: "Ley 3-2026", not "Ley 3-20261". */
 function names(message: string, law: string): boolean {
   return new RegExp(`(^|[^\\p{L}\\p{N}-])${law.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}-])`, "u").test(message);
 }
 
 /** The request the lawyer gives the agent for a law that passed and is not prepared yet. */
-function requestFor(law: string, bill: string, body: string, shortName: string, page: string | undefined): string {
+function requestFor(law: string, bill: string | undefined, body: string, shortName: string, page: string | undefined): string {
   return [
-    `Prepare the amendment record for ${law} (${bill}), which amends the ${body} (${shortName}).`,
+    `Prepare the amendment record for ${law}${bill === undefined ? "" : ` (${bill})`}, which amends the ${body} (${shortName}).`,
     `Follow docs/agents/prepare-an-amendment.md.${page ? ` Its page on the legislature's site: ${page}` : ""}`,
   ].join(" ");
 }

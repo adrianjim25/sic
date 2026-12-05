@@ -13,7 +13,7 @@ import { calendarDate } from "../../src/library/calendar.ts";
 import { readVerificationKey } from "../../src/library/keys.ts";
 import { checkRegister } from "../../src/library/register.ts";
 import { checkSignedBaseText } from "../../src/library/signed-base-text.ts";
-import { addLaw3Record, approveLaw3, approvalOf, COMPILATION_WORDING, enterLaw3Of2026, LAW_3_WORDING, recordOf } from "../fixtures/amendments.ts";
+import { addLaw3Record, amendmentsFolder, approveLaw3, approvalOf, COMPILATION_WORDING, enterLaw, enterLaw3Of2026, LAW_3_WORDING, recordOf } from "../fixtures/amendments.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { legislatureStandIn } from "../fixtures/legislature.ts";
 import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
@@ -410,10 +410,13 @@ test("an approval made in the browser is not In force until the build applies it
   assert.ok(waiting, "approved but not yet applied still needs the lawyer");
   assert.match(visibleText(waiting), /not served yet\. Restart the tool/);
   assert.equal(itemTitled(itemsIn(await page(running, "/review"), "done-fold"), "Ley 3-2026"), undefined);
+  // The record's own page says the same, from the same calculation.
+  assert.equal(standingOnRecordPage(await page(running, "/review/huertos/ley-3-2026")), "Needs you Approved and in the amendment register, but not served yet. Restart the tool (Ctrl+C, then npm start) to apply it.");
   await running.stop();
 
   const restarted = await tool(t, library);
   assert.ok(itemTitled(itemsIn(await page(restarted, "/review"), "done-fold"), "Ley 3-2026"), "applied at start, it is in force");
+  assert.equal(standingOnRecordPage(await page(restarted, "/review/huertos/ley-3-2026")), "In force Approved, in the amendment register, and served. Nothing here waits for you.");
   await restarted.stop();
 
   // A second record of the same law, approved too: the build applies neither, and says so.
@@ -423,6 +426,39 @@ test("an approval made in the browser is not In force until the build applies it
   const problems = itemsIn(await page(refused, "/review"), "problems").filter((item) => item.includes("<strong>Ley 3-2026</strong>"));
   assert.equal(problems.length, 2, "each record of the law is a problem");
   assert.match(visibleText(problems[0]), /did not apply this law.*has more than one amendment record/);
+  const recordPage = await page(refused, "/review/huertos/ley-3-2026");
+  assert.match(standingOnRecordPage(recordPage), /^Problem Approved and in the amendment register, but when the tool started it did not apply this law\./);
+  assert.match(visibleText(recordPage), /has more than one amendment record/, "the page gives the build's reason, under Details");
+});
+
+/** The state and what it says, at the top of a record's review page. */
+function standingOnRecordPage(html: string): string {
+  return visibleText(/<section class="draft">[\s\S]*?<p class="summary-line">([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "");
+}
+
+test("a law in the signed register and not in the base text is In force only once a record of it is applied: with no record it is not prepared yet, and with a record that cannot be read it is a problem", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw(library, "Ley 8-2026", [{ operation: "replace", identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" }]);
+  const running = await tool(t, library);
+
+  const inbox = await page(running, "/review");
+  assert.equal(itemTitled(itemsIn(inbox, "done-fold"), "Ley 8-2026"), undefined, "it is not in force");
+  const item = itemTitled(itemsIn(inbox, "needs-you"), "Ley 8-2026");
+  assert.ok(item, inbox);
+  assert.match(visibleText(item), /^Needs you Ley 8-2026 .* Not prepared yet\./);
+  assert.match(item, /class="copy-request" data-copy="Prepare the amendment record for Ley 8-2026, which amends/);
+  // A law the base text already holds is in force as it was.
+  assert.ok(itemTitled(itemsIn(inbox, "done-fold"), "Ley 12-2024"));
+  await running.stop();
+
+  await mkdir(amendmentsFolder(library), { recursive: true });
+  await writeFile(recordOf(library, "ley-8-2026"), "{ not a record");
+  const again = await tool(t, library);
+  const later = await page(again, "/review");
+  assert.equal(itemTitled(itemsIn(later, "done-fold"), "Ley 8-2026"), undefined, "it is still not in force");
+  assert.equal(itemTitled(itemsIn(later, "needs-you"), "Ley 8-2026"), undefined);
+  assert.ok(itemTitled(itemsIn(later, "problems"), "Ley 8-2026"), later);
+  assert.ok(itemTitled(itemsIn(later, "problems"), "An amendment record that cannot be read"));
 });
 
 test("a body of law whose folder is added while the tool runs is listed at once, and counted", async (t) => {

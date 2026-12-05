@@ -8,7 +8,7 @@
 import type { Paragraph } from "../library/build.ts";
 import type { RegisterLine } from "../library/served.ts";
 import type { OperationUnderReview, RecordName, RecordUnderReview } from "../library/review.ts";
-import { type Inbox, type InboxItem, type ItemState, type NextAction, waitingCount } from "../library/inbox.ts";
+import { type Inbox, type InboxItem, type ItemState, type NextAction, type Standing, waitingCount } from "../library/inbox.ts";
 import { escapeHtml, renderPage, withWaitingCount, type Masthead } from "./page.ts";
 
 export function reviewPathOf({ shortName, name }: RecordName): string {
@@ -96,6 +96,7 @@ export function renderReviewPage(
   scanPages: number,
   registers: RegisterLine[],
   masthead: Masthead,
+  standing: Standing,
   names: ReadonlyMap<string, string> = new Map(),
   before: ReadonlyMap<string, Paragraph[]> = new Map(),
 ): string {
@@ -112,6 +113,7 @@ export function renderReviewPage(
   }
   if (review.approvalProblems.length > 0) notes.push({ says: "Some approvals beside the record could not be used.", details: review.approvalProblems });
   if (review.skipped.length > 0) notes.push({ says: `${review.skipped.length === 1 ? "1 change" : `${review.skipped.length} changes`} in the record cannot be approved here.`, details: review.skipped.map((skip) => `Not approved here: ${skip}`) });
+  if (standing.details.length > 0) notes.push({ says: "The tool did not apply this law when it started.", details: standing.details });
   if (review.secondDraftProblem !== undefined) notes.push({ says: "The second draft beside the record could not be shown.", details: [review.secondDraftProblem] });
 
   const canApprove = review.scan.kind === "matches" && review.operations.length > 0;
@@ -124,21 +126,13 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
 </form>`
     : "";
 
-  const waiting = review.operations.filter((o) => o.approvedOn === undefined).length;
-  const state = waiting === 0 && review.inRegister ? "In force" : "Needs you";
-  const todo =
-    waiting > 0
-      ? `${waiting === review.operations.length ? "" : `${waiting} of ${review.operations.length} changes wait for approval. `}Read each wording against the scan beside it, then approve at the foot of this column.`
-      : review.inRegister
-        ? "Nothing here waits for you."
-        : "Approved. It applies once the law is entered in the amendment register and the register is signed.";
   // Where the law stands, first: until the register enters it, nothing on this page applies (issue #191, 1c).
   const register = review.inRegister
     ? ""
     : `\n<p class="not-in-register"><strong>Not in the amendment register.</strong> ${escapeHtml(record.law)} is not entered in the amendment register of ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}, so nothing on this page applies until it is.</p>`;
   const draft = `<section class="draft">
 <h2>${escapeHtml(record.law)} for ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}</h2>${register}
-<p class="summary-line">${review.operations.length === 0 ? "" : `${stateChip(state)} `}<span>${todo}</span></p>
+<p class="summary-line">${review.operations.length === 0 ? "" : `${stateChip(standing.state)} `}<span>${escapeHtml(standing.says)}</span></p>
 <details class="more"><summary>Details: the record</summary>
 <dl class="record">
 <dt>Law approved on</dt><dd><time datetime="${escapeHtml(record.lawApprovedOn)}">${escapeHtml(record.lawApprovedOn)}</time></dd>

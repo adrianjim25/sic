@@ -47,7 +47,7 @@ import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isShortName, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderInbox, renderInboxAnswer, renderReviewPage } from "./reader/review.ts";
-import { isPrepared, readInbox, receivedPdfOf, waitingCount } from "./library/inbox.ts";
+import { isPrepared, readInbox, receivedPdfOf, standingOf, waitingCount } from "./library/inbox.ts";
 import { clearEnteredNotices, dismissNotice, followNotice, stillInTheLegislature, type WatchEdit } from "./library/amendment-watch.ts";
 import { checkRegister } from "./library/register.ts";
 import { readVerificationKey } from "./library/keys.ts";
@@ -324,7 +324,7 @@ export async function serve(
         if (operation.language === held.body.baseText.language) before.set(operation.identity, held.numbered.text);
       }
     }
-    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, names, before));
+    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, standingOf(review, build), names, before));
   };
 
   // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).
