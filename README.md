@@ -89,7 +89,7 @@ Codex may say the server "may or may not require login"; it does not, so skip `c
 3. **Open the one link it gives you.** It is the law's review page. Check that the fingerprint shown beside the passphrase box is the one your agent reported. Then compare each page the page check flags (it found words on the page that the text does not have) and press **I have compared page N**. These marks are kept on this computer, so stopping the tool does not lose them.
 4. **Type your passphrase once.** It signs the PDF and the law's amendment register together. The law is in the Reader at once, and your agents can fetch, quote and search it, with no restart.
 
-The same request also handles a PDF you already hold (your agent says so and does nothing) and a law that amends a body of law you hold (it prepares the amendment for you to approve). It says plainly when a document is a bill not yet law, or a newer compilation of a law you hold, which it cannot ingest yet.
+The same request also handles a PDF you already hold (your agent says so and does nothing, or picks up where an earlier, unfinished ingestion stopped) and a law that amends a body of law you hold (it prepares the amendment for you to approve). It says plainly when a document is a bill not yet law, or a newer compilation of a law you hold, which it cannot ingest yet.
 
 To correct how a law you hold is laid out or read, ask your agent to "add a body of law" or "read a body of law" again: no new signature is needed.
 

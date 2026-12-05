@@ -61,9 +61,22 @@ find library -name '*.pdf' -exec sha256sum {} + 2>/dev/null
 
 (On an empty Library it prints nothing.)
 
-If one has the same fingerprint, the Library already holds this very file: as a base PDF, or under `amendments/` as an amending law's scan. Tell the lawyer which body of law or law it is, from its path, and stop: do nothing.
+If one has the same fingerprint, the Library already holds this very file. That does not mean it was ingested: an earlier run may have stopped after copying it, or the lawyer may have put it in by hand. Find how far it got before you decide. If several files have that fingerprint, decide by the one furthest along, a signed body of law first, and name the others to the lawyer:
 
-Otherwise read the first pages (`pdftotext -layout -enc UTF-8 -l 5 "<file>" -`) and the titles of the bodies of law the Library holds (`"title"` in each `library/bodies/*/definition.json`), and decide which of these the document is:
+- **Under `library/amendments/`**: it is an amending law's scan the Library already holds. Tell the lawyer which law it is, from its path, and stop: do nothing.
+- **A body of law's definition names it.** List which file each definition names, as a path from the tool's folder:
+
+  ```bash
+  for d in library/bodies/*/definition.json; do node -e 'const p=require("node:path"),f=process.argv[1];console.log(p.basename(p.dirname(f)), p.relative(".", p.resolve(p.dirname(f), JSON.parse(require("node:fs").readFileSync(f,"utf8")).baseText.file)))' "$d"; done
+  ```
+
+  If `library/registers/<short name>.json` exists, that body of law has been turned on: it is held. Tell the lawyer which one, and stop: do nothing. If this PDF has no `.signature.json` beside it, also tell them it replaced the PDF that body of law was signed with, which is not supported yet. If not, its preparation is unfinished or waits for the lawyer's signature: **resume it** (below), with that short name.
+- **No definition names it, and it is in `library/sources/<folder>/`**: the lawyer put it there, or a run stopped after copying it. **Resume it** (below), with `<folder>` as the short name. If `<folder>` is not a valid short name (step 4), or `library/bodies/<folder>/` holds a definition that names another file, ask the lawyer instead.
+- **Anywhere else**: tell the lawyer where it is, and ask what to do.
+
+**Resuming** is this recipe with the PDF already in place, which you still never change: run step 3, take the title from the PDF's own title page, leave out steps 4 and 5, and go on from step 6. Steps 6 and 7 start from whatever files are already there: a definition and a reading that already pass are kept as they are. In your report, say that you resumed an earlier ingestion and what was already done.
+
+If no file in the Library has that fingerprint, read the first pages (`pdftotext -layout -enc UTF-8 -l 5 "<file>" -`) and the titles of the bodies of law the Library holds (`"title"` in each `library/bodies/*/definition.json`), and decide which of these the document is:
 
 - **a new body of law**: a law, code of rules or regulation held in full, which the Library does not hold. Go on with step 3.
 - **a newer compilation** of a body of law the Library holds: the same instrument, in a later version. Stop and tell the lawyer that replacing a held body of law's base PDF is not supported yet, and that nothing was done.
@@ -141,7 +154,7 @@ Add the connection command from step 9 if it is needed, and the Tesseract comman
 Stop, change nothing more, record what you did (step 10's history command) and tell the lawyer when:
 
 - something the tool needs is not installed (step 1);
-- the file is one the Library already holds, a newer compilation, a law that amends a held body of law (follow that recipe instead), or a bill (step 2);
+- the file is a body of law the Library already holds and the lawyer has signed, or an amending law's scan it holds, a newer compilation, a law that amends a held body of law (follow that recipe instead), or a bill (step 2);
 - the PDF is a scan with no text;
 - you cannot tell what the document is;
 - the short name you would choose is taken;
