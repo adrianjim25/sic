@@ -737,8 +737,9 @@ main:has(> .review) { max-width: none; padding: 0; }
 .review .state.not-approved, .review .drafts.differ { color: var(--attention); }
 .review .state.approved { color: var(--accent); }
 .review .wordings { display: grid; gap: var(--s5); margin-top: var(--s4); }
-.review .wordings[data-two] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.review .wording { font: 17px/1.65 var(--print); }
+/* Two drafts sit side by side only where each has room to be read; otherwise the second follows the first. */
+.review .wordings[data-two] { grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); }
+.review .wording { min-width: 0; font: 17px/1.65 var(--print); overflow-wrap: anywhere; }
 .review .wording p { margin: 0 0 12px; }
 .review .wording .label { font: 13px/1.4 var(--ui); color: var(--muted); }
 .review .wording.second { color: var(--ink-2); }
