@@ -404,7 +404,10 @@ document.addEventListener("click", (event) => {
 
 // The masthead's light/dark button. The choice is kept in this browser; until the lawyer makes one,
 // the page follows the system's setting (theme.js sets it in the page head, before the page paints).
+// It is kept in a cookie, which the browser shares between every port of this machine, so it holds in
+// every copy of the tool; also in this address's storage, whose change other tabs here hear at once.
 const THEME = "theme"; // also read by theme.js, in the page head
+const A_YEAR = 365 * 24 * 60 * 60;
 const systemDark = matchMedia("(prefers-color-scheme: dark)");
 const themeButton = document.querySelector("button.theme-toggle");
 function showTheme(theme) {
@@ -416,8 +419,10 @@ function showTheme(theme) {
 // A browser that refuses storage still switches; it just forgets the choice on the next page.
 let chosenTheme;
 function storedTheme() {
+  const cookie = /(?:^|; )theme=(light|dark)(?:;|$)/.exec(document.cookie)?.[1];
+  if (cookie) return cookie;
   try {
-    return localStorage.getItem(THEME);
+    return localStorage.getItem(THEME) ?? undefined;
   } catch {
     return chosenTheme;
   }
@@ -433,13 +438,18 @@ systemDark.addEventListener("change", () => {
 addEventListener("storage", (event) => {
   if (event.key === THEME || event.key === null) followChoice();
 });
-// A page brought back by the Back button is not loaded again, so it would keep the mode it had.
+// A page brought back by the Back button is not loaded again, so it would keep the mode it had; a tab
+// looked at again may be on another port, whose change no storage event reports.
 addEventListener("pageshow", (event) => {
   if (event.persisted) followChoice();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") followChoice();
 });
 themeButton?.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   chosenTheme = next;
+  document.cookie = `${THEME}=${next}; path=/; max-age=${A_YEAR}; samesite=strict`;
   try {
     localStorage.setItem(THEME, next);
   } catch {}
