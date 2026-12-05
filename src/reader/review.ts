@@ -49,19 +49,21 @@ function renderAction(action: NextAction): string {
   }
 }
 
-function renderItem(item: InboxItem): string {
+function renderItem(item: InboxItem, chip = true): string {
   return `<li class="item" data-state="${escapeHtml(item.state)}">
-<div class="item-head">${stateChip(item.state)} <strong>${escapeHtml(item.title)}</strong>${item.body === undefined ? "" : ` <span class="body">${escapeHtml(item.body)}</span>`}</div>
+<div class="item-head">${chip ? `${stateChip(item.state)} ` : ""}<strong>${escapeHtml(item.title)}</strong>${item.body === undefined ? "" : ` <span class="body">${escapeHtml(item.body)}</span>`}</div>
 <p>${escapeHtml(item.says)}</p>
 ${item.actions.length === 0 ? "" : `<div class="actions">${item.actions.map(renderAction).join("\n")}</div>`}
 ${detailsFold(item.details)}
 </li>`;
 }
 
-function group(heading: string, className: string, items: InboxItem[], none: string): string {
+/** One group of the inbox. `folded` are items shown under one line that opens, counted as one; `chip` false leaves out each item's state where the heading already says it. */
+function group(heading: string, className: string, items: InboxItem[], none: string, folded: { summary: string; items: InboxItem[] } = { summary: "", items: [] }, chip = true): string {
+  const fold = folded.items.length === 0 ? "" : `\n<details class="notices-fold"><summary>${escapeHtml(folded.summary)}</summary>\n<ul class="inbox">\n${folded.items.map((item) => renderItem(item)).join("\n")}\n</ul>\n</details>`;
   return `<section class="${className}">
-<h2>${heading} <span class="count">${items.length}</span></h2>
-${items.length === 0 ? `<p class="nothing-found">${none}</p>` : `<ul class="inbox">\n${items.map(renderItem).join("\n")}\n</ul>`}
+<h2>${heading} <span class="count">${items.length + (fold === "" ? 0 : 1)}</span></h2>
+${items.length === 0 ? (fold === "" ? `<p class="nothing-found">${none}</p>` : "") : `<ul class="inbox">\n${items.map((item) => renderItem(item, chip)).join("\n")}\n</ul>`}${fold}
 </section>`;
 }
 
@@ -73,10 +75,14 @@ export function renderInbox(inbox: Inbox, registers: RegisterLine[], masthead: M
   const sections = [
     head,
     ...(inbox.problems.length === 0 ? [] : [group("Problem", "problems", inbox.problems, "")]),
-    group("Needs you", "needs-you", inbox.needsYou, "Nothing needs you."),
-    group("Coming, nothing to do yet", "coming", inbox.coming, "No followed bill is on its way."),
+    group("Needs you", "needs-you", inbox.needsYou, "Nothing needs you.", {
+      summary: `${inbox.notices.length === 1 ? "1 measure the watch found names" : `${inbox.notices.length} measures the watch found name`} a body of law you hold. Open to follow or dismiss each.`,
+      items: inbox.notices,
+    }),
+    // The heading says where these stand, so no item repeats it.
+    group("Coming, nothing to do yet", "coming", inbox.coming, "No followed bill is on its way.", undefined, false),
     `<details class="done-fold"><summary><h2>Done <span class="count">${inbox.done.length}</span></h2></summary>
-${inbox.done.length === 0 ? `<p class="nothing-found">Nothing is in force yet.</p>` : `<ul class="inbox">\n${inbox.done.map(renderItem).join("\n")}\n</ul>`}
+${inbox.done.length === 0 ? `<p class="nothing-found">Nothing is in force yet.</p>` : `<ul class="inbox">\n${inbox.done.map((item) => renderItem(item)).join("\n")}\n</ul>`}
 </details>`,
   ];
   return withWaitingCount(renderPage("Review", `<div class="inbox-page">\n${sections.join("\n")}\n</div>`, registers, "", "", { ...masthead, review: true }), waiting);

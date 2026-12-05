@@ -53,7 +53,9 @@ export interface Inbox {
   /** What the tool reported at start, and files it cannot read now. */
   problems: InboxItem[];
   needsYou: InboxItem[];
-  /** Followed bills that are not yet law. */
+  /** Measures the watch found, each to follow or dismiss: shown folded under "Needs you", and counted as one item. */
+  notices: InboxItem[];
+  /** Followed bills that are not yet law, and PDFs nothing uses. */
   coming: InboxItem[];
   /** Bodies of law and laws in force. */
   done: InboxItem[];
@@ -65,7 +67,7 @@ const BUILD_AGAIN_ACTION: NextAction = { kind: "press", path: "/rebuild", label:
 
 /** How many items need the lawyer: the count on the Review button. */
 export function waitingCount(inbox: Inbox): number {
-  return inbox.problems.length + inbox.needsYou.length;
+  return inbox.problems.length + inbox.needsYou.length + (inbox.notices.length > 0 ? 1 : 0);
 }
 
 /**
@@ -83,7 +85,7 @@ export function startUpProblems(build: LibraryBuild): { shortName: string; line:
 
 /** The inbox, read from the files now. */
 export async function readInbox(libraryDir: string, build: LibraryBuild): Promise<Inbox> {
-  const inbox: Inbox = { problems: [], needsYou: [], coming: [], done: [] };
+  const inbox: Inbox = { problems: [], needsYou: [], notices: [], coming: [], done: [] };
   const titles = new Map(build.checkReport.bodiesOfLaw.map((b) => [b.shortName, b.title]));
   // A body of law whose folder was added since the Library was last built is listed too, by its definition's title.
   for (const shortName of await foldersIn(join(libraryDir, BODIES_FOLDER))) {
@@ -182,7 +184,7 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
           state: "Needs you",
           title: bill.bill,
           body,
-          says: "The watch cannot tell where this bill stands: it has no page on the legislature's site to read. If it is still in the legislature, say so, and the watch stops counting it as a failed read.",
+          says: "The watch cannot tell where this bill stands: its entry in the watch file gives no page on the legislature's site to read. If it is still in the legislature, say so, and the watch stops counting it as a failed read.",
           actions: [{ kind: "press", path: "/watch/in-the-legislature", label: "It is still in the legislature", fields: [["in", shortName], ["bill", bill.bill]] }],
           details: [],
         });
@@ -217,7 +219,7 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     }
     for (const notice of shownNotices) {
       if (notice.stage === "law" && notice.becameLaw !== undefined) continue;
-      inbox.needsYou.push({
+      inbox.notices.push({
         state: "Needs you",
         title: notice.bill,
         body,
@@ -234,6 +236,18 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
   // PDFs that arrived unsigned: signed before an agent makes anything from them. One an agent has already
   // worked on is a problem, signed only at the terminal, never by the intake button.
   for (const pdf of await unsignedPdfs(libraryDir)) {
+    if (pdf.unused) {
+      // A PDF kept beside a body of law's sources that its definition does not name: no agent worked on it, and none of it is served.
+      inbox.coming.push({
+        state: "Being prepared",
+        title: "A PDF that nothing uses",
+        body: titleOf(pdf.preparedFor ?? ""),
+        says: "It is kept beside the sources of a body of law the Library already holds. It is not signed and no definition names it, so none of it is served. Nothing to do. To bring it in as a new edition, sign it at the terminal first, with the command under Details.",
+        actions: [],
+        details: [pdf.file, `SHA-256 fingerprint ${pdf.sha256}`, `npm run passphrase -- sign library/${pdf.file}`],
+      });
+      continue;
+    }
     if (pdf.preparedFor !== undefined) {
       inbox.problems.push({
         state: "Problem",
@@ -374,24 +388,31 @@ function requestFor(law: string, bill: string | undefined, body: string, shortNa
  * fingerprint. A signature that is there and does not verify is the build's
  * to report, not this.
  */
-export async function unsignedPdfs(libraryDir: string): Promise<{ file: string; sha256: string; preparedFor?: string }[]> {
+export async function unsignedPdfs(libraryDir: string): Promise<{ file: string; sha256: string; preparedFor?: string; unused?: true }[]> {
   // Each PDF, with the body of law an agent has prepared from it or beside it, if any.
   const found = new Map<string, string | undefined>();
   for (const folder of await foldersIn(join(libraryDir, SOURCES_FOLDER))) {
     const prepared = (await isPrepared(libraryDir, folder)) ? folder : undefined;
     for (const name of await filesIn(join(libraryDir, SOURCES_FOLDER, folder))) if (name.toLowerCase().endsWith(".pdf")) found.set(join(libraryDir, SOURCES_FOLDER, folder, name), prepared);
   }
+  // The base PDF each readable definition names, and the bodies of law whose definition reads: only there is it known which PDF was worked on.
+  const named = new Set<string>();
+  const readable = new Set<string>();
   for (const shortName of await foldersIn(join(libraryDir, BODIES_FOLDER))) {
     const dir = join(libraryDir, BODIES_FOLDER, shortName);
     const read = await readDefinition(dir);
-    if (read.kind === "read" && read.definition.baseText.file.toLowerCase().endsWith(".pdf")) found.set(resolve(dir, read.definition.baseText.file), shortName);
+    if (read.kind !== "read") continue;
+    readable.add(shortName);
+    if (!read.definition.baseText.file.toLowerCase().endsWith(".pdf")) continue;
+    named.add(resolve(dir, read.definition.baseText.file));
+    found.set(resolve(dir, read.definition.baseText.file), shortName);
   }
-  const unsigned: { file: string; sha256: string; preparedFor?: string }[] = [];
+  const unsigned: { file: string; sha256: string; preparedFor?: string; unused?: true }[] = [];
   for (const [path, preparedFor] of [...found].sort(([a], [b]) => (a < b ? -1 : 1))) {
     const file = relative(libraryDir, path).split(sep).join("/");
     if (file.startsWith("..") || (await exists(signatureFileOf(path)))) continue;
     try {
-      unsigned.push({ file, sha256: sha256Of(await readFile(path)), ...(preparedFor === undefined ? {} : { preparedFor }) });
+      unsigned.push({ file, sha256: sha256Of(await readFile(path)), ...(preparedFor === undefined ? {} : { preparedFor }), ...(preparedFor !== undefined && readable.has(preparedFor) && !named.has(path) ? { unused: true as const } : {}) });
     } catch {
       // A PDF that cannot be read has nothing to sign; the build reports it when a definition names it.
     }

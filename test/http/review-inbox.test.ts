@@ -135,7 +135,7 @@ test("a followed bill with no readable stage has a 'still in the legislature' bu
 
   const bill = itemTitled(itemsIn(await page(running, "/review"), "needs-you"), "P. del S. 202");
   assert.ok(bill);
-  assert.match(visibleText(bill), /The watch cannot tell where this bill stands/);
+  assert.match(visibleText(bill), /The watch cannot tell where this bill stands: its entry in the watch file gives no page/);
   const before = await watchFile(library);
   assert.equal((await press(running, bill, "/watch/in-the-legislature")).status, 303);
 
@@ -145,7 +145,9 @@ test("a followed bill with no readable stage has a 'still in the legislature' bu
   expected.pendingBills[1].stage = "in the legislature";
   assert.deepEqual(after, expected);
   assert.equal(itemTitled(itemsIn(await page(running, "/review"), "needs-you"), "P. del S. 202"), undefined, "it no longer waits for the lawyer");
-  assert.ok(itemTitled(itemsIn(await page(running, "/review"), "coming"), "P. del S. 202"), "it is on its way");
+  const coming = itemTitled(itemsIn(await page(running, "/review"), "coming"), "P. del S. 202");
+  assert.ok(coming, "it is on its way");
+  assert.ok(!coming.includes('class="chip'), "the heading says where it stands, so the item carries no state of its own");
 
   assert.equal((await checkNow()).status, 303);
   assert.equal((await watchFile(library)).amendmentsCheckedThrough, calendarDate(new Date()));
@@ -168,6 +170,13 @@ test("follow, dismiss and 'clear those already entered' each change the watch fi
   };
   const untouched = await others();
   const needsYou = async () => itemsIn(await page(running, "/review"), "needs-you");
+
+  // The two measures to follow or dismiss sit under one line that opens, and count as one item, beside the notice already entered.
+  const inbox = await page(running, "/review");
+  const fold = /<details class="notices-fold"><summary>([^<]*)<\/summary>([\s\S]*?)<\/details>\n<\/section>/.exec(inbox);
+  assert.equal(fold?.[1], "2 measures the watch found name a body of law you hold. Open to follow or dismiss each.");
+  assert.equal((fold?.[2].match(/<li class="item"/g) ?? []).length, 2);
+  assert.equal(waitingOn(inbox), (await needsYou()).length - 2 + 1);
 
   let expected = structuredClone(await watchFile(library)) as { pendingBills: Record<string, unknown>[]; notices: Record<string, unknown>[] };
   const dismissed = itemTitled(await needsYou(), "P. del S. 601");
@@ -291,12 +300,15 @@ test("a PDF an agent has already worked on is never signed as received: the inbo
 
   const inbox = await page(running, "/review");
   assert.equal(itemTitled(itemsIn(inbox, "needs-you"), "A new PDF to sign as received"), undefined, "no signing button is offered");
+  // The base PDF the definition names is the one an agent worked on: a problem. The other is a PDF nothing uses: no alarm, and not counted.
   const problems = itemsIn(inbox, "problems").filter((item) => item.includes("<strong>An unsigned PDF that an agent has already worked on</strong>"));
-  assert.equal(problems.length, 2);
-  for (const item of problems) {
-    assert.match(visibleText(item), /It cannot be signed as received here\. .* sign it at the terminal/);
-    assert.match(item, /npm run passphrase -- sign library\/(?:bodies\/plazas\/texto|sources\/plazas\/nuevo)\.pdf/);
-  }
+  assert.equal(problems.length, 1);
+  assert.match(visibleText(problems[0]), /It cannot be signed as received here\. .* sign it at the terminal/);
+  assert.match(problems[0], /npm run passphrase -- sign library\/bodies\/plazas\/texto\.pdf/);
+  const unused = itemTitled(itemsIn(inbox, "coming"), "A PDF that nothing uses");
+  assert.ok(unused, inbox);
+  assert.match(visibleText(unused), /^A PDF that nothing uses .* no definition names it, so none of it is served\. Nothing to do\./);
+  assert.match(unused, /npm run passphrase -- sign library\/sources\/plazas\/nuevo\.pdf/);
 
   // The button, sent all the same with the right fingerprint and passphrase, signs neither.
   const { createHash } = await import("node:crypto");
