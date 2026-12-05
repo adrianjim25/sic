@@ -11,7 +11,11 @@
         }
       ],
       "page": "https://sutra.oslpr.org/medidas/158831",
-      "stage": "sent to the Governor"
+      "stage": "law",
+      "becameLaw": {
+        "law": "Ley 245-2026",
+        "on": "2026-12-03"
+      }
     },
     {
       "bill": "P. del S. 53",
@@ -29,7 +33,10 @@
           "identity": "rpc 60 from compilacion-2023",
           "addressAtTheTime": "rpc 60"
         }
-      ]
+      ],
+      "page": "https://sutra.oslpr.org/medidas/161966",
+      "stage": "sent to the Governor",
+      "sentToGovernor": "2026-12-03"
     },
     {
       "bill": "P. de la C. 1397",
@@ -46,7 +53,10 @@
           "identity": "rpc 37.6 from compilacion-2023",
           "addressAtTheTime": "rpc 37.6"
         }
-      ]
+      ],
+      "page": "https://sutra.oslpr.org/medidas/161970",
+      "stage": "sent to the Governor",
+      "sentToGovernor": "2026-12-03"
     }
   ],
   "notices": [
@@ -261,7 +271,7 @@
     }
   ],
   "lastCheck": {
-    "at": "2026-12-03T18:43:45.556Z",
-    "failed": "P. del S. 53 is entered as sent to the Governor, but its page, https://sutra.oslpr.org/medidas/152442, shows no event sending it there, so it was left as entered. Read its page, and set its \"stage\" by hand if it is still in the legislature. P. de la C. 1393 is entered as sent to the Governor, but its page, https://sutra.oslpr.org/medidas/161966, shows no event sending it there, so it was left as entered. Read its page, and set its \"stage\" by hand if it is still in the legislature. (and 1 more)"
+    "at": "2026-12-05T02:31:54.266Z",
+    "failed": "P. del S. 53 is entered as sent to the Governor, but its page, https://sutra.oslpr.org/medidas/152442, shows no event sending it there, so it was left as entered. Read its page, and set its \"stage\" by hand if it is still in the legislature."
   }
 }

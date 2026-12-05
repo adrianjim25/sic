@@ -90,22 +90,26 @@ test("each card's text status names the Judiciary's compilation, its publisher, 
   assert.ok(status?.detail.includes("Page p. 88"));
 });
 
-test("the Rules show amendments checked through 28 November 2026 and the four bills awaiting signature listed in #1", async () => {
+test("the Rules show amendments checked through 28 November 2026, the three bills still awaiting signature, and none for the bill that became Ley 245-2026", async () => {
   const page = await (await fetch(tool.url)).text();
   const head = /<section\b[^>]*data-body-of-law="rpc"[^>]*>([\s\S]*?)<article\b/.exec(page)?.[1] ?? "";
   assert.match(visibleText(head), /Amendments checked through 2026-11-28 ?\./);
 
   const bills = (address: string) => statusOf(cardOf(page, address))?.detail.match(/Bill awaiting signature [^]*?(?= Bill awaiting signature|$)/g) ?? [];
-  assert.deepEqual(bills("rpc 40.2"), ["Bill awaiting signature P. de la C. 887, sent to the Governor on 2026-11-17"]);
+  // P. de la C. 887 became Ley 245-2026 on 2026-12-03, so it awaits no signature; the law waits on the Review page until it is entered.
+  assert.deepEqual(bills("rpc 40.2"), []);
   assert.deepEqual(bills("rpc 60"), [
     "Bill awaiting signature P. del S. 53, sent to the Governor on a date not recorded",
-    "Bill awaiting signature P. de la C. 1393, sent to the Governor on a date not recorded",
+    "Bill awaiting signature P. de la C. 1393, sent to the Governor on 2026-12-03",
   ]);
   for (const address of ["rpc 37.2", "rpc 37.5", "rpc 37.6"]) {
-    assert.deepEqual(bills(address), ["Bill awaiting signature P. de la C. 1397, sent to the Governor on a date not recorded"], address);
+    assert.deepEqual(bills(address), ["Bill awaiting signature P. de la C. 1397, sent to the Governor on 2026-12-03"], address);
   }
   assert.deepEqual(bills("rpc 37.3"), []);
-  assert.equal(statusOf(cardOf(page, "rpc 40.2"))?.mark, "attention");
+  assert.equal(statusOf(cardOf(page, "rpc 60"))?.mark, "attention");
+  const passed = statusOf(cardOf(page, "rpc 40.2"));
+  assert.equal(passed?.mark, "new-law");
+  assert.ok(passed?.detail.includes("P. de la C. 887 became Ley 245-2026 on 2026-12-03 (sent to the Governor on 2026-11-17); the amendment register does not hold it yet"), passed?.detail);
 });
 
 test("the official page opens beside a provision, rendered from the verified PDF when it is asked for", async () => {
