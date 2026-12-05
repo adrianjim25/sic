@@ -72,6 +72,7 @@ import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
 import { CompilersNoteCutter, linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
+import { filesReadFor, type FilesRead } from "./files-read.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -234,8 +235,8 @@ export interface BaseTextReport {
   pagesWithoutWords?: number[];
   /** The amendment register the body of law is served under, verified, when its text is served. */
   register?: RegisterContents;
-  /** Which verified register the build read, by its number and day, when it read one and then served no text of the body of law. */
-  registerRead?: { number: number; signedOn: string };
+  /** Every file the build read for the body of law, by its fingerprint, taken just before it read them (files-read.ts). */
+  filesRead?: FilesRead;
   /** What the build did with the body of law's amendment records, when its text is served. */
   amendments?: AmendmentsReport;
   /** The defined terms kept, and any left out of the list and why, when its text is served. */
@@ -347,8 +348,11 @@ export async function buildLibrary(
   const setAside = new Map<string, string>();
   const definitionFingerprints = new Map<string, string>();
   const languages = new Map<string, Language>();
+  // What each body of law's files were as the build read them, taken before any is read, so a file changed while it builds counts as changed.
+  const filesRead = new Map<string, FilesRead>();
   for (const folder of folders) {
     const dir = join(bodiesDir, folder);
+    filesRead.set(folder, await filesReadFor(libraryDir, folder));
     // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
     // says why; every other body of law is still built (ADR 0007).
     const read = await readDefinition(dir);
@@ -372,8 +376,6 @@ export async function buildLibrary(
     definitions.set(definition.shortName, definition);
     definitionFiles.set(definition.shortName, read.file);
     const file = basename(definition.baseText.file);
-    // Which verified register the build read, kept on a report that serves no text, so what is signed later can be told apart from it.
-    let registerRead: { registerRead: { number: number; signedOn: string } } | Record<string, never> = {};
     try {
       const baseText = await readBaseText(join(dir, definition.baseText.file), key);
       // The register is checked before anything is read from the base text: it must verify, and name exactly these bytes.
@@ -383,7 +385,6 @@ export async function buildLibrary(
         const verdict = await checkRegister(key, libraryDir, definition.shortName);
         if (verdict.kind === "problem") throw new BuildError(verdict.problem);
         register = verdict.register;
-        registerRead = { registerRead: { number: register.number, signedOn: register.signedOn } };
         const unnamed = checkBaseTextNamed(register, definition.baseText.language, file, baseText.signed.sha256);
         if (unnamed !== undefined) throw new BuildError(unnamed);
         // The definition is not checked against the register: the lawyer signs the PDF only (ADR 0009).
@@ -457,12 +458,12 @@ export async function buildLibrary(
       }
       if (problem !== undefined) {
         // What the build did with the amendment records is kept, so the lawyer can see why applying them failed.
-        reports.push({ ...report, ...howRead, problem, ...problemAt, crossReferences: patterns, ...(amendments ? { amendments } : {}), ...registerRead });
+        reports.push({ ...report, ...howRead, problem, ...problemAt, crossReferences: patterns, ...(amendments ? { amendments } : {}) });
       }
     } catch (error) {
       // A base text is not the tool's own: one that cannot be split fails alone.
       if (!(error instanceof BuildError)) throw error;
-      reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), ...(error.at ? { problemAt: error.at } : {}), crossReferences: patterns, ...registerRead });
+      reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), ...(error.at ? { problemAt: error.at } : {}), crossReferences: patterns });
     }
   }
 
@@ -525,6 +526,8 @@ export async function buildLibrary(
     if (definitionSha256 !== undefined) report.definitionSha256 = definitionSha256;
     const language = languages.get(report.shortName);
     if (language !== undefined) report.language = language;
+    const read = filesRead.get(report.shortName);
+    if (read !== undefined) report.filesRead = read;
   }
   return { library: { bodiesOfLaw: served }, checkReport: { bodiesOfLaw: reports } };
 }

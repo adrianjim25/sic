@@ -47,7 +47,7 @@ import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isShortName, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderInbox, renderInboxAnswer, renderReviewPage } from "./reader/review.ts";
-import { bodyAsServed, isPrepared, readInbox, receivedPdfOf, standingOf, waitingCount } from "./library/inbox.ts";
+import { bodyAsServed, bodyStanding, isPrepared, readInbox, receivedPdfOf, standingOf, waitingCount } from "./library/inbox.ts";
 import { clearEnteredNotices, dismissNotice, followNotice, stillInTheLegislature, type WatchEdit } from "./library/amendment-watch.ts";
 import { checkRegister } from "./library/register.ts";
 import { readVerificationKey } from "./library/keys.ts";
@@ -344,7 +344,7 @@ export async function serve(
         pageCheck = state ? { kind: "state", state } : { kind: "none", why: "The base PDF changed while this page was being opened. Open the review page again." };
       }
     }
-    send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, pageCheck, registers, masthead));
+    send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, pageCheck, registers, masthead, bodyStanding(await bodyAsServed(libraryDir, build, shortName))));
   };
 
   // The page check's section alone, for the review page's script to follow it while it runs. It starts nothing.

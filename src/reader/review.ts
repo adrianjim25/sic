@@ -132,7 +132,7 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
     : `\n<p class="not-in-register"><strong>Not in the amendment register.</strong> ${escapeHtml(record.law)} is not entered in the amendment register of ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}, so nothing on this page applies until it is.</p>`;
   const draft = `<section class="draft">
 <h2>${escapeHtml(record.law)} for ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}</h2>${register}
-<p class="summary-line">${review.operations.length === 0 ? "" : `${stateChip(standing.state)} `}<span>${escapeHtml(standing.says)}</span></p>
+<p class="summary-line">${stateChip(standing.state)} <span>${escapeHtml(standing.says)}</span></p>
 <details class="more"><summary>Details: the record</summary>
 <dl class="record">
 <dt>Law approved on</dt><dd><time datetime="${escapeHtml(record.lawApprovedOn)}">${escapeHtml(record.lawApprovedOn)}</time></dd>

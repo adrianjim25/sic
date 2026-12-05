@@ -22,6 +22,7 @@ import type { RegisterLine } from "../library/served.ts";
 import { describeFailure } from "../library/trial.ts";
 import { escapeHtml, renderPage, type Masthead } from "./page.ts";
 import { detailsFold, stateChip } from "./review.ts";
+import type { Standing } from "../library/inbox.ts";
 
 export function definitionReviewPathOf(shortName: string): string {
   return `/definition-review/${shortName}`;
@@ -32,10 +33,6 @@ function pageImagePathOf(shortName: string, sha256: string, page: number): strin
   return `${definitionReviewPathOf(shortName)}/page/${page}.png?pdf=${sha256}`;
 }
 
-/** The chip that says whether a body of law's text is served: in force, or waiting for the lawyer to turn it on. */
-function servedChip(served: boolean): string {
-  return stateChip(served ? "In force" : "Needs you");
-}
 
 /** One line, with the detail behind "More". */
 function more(line: string, detail: string): string {
@@ -81,14 +78,16 @@ export function flaggedPageAnchorOf(page: number): string {
  */
 export type PageCheckOnPage = { kind: "state"; state: PageCheckState } | { kind: "none"; why: string };
 
-export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCheck: PageCheckOnPage, registers: RegisterLine[], masthead: Masthead): string {
+export function renderDefinitionReviewPage(review: DefinitionUnderReview, pageCheck: PageCheckOnPage, registers: RegisterLine[], masthead: Masthead, standing: Standing): string {
   const { shortName, trial } = review;
   const report = trial.report;
   const body = masthead.bodies.find((b) => b.shortName === shortName);
   // A body of law already served is being signed again, not turned on.
   const checklist = body?.served === false ? renderChecklist(review, pageCheck) : undefined;
-  const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${servedChip(body?.served === true)}</div>
-<p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>`;
+  const head = `<div class="page-head"><h1>${escapeHtml(body?.title ?? shortName)}</h1> ${stateChip(standing.state)}</div>
+<p class="summary-line">${checklist?.summary ?? "Check its split against the PDF here before you sign its amendment register again."}</p>${
+    standing.state === "In force" || checklist ? "" : `\n<p class="standing">${escapeHtml(standing.says)}</p>\n${detailsFold(standing.details)}`
+  }`;
   // What the lawyer acts on is open; what they may check before signing is folded, each to one line.
   const sections = [
     head,

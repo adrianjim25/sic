@@ -13,6 +13,7 @@ import { calendarDate } from "../../src/library/calendar.ts";
 import { readVerificationKey } from "../../src/library/keys.ts";
 import { checkRegister, signRegister } from "../../src/library/register.ts";
 import { checkSignedBaseText } from "../../src/library/signed-base-text.ts";
+import { signWithTestPassphrase } from "../fixtures/passphrase.ts";
 import { addLaw3Record, amendmentsFolder, approve, approveLaw3, approvalOf, COMPILATION_WORDING, enterLaw, enterLaw3Of2026, LAW_3_WORDING, recordOf } from "../fixtures/amendments.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { legislatureStandIn } from "../fixtures/legislature.ts";
@@ -408,10 +409,10 @@ test("an approval made in the browser is not In force until the build applies it
 
   const waiting = itemTitled(itemsIn(await page(running, "/review"), "needs-you"), "Ley 3-2026");
   assert.ok(waiting, "approved but not yet applied still needs the lawyer");
-  assert.match(visibleText(waiting), /what is served is not this wording yet\. Restart the tool/);
+  assert.match(visibleText(waiting), /the files of this body of law have changed since the tool started, so what is served may not be this\. Restart the tool/);
   assert.equal(itemTitled(itemsIn(await page(running, "/review"), "done-fold"), "Ley 3-2026"), undefined);
   // The record's own page says the same, from the same calculation.
-  assert.equal(standingOnRecordPage(await page(running, "/review/huertos/ley-3-2026")), "Needs you Approved and in the amendment register, but what is served is not this wording yet. Restart the tool (Ctrl+C, then npm start) to apply it.");
+  assert.equal(standingOnRecordPage(await page(running, "/review/huertos/ley-3-2026")), "Needs you Approved and in the amendment register, but the files of this body of law have changed since the tool started, so what is served may not be this. Restart the tool (Ctrl+C, then npm start) to serve what is on disk now.");
   await running.stop();
 
   const restarted = await tool(t, library);
@@ -595,7 +596,7 @@ test("a record whose wording is changed and approved again while the tool runs i
 
   const inbox = await page(running, "/review");
   assert.equal(itemTitled(itemsIn(inbox, "done-fold"), "Ley 3-2026"), undefined);
-  assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), "Ley 3-2026") ?? ""), /what is served is not this wording yet\. Restart the tool/);
+  assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), "Ley 3-2026") ?? ""), /have changed since the tool started, so what is served may not be this\. Restart the tool/);
   assert.match(standingOnRecordPage(await page(running, "/review/huertos/ley-3-2026")), /^Needs you .*Restart the tool/);
 });
 
@@ -609,12 +610,89 @@ test("a law entered as in the base text by a register signed while the tool runs
   const inbox = await page(running, "/review");
   for (const law of ["Ley 5-2026", "Ley 12-2024"]) {
     assert.equal(itemTitled(itemsIn(inbox, "done-fold"), law), undefined, `${law} is not shown in force`);
-    assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), law) ?? ""), /the tool serves an earlier register or base PDF\. Restart the tool/);
+    assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), law) ?? ""), /the files of this body of law have changed since the tool started\. Restart the tool/);
   }
-  assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), "Ley de Huertos Comunitarios de Villa Inventada") ?? ""), /has changed since the tool started\. Restart the tool/);
+  assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), "Ley de Huertos Comunitarios de Villa Inventada") ?? ""), /have changed since the tool started\. Restart the tool/);
   await running.stop();
 
   const restarted = await tool(t, library);
   const after = await page(restarted, "/review");
   assert.ok(itemTitled(itemsIn(after, "done-fold"), "Ley 5-2026"), "served after the restart, it is in force");
+});
+
+/** The state chip at the head of a definition's review page. */
+function chipOnDefinitionPage(html: string): string {
+  return visibleText(/<div class="page-head"><h1>[\s\S]*?<\/h1> (<span class="chip[^"]*">[^<]*<\/span>)<\/div>/.exec(html)?.[1] ?? "");
+}
+
+test("a definition's review page says In force only while the tool serves the files on disk: not after its base text is replaced, nor after its register is signed again", async (t) => {
+  const library = await copyOfFixture();
+  const running = await tool(t, library);
+  assert.equal(chipOnDefinitionPage(await page(running, "/definition-review/huertos")), "In force");
+  assert.equal(chipOnDefinitionPage(await page(running, "/definition-review/riego")), "In force");
+
+  // Huertos's base text replaced and signed again; riego's register signed again with another law.
+  const baseText = join(library, "bodies", "huertos", "texto.txt");
+  await writeFile(baseText, `${await readFile(baseText, "utf8")}\n`);
+  await signWithTestPassphrase(library, baseText);
+  const register = join(library, "registers", "riego.json");
+  const verdict = await checkRegister(await readVerificationKey(library), library, "riego");
+  assert.equal(verdict.kind, "verified");
+  if (verdict.kind !== "verified") return;
+  assert.equal((await signRegister(library, { ...verdict.register, number: verdict.register.number + 1 }, TEST_PASSPHRASE)).kind, "signed");
+  assert.ok(await readFile(register, "utf8"));
+
+  for (const shortName of ["huertos", "riego"]) {
+    const html = await page(running, `/definition-review/${shortName}`);
+    assert.equal(chipOnDefinitionPage(html), "Needs you", shortName);
+    assert.match(visibleText(html), /have changed since the tool started\. Restart the tool/);
+  }
+});
+
+test("a record is In force only when the build applied every operation it holds now, and one holding only changes of a kind the tool cannot apply is a problem", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  const law3 = await addLaw3Record(library);
+  const record = JSON.parse(await readFile(law3, "utf8"));
+  record.operations.push({ operation: "add", identity: "huertos 5-A from ley-3-2026", after: "huertos 5 from compilacion-2025", language: "es", transcribedBy: "typed", title: "Nuevo.", wording: [{ depth: 0, words: "Un artículo nuevo." }] });
+  await writeFile(law3, JSON.stringify(record, null, 2));
+  await approve(library, law3);
+  const running = await tool(t, library);
+  assert.ok(itemTitled(itemsIn(await page(running, "/review"), "done-fold"), "Ley 3-2026"), "both operations applied at start");
+
+  // The record loses its second operation, and what is left is approved again.
+  record.operations = record.operations.slice(0, 1);
+  await writeFile(law3, JSON.stringify(record, null, 2));
+  await approveInBrowser(running, "/review/huertos/ley-3-2026");
+  assert.equal(itemTitled(itemsIn(await page(running, "/review"), "done-fold"), "Ley 3-2026"), undefined);
+  assert.match(standingOnRecordPage(await page(running, "/review/huertos/ley-3-2026")), /^Needs you .*Restart the tool/);
+  await running.stop();
+
+  // A record of the law holding only an operation of a kind the tool does not know: nothing is approved or applied.
+  record.operations = [{ operation: "repeal", identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "typed" }];
+  await writeFile(law3, JSON.stringify(record, null, 2));
+  await rm(approvalOf(law3));
+  const again = await tool(t, library);
+  const inbox = await page(again, "/review");
+  assert.equal(itemTitled(itemsIn(inbox, "done-fold"), "Ley 3-2026"), undefined);
+  assert.match(visibleText(itemTitled(itemsIn(inbox, "problems"), "Ley 3-2026") ?? ""), /changes of a kind the tool cannot apply/);
+  assert.match(standingOnRecordPage(await page(again, "/review/huertos/ley-3-2026")), /^Problem /);
+});
+
+test("a register signed again with the same number and day but other contents is told apart from the one the tool serves", async (t) => {
+  const library = await copyOfFixture();
+  const running = await tool(t, library);
+  const verdict = await checkRegister(await readVerificationKey(library), library, "huertos");
+  assert.equal(verdict.kind, "verified");
+  if (verdict.kind !== "verified") return;
+  const laws = [...verdict.register.laws, { law: "Ley 6-2026", link: "https://leyes.villa-inventada.example/ley-6-2026", includedInBaseText: { es: true }, touches: [{ operation: "replace" as const, identity: "huertos 6 from compilacion-2025", addressAtTheTime: "huertos 6" }] }];
+  // Signed as on another branch the same day: the same number and day, other laws.
+  assert.equal((await signRegister(library, { ...verdict.register, laws }, TEST_PASSPHRASE)).kind, "signed");
+  const now = await checkRegister(await readVerificationKey(library), library, "huertos");
+  assert.ok(now.kind === "verified" && now.register.number === verdict.register.number && now.register.signedOn === verdict.register.signedOn);
+
+  const inbox = await page(running, "/review");
+  assert.equal(itemTitled(itemsIn(inbox, "done-fold"), "Ley 6-2026"), undefined, "the law the tool does not serve is not in force");
+  assert.ok(itemTitled(itemsIn(inbox, "needs-you"), "Ley 6-2026"));
+  assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), "Ley de Huertos Comunitarios de Villa Inventada") ?? ""), /Restart the tool/);
 });
