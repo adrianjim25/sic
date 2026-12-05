@@ -22,6 +22,17 @@ export function signatureFileOf(baseTextPath: string): string {
   return `${baseTextPath}.signature.json`;
 }
 
+/** Whether a base text has a signature file beside it at all, whatever it holds (issue #192). */
+export async function hasSignatureFile(baseTextPath: string): Promise<boolean> {
+  try {
+    await readFile(signatureFileOf(baseTextPath));
+    return true;
+  } catch (error) {
+    // A file that is there but cannot be read is a signature that does not verify, never none.
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
+}
+
 /** A fingerprint the lawyer signed: which bytes, and on what day. */
 export interface SignedOn {
   /** The base text's SHA-256 fingerprint, in hexadecimal. */

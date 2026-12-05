@@ -9,13 +9,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+
+import { readVerificationKey } from "../../src/library/keys.ts";
+import { checkSignedBaseText } from "../../src/library/signed-base-text.ts";
 import { drawnPdf, type DrawnLine } from "../fixtures/drawn-pdf.ts";
 import { signRegisterWithTestPassphrase, signWithTestPassphrase, TEST_PASSPHRASE, signWithoutDefinition } from "../fixtures/passphrase.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
-import { changeDefinition, copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
+import { changeDefinition, copyWithUnregisteredPlazas, PLAZAS_PAGES } from "../fixtures/trial.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
@@ -294,4 +299,123 @@ test("a register signed elsewhere after the page was shown is not signed over: t
   assert.equal(answer.status, 409);
   assert.match(visibleText(await answer.text()), /The amendment register has changed since the review page showed it\. Open the review page again and read it before signing\. Nothing was signed\./);
   assert.equal(await readFile(join(library, "registers", "plazas.json"), "utf8"), before);
+});
+
+// Signing once, at the end (issue #192): an agent prepares a body of law from a PDF the lawyer has not signed, and one
+// passphrase entry on its review page signs the PDF's fingerprint and then the first amendment register.
+
+/** What an agent connected to the running tool is given for a provision. */
+async function agentReads(tool: RunningTool, address: string): Promise<string> {
+  const agent = new Client({ name: "test-agent", version: "1.0.0" });
+  await agent.connect(new StreamableHTTPClientTransport(new URL("/mcp", tool.url)));
+  try {
+    return JSON.stringify((await agent.callTool({ name: "get_provision", arguments: { address } })).content);
+  } finally {
+    await agent.close();
+  }
+}
+
+/** The review page's signing section. */
+function signingSection(page: string): string {
+  return /<section class="signing"[\s\S]*?<\/section>/.exec(page)?.[0] ?? "";
+}
+
+const ARTICLE_2 = /Las plazas abren a las seis/;
+
+test("one passphrase entry on the review page signs a base PDF not signed yet and then the first register: nothing of it is served before, and all of it at once after, to the Reader and to agents", async (t) => {
+  const library = await copyWithUnregisteredPlazas(PLAZAS_PAGES, { unsigned: true });
+  const pdf = join(library, "bodies", "plazas", "texto.pdf");
+  const fingerprint = await sha256(pdf);
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  assert.doesNotMatch(await (await fetch(new URL("/?body=plazas", tool.url))).text(), ARTICLE_2);
+  assert.doesNotMatch(await agentReads(tool, "plazas 2"), ARTICLE_2);
+
+  const { page, section } = await openUntilChecked(tool);
+
+  // The page works on the unsigned PDF as on a signed one: its headings, and the page check.
+  assert.match(visibleText(page), /Trial build Passed/);
+  assert.match(visibleText(page), /Artículo 2\. Horario\./);
+  assert.match(visibleText(section), /Page check: finished\. 3 pages read; none flagged\./);
+  // Beside the passphrase box, the fingerprint the lawyer compares with the one the agent reported.
+  const signing = signingSection(page);
+  assert.match(visibleText(signing), /^Sign the base PDF and the amendment register /);
+  assert.ok(signing.includes(fingerprint), signing);
+  // Its pages are shown only from bytes with the fingerprint the page showed.
+  const image = await fetch(new URL(`${REVIEW}/page/2.png?pdf=${fingerprint}`, tool.url));
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  assert.equal((await fetch(new URL(`${REVIEW}/page/2.png?pdf=${"0".repeat(64)}`, tool.url))).status, 404);
+
+  const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
+
+  assert.equal(answer.status, 200);
+  assert.match(visibleText(await answer.text()), /Signed the base PDF and amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. .*The Library was built again: In force\. Served\./);
+  const verdict = await checkSignedBaseText(await readVerificationKey(library), pdf, await readFile(pdf));
+  assert.equal(verdict.kind, "verified", verdict.kind === "problem" ? verdict.problem : "");
+  assert.deepEqual((await registerOf(library))?.baseTexts, { es: { file: "texto.pdf", sha256: fingerprint } });
+  // The same tool, never stopped, serves it to the Reader and to agents.
+  assert.match(await (await fetch(new URL("/?body=plazas", tool.url))).text(), ARTICLE_2);
+  assert.match(await agentReads(tool, "plazas 2"), ARTICLE_2);
+});
+
+test("a wrong passphrase on the review page signs neither the base PDF not signed yet nor the register", async (t) => {
+  const library = await copyWithUnregisteredPlazas(PLAZAS_PAGES, { unsigned: true });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { page } = await openUntilChecked(tool);
+
+  const answer = await sign(tool, signingForm(page), "una frase equivocada de prueba");
+
+  assert.equal(answer.status, 403);
+  assert.match(visibleText(await answer.text()), /That is not the passphrase the keys were set up with\. Nothing was signed\./);
+  await assert.rejects(readFile(join(library, "bodies", "plazas", "texto.pdf.signature.json")), { code: "ENOENT" });
+  assert.equal(await registerOf(library), undefined);
+});
+
+test("a base PDF not signed yet that changed since the review page showed it is not signed, nor is the register", async (t) => {
+  const library = await copyWithUnregisteredPlazas(PLAZAS_PAGES, { unsigned: true });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { page } = await openUntilChecked(tool);
+  const pdf = join(library, "bodies", "plazas", "texto.pdf");
+  await writeFile(pdf, textPdf([PLAZAS_PAGES[0], ["Artículo 2. Horario.", "Las plazas abren a las siete, salvo lo que dispone el Artículo 3."], PLAZAS_PAGES[2]]));
+  // The page check of the new PDF is finished, so only the fingerprint stands in the way.
+  await openUntilChecked(tool);
+
+  const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
+
+  assert.equal(answer.status, 409);
+  assert.match(visibleText(await answer.text()), /The base PDF has changed since the review page showed it\. .*Nothing was signed\./);
+  await assert.rejects(readFile(`${pdf}.signature.json`), { code: "ENOENT" });
+  assert.equal(await registerOf(library), undefined);
+});
+
+test("when the register cannot be written after the base PDF was signed, the PDF's signature stays, the answer says so, and the page then offers the register alone", { skip: process.getuid?.() === 0 && "a read-only folder does not stop root from writing" }, async (t) => {
+  const library = await copyWithUnregisteredPlazas(PLAZAS_PAGES, { unsigned: true });
+  const pdf = join(library, "bodies", "plazas", "texto.pdf");
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { page } = await openUntilChecked(tool);
+  // The registers folder takes no new file, so the register cannot be written.
+  const registers = join(library, "registers");
+  await chmod(registers, 0o555);
+  t.after(() => chmod(registers, 0o755));
+
+  const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
+
+  assert.equal(answer.status, 500);
+  const said = visibleText(await answer.text());
+  assert.match(said, /The base PDF is signed, but the amendment register could not be signed, so nothing of it is served yet\. /);
+  assert.match(said, /The PDF's signature stays: open the review page again to sign the register alone\./);
+  const verdict = await checkSignedBaseText(await readVerificationKey(library), pdf, await readFile(pdf));
+  assert.equal(verdict.kind, "verified");
+  assert.equal(await registerOf(library), undefined);
+  assert.ok(!tool.output().includes(TEST_PASSPHRASE), "the passphrase is never printed");
+
+  await chmod(registers, 0o755);
+  const again = await openUntilChecked(tool);
+  assert.match(visibleText(signingSection(again.page)), /^Sign the amendment register /);
+  assert.equal((await sign(tool, signingForm(again.page), TEST_PASSPHRASE)).status, 200);
+  assert.match(await (await fetch(new URL("/?body=plazas", tool.url))).text(), ARTICLE_2);
 });

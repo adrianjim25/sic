@@ -131,21 +131,28 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
     pages = state.flagged.length === 0 ? "Pages to compare: none flagged." : `Pages to compare: ${done} of ${state.flagged.length} done.\n<ul class="pages">\n${links.join("\n")}\n</ul>`;
   } else if (state?.kind === "running") pages = `Pages to compare: <a href="#page-check">the page check</a> is still reading the PDF.`;
   const ready = baseText !== undefined && trial.passed && pagesDone;
+  // A base PDF not signed yet is signed in the last step, with the register, by one passphrase entry (issue #192).
+  const unsigned = baseText !== undefined && baseText.signedOn === undefined;
+  const what = unsigned ? "the base PDF and the amendment register" : "the amendment register";
   const sign = registerSigned
     ? "Amendment register signed."
     : ready
-      ? `<a href="#signing">Sign the amendment register</a> with your passphrase.`
-      : "Sign the amendment register, once the steps above are done.";
+      ? `<a href="#signing">Sign ${what}</a> with your passphrase${unsigned ? ", typed once" : ""}.`
+      : `Sign ${what}, once the steps above are done.`;
   // Each step: whether it is done, what the list says of it, and what the page's one line calls it when it is next.
   const steps: [done: boolean, html: string, next: string][] = [
-    [
-      baseText !== undefined,
-      baseText !== undefined ? "Base PDF signed." : `Sign the base PDF as received, on <a href="/review">Review</a>. Until its signature verifies, nothing below can be done.`,
-      "sign the base PDF",
-    ],
+    ...(unsigned
+      ? []
+      : ([
+          [
+            baseText !== undefined,
+            baseText !== undefined ? "Base PDF signed." : `The base PDF could not be read, or its signature does not verify: see <a href="#trial">the trial build</a>. Until it is mended, nothing below can be done.`,
+            "mend the base PDF",
+          ],
+        ] as [boolean, string, string][])),
     [trial.passed, `Trial build ${trial.passed ? "passed." : `failed: see <a href="#trial">the trial build</a>.`}`, "fix the trial build"],
     [pagesDone, pages, comparing],
-    [registerSigned, sign, "sign the amendment register"],
+    [registerSigned, sign, `sign ${what}`],
   ];
   const done = steps.filter(([isDone]) => isDone).length;
   const next = steps.find(([isDone]) => !isDone)?.[2];
@@ -380,7 +387,7 @@ ${fold(
   unread ? "a file could not be read" : `definition.json and ${escapeHtml(baseText.file)}, by their fingerprints`,
   `<dl>
 <dt>Definition</dt><dd>${definitionSha256 === undefined ? "could not be read" : `definition.json, SHA-256 fingerprint <code>${escapeHtml(definitionSha256)}</code>`}</dd>
-<dt>Base text</dt><dd>${baseText === undefined ? "could not be read" : `${escapeHtml(baseText.file)}, SHA-256 fingerprint <code>${escapeHtml(baseText.sha256)}</code>, signed on ${escapeHtml(baseText.signedOn)}`}</dd>
+<dt>Base text</dt><dd>${baseText === undefined ? "could not be read" : `${escapeHtml(baseText.file)}, SHA-256 fingerprint <code>${escapeHtml(baseText.sha256)}</code>, ${baseText.signedOn === undefined ? "not signed yet" : `signed on ${escapeHtml(baseText.signedOn)}`}`}</dd>
 </dl>`,
   unread,
 )}
@@ -393,7 +400,9 @@ ${fold(
  * register changed since is not signed.
  */
 function renderSigning({ shortName, trial, definitionSha256, baseText, register }: DefinitionUnderReview, pageCheck: PageCheckOnPage): string {
-  const heading = `<h2>Sign the amendment register</h2>`;
+  // A base PDF not signed yet is signed here with the register, by one passphrase entry (issue #192).
+  const unsigned = baseText !== undefined && baseText.signedOn === undefined;
+  const heading = `<h2>${unsigned ? "Sign the base PDF and the amendment register" : "Sign the amendment register"}</h2>`;
   if (!trial.passed || definitionSha256 === undefined || baseText === undefined || register.kind === "problem" || register.problem !== undefined) {
     return `<section class="signing" id="signing">
 ${heading}
@@ -409,13 +418,13 @@ ${heading}
 ${heading}
 ${notCounted}${more(
   "Signing vouches for the register and the base PDF shown above.",
-  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed". It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. Once you sign, the Library is built again at once, and the answer says whether the body of law is served.</p>`,
+  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed".${unsigned ? " The base PDF is not signed yet: your one passphrase entry signs its fingerprint first, then the register." : ""} It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. Once you sign, the Library is built again at once, and the answer says whether the body of law is served.</p>`,
 )}
-<form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
+${unsigned ? `<p>Before you sign, compare the base PDF's fingerprint, under Details, with the one your agent reported for the file you gave it.</p>\n${detailsFold([`${baseText.file}, SHA-256 fingerprint ${baseText.sha256}`])}\n` : ""}<form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
 ${hidden("pdf", baseText.sha256)}
 ${hidden("register", register.fingerprint)}
 <label>Passphrase <input type="password" name="passphrase" autocomplete="off" required></label>
-<button type="submit">Sign register no. ${register.register.number}</button>
+<button type="submit">${unsigned ? "Sign the base PDF and register" : "Sign register"} no. ${register.register.number}</button>
 </form>
 </section>`;
 }

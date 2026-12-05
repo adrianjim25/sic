@@ -529,7 +529,10 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
    * page (issue #90), with the definition's fingerprint in it as a record of
    * that day (ADR 0009). It is signed only over the base text and register the page showed,
    * once the page check of that base PDF has finished with every flagged page
-   * compared, and the trial build of those bytes passed. The passphrase is held
+   * compared, and the trial build of those bytes passed. A base PDF with no
+   * signature yet is signed first, by that fingerprint, with the same
+   * passphrase entry (issue #192); if the register then cannot be signed, the
+   * PDF's signature stays and the answer says so. The passphrase is held
    * in memory for this one request and is never written down, logged or put
    * into an answer. The Library is then built again, and the answer says where
    * the body of law stands in the new build (issue #191, 2a).
@@ -552,14 +555,38 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       if (notChecked !== undefined) return refuse(409, notChecked);
       const passphrase = form.get("passphrase") ?? "";
       if (passphrase === "") return refuse(400, "No passphrase was typed.");
-      const outcome = await signRegister(libraryDir, read.register, passphrase);
-      if (outcome.kind === "refused") return refuse(403, outcome.reason);
-      const signed = `Signed amendment register no. ${read.register.number} of ${masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName}. Commit its file, named under Details.`;
+      // A base PDF not signed yet is signed first, by the fingerprint the page showed and the trial build read again (issue #192).
+      let pdfSignature: string | undefined;
+      if (read.unsignedPdf !== undefined) {
+        const pdf = await signBaseText(libraryDir, read.unsignedPdf, shown.baseText, passphrase);
+        if (pdf.kind === "refused") return refuse(403, pdf.reason);
+        pdfSignature = relative(libraryDir, pdf.path);
+      }
+      let outcome: Awaited<ReturnType<typeof signRegister>>;
+      try {
+        outcome = await signRegister(libraryDir, read.register, passphrase);
+      } catch (error) {
+        if (pdfSignature === undefined) throw error;
+        console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
+        outcome = { kind: "refused", reason: "Its file could not be written." };
+      }
+      if (outcome.kind === "refused") {
+        if (pdfSignature === undefined) return refuse(403, outcome.reason);
+        // The PDF's signature stays, and the review page then offers the register's signing alone.
+        const rebuilt = await rebuild();
+        const message = `The base PDF is signed, but the amendment register could not be signed, so nothing of it is served yet. ${outcome.reason} The PDF's signature stays: open the review page again to sign the register alone.`;
+        return send(response, 500, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message, details: [pdfSignature] }, rebuilt ? registersOf(rebuilt) : registers, rebuilt ? mastheadOf(rebuilt, undefined, "all") : masthead));
+      }
+      const title = masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName;
+      const signed = pdfSignature === undefined
+        ? `Signed amendment register no. ${read.register.number} of ${title}. Commit its file, named under Details.`
+        : `Signed the base PDF and amendment register no. ${read.register.number} of ${title}. Commit their files, named under Details.`;
+      const files = [...(pdfSignature === undefined ? [] : [pdfSignature]), relative(libraryDir, outcome.path)];
       const rebuilt = await rebuild();
-      if (!rebuilt) return send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message: `${signed} ${NOT_BUILT}`, details: [relative(libraryDir, outcome.path)] }, registers, masthead));
+      if (!rebuilt) return send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message: `${signed} ${NOT_BUILT}`, details: files }, registers, masthead));
       const standing = bodyStanding(await bodyAsServed(libraryDir, rebuilt, shortName));
       const message = `${signed} The Library was built again: ${standing.state}. ${standing.says}`;
-      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message, details: [relative(libraryDir, outcome.path), ...standing.details] }, registersOf(rebuilt), mastheadOf(rebuilt, undefined, "all")));
+      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message, details: [...files, ...standing.details] }, registersOf(rebuilt), mastheadOf(rebuilt, undefined, "all")));
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);

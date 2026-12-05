@@ -64,7 +64,7 @@ import { textStatusOf, wordingNotApprovedBy } from "./status.ts";
 import type { VerificationKeyOutcome } from "./keys.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { SignedOn } from "./signed-base-text.ts";
-import { checkSignedBaseText, sha256Of, signatureFileOf } from "./signed-base-text.ts";
+import { checkSignedBaseText, hasSignatureFile, sha256Of } from "./signed-base-text.ts";
 import type { Language, RegisterContents } from "./register.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import { applyAmendments } from "./amendments.ts";
@@ -791,17 +791,6 @@ async function readBaseText(
       throw new BuildError(`Reading ${file} needs poppler's pdftotext, which was not found. Install poppler.`);
     }
     throw new BuildError(`pdftotext could not read ${file}: ${error instanceof Error ? error.message : error}`);
-  }
-}
-
-/** Whether a base text has a signature file beside it at all, whatever it holds. */
-async function hasSignatureFile(path: string): Promise<boolean> {
-  try {
-    await readFile(signatureFileOf(path));
-    return true;
-  } catch (error) {
-    // A file that is there but cannot be read is a signature that does not verify, never none.
-    return (error as NodeJS.ErrnoException).code !== "ENOENT";
   }
 }
 
