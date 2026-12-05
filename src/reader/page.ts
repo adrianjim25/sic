@@ -151,7 +151,7 @@ export function renderReaderPage(
   );
   const report = checkReport.bodiesOfLaw.find((r) => r.shortName === shortName);
   const body = served.find((b) => b.shortName === shortName);
-  let shownBody = `<p class="empty">The Library holds no body of law yet.</p>`;
+  let shownBody = `<p class="empty">The Library holds no body of law yet. To add one, give your agent (Claude Code or Codex) the law's PDF and say “Ingest this”.</p>`;
   if (report && body && report.check && report.register) {
     const problems = {
       additions: additions.problems().find((p) => p.shortName === body.shortName),
