@@ -7,7 +7,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
@@ -16,7 +16,6 @@ import type { LibraryBuild } from "../../src/library/build.ts";
 import { formatBaseTextReport } from "../../src/library/outputs.ts";
 import { formatTrialReport, trialBuild } from "../../src/library/trial.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
 const HUERTO_SENTENCE = "Para fines de esta Ley, “huerto” significa un terreno público que la Junta asigna a un grupo de vecinos para el cultivo.";
 
@@ -173,27 +172,4 @@ test("the trial build's report lists each term kept with the number of provision
   const report = formatTrialReport(await trialBuild(await copyOfFixture(), "huertos"));
   // Artículos 3, 5 and 6 say "huerto".
   assert.ok(report.includes('Each term kept, with the number of provisions that use it:\n\n- "huerto": 3'));
-});
-
-test("the repository's own readings are read, nothing in them is left out, and the Rules' list of sentences not declared is empty", async () => {
-  const library = await signedCopyOfRepositoryLibrary();
-  const build = await buildLibrary(library);
-  for (const report of build.checkReport.bodiesOfLaw) {
-    assert.equal(report.reading?.refused, undefined, report.shortName);
-    assert.deepEqual(report.definedTerms?.problems, [], report.shortName);
-    assert.deepEqual(report.reading?.problems, [], report.shortName);
-  }
-  // The Reglamento's concepts and implied meanings are all kept. (The Rules' quote words that approved
-  // amendments replaced, and this copy's test keys do not verify those approvals, so some are left out here.)
-  assert.deepEqual(reportOf(build, "rtspr").reading?.inferredLeftOut, []);
-  assert.ok((reportOf(build, "rtspr").reading?.inferred?.concepts ?? 0) > 0);
-  // Each of the ten passages of the Rules that issue #159 names is a declared term, and nothing else is listed.
-  assert.equal(reportOf(build, "rpc").definedTerms?.terms.length, 10);
-  assert.deepEqual(reportOf(build, "rpc").reading?.unaccounted, []);
-  // The Reglamento's “Tribunal” is a definition its reading cannot declare (see the note in its reading.json), so it stays listed.
-  assert.deepEqual(reportOf(build, "rtspr").reading?.unaccounted, [
-    { provision: "rtspr 3", words: "En este Reglamento, el término “Tribunal” incluirá cualquiera de sus salas, cuando ello sea compatible con el propósito de la regla." },
-  ]);
-  // The register does not name the reading.
-  assert.ok(!(await readFile(join(library, "registers", "rpc.json"), "utf8")).includes("reading.json"));
 });

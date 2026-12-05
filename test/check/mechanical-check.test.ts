@@ -7,7 +7,7 @@
 // the check. So each test takes the fixture's Library as the build makes it,
 // changes it by hand the way a faulty split would, and gives it to the check
 // with the fixture's own text. The build and the running tool are tested at
-// their own places: the Rules' PDF passes (test/build/rules-split.test.ts), and
+// their own places: a PDF passes (test/build/older-poppler.test.ts), and
 // a failed check leaves no Library and says why (test/build/, test/http/).
 
 import { test } from "node:test";

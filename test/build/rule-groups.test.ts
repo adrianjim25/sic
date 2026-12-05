@@ -2,7 +2,7 @@
 // naming a rule group resolves to it, and one naming an inciso of a group
 // resolves to the group with a flag that the member is not determined, which
 // the check report lists. Expected values are written by hand from the
-// fixture's text (test/fixtures/rule-groups.ts) and the Rules' PDF.
+// fixture's text (test/fixtures/rule-groups.ts).
 
 import { test } from "node:test";
 import assert from "node:assert/strict";

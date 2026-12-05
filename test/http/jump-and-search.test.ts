@@ -4,8 +4,11 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { signChangedBaseText } from "../fixtures/passphrase.ts";
 import { searchResults, visibleText } from "./search-results.ts";
 import { startTool } from "./tool.ts";
 
@@ -102,6 +105,26 @@ test("a search of several words finds them together, and marks every place in th
 test("a search matches from the start of a word, not from inside one", async () => {
   assert.equal(searchResults(await (await ask("/search?q=huert")).text()).length, 5);
   assert.equal(searchResults(await (await ask("/search?q=orum")).text()).length, 0);
+});
+
+test("a search for a citation with periods in it finds it, and shows its whole sentence", async (t) => {
+  // Artículo 2's second paragraph, in a copy, cites a law and an article with periods inside, then starts a second sentence.
+  const library = await copyOfFixture();
+  const baseText = join(library, "bodies", "huertos", "texto.txt");
+  const before = "Se reconoce el derecho de los vecinos a organizarse para ese fin.";
+  const after =
+    "Se reconoce el derecho de los vecinos a organizarse para ese fin, según la Ley Núm. 235 de 12 de agosto de 1998 y el Art. 45 de la Ley Municipal. Los fondos ingresarán al Fondo Especial.";
+  await writeFile(baseText, (await readFile(baseText, "utf8")).replace(before, after));
+  await signChangedBaseText(library, "huertos", baseText);
+  const cited = await startTool(library);
+  t.after(() => cited.stop());
+  const search = async (q: string) => searchResults(await (await fetch(new URL(`/search?q=${encodeURIComponent(q)}`, cited.url))).text()).map((r) => r.sentence);
+
+  const first = "Se reconoce el derecho de los vecinos a organizarse para ese fin, según la Ley Núm. 235 de 12 de agosto de 1998 y el Art. 45 de la Ley Municipal.";
+  assert.deepEqual(await search("ley num. 235"), [first.replace("Ley Núm. 235", "[Ley Núm. 235]")]);
+  assert.deepEqual(await search("Art. 45"), [first.replace("Art. 45", "[Art. 45]")]);
+  // A full stop before a capital ends the sentence, so the second one is shown alone.
+  assert.deepEqual(await search("Fondo Especial"), ["Los fondos ingresarán al [Fondo Especial]."]);
 });
 
 test("a search that finds nothing says so plainly", async () => {

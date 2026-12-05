@@ -1,9 +1,8 @@
 // Test place two: dismissing a governed term (issue #169), on the running tool
-// with the invented fixture bodies of law and, in a copy, the Rules. The
-// fixture's huertos reading is given the governed term "Junta", governed by
-// Artículo 4 ("Creación de la Junta") and printed in Artículos 3, 4, 5 and 6;
-// Artículo 2 does not print it. On the Rules, "sentencia sumaria" holds the
-// defined term "sentencia". Expected values are written by hand.
+// with the invented fixture bodies of law. The fixture's huertos reading is
+// given the governed term "Junta", governed by Artículo 4 ("Creación de la
+// Junta") and printed in Artículos 3, 4, 5 and 6; Artículo 2 does not print
+// it. Expected values are written by hand.
 
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
@@ -14,7 +13,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 import { cardOf, unescapeHtml } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -128,14 +126,4 @@ test("a dismissal naming a governed term that is not on the provision it came fr
   const additions = await readFile(join(library, "additions", "huertos.json"), "utf8").catch(() => "{}");
   assert.equal(JSON.parse(additions).dismissed, undefined);
   assert.match(await page(tool), /class="governed-term"/);
-});
-
-test("on the Rules, once sentencia sumaria is dismissed, sentencia inside it is coloured and explained as the defined term", async (t) => {
-  const tool = await started(await signedCopyOfRepositoryLibrary(), t);
-  const card = cardOf(await page(tool), "rpc 39.1");
-  assert.equal((await post(tool, dismissFormOf(card, "sentencia sumaria"))).status, 303);
-  const after = cardOf(await page(tool), "rpc 39.1");
-  assert.doesNotMatch(after, /data-term="sentencia sumaria"/);
-  assert.match(after, /<span\b[^>]*class="defined-term"[^>]*>sentencia<\/span>\s+sumaria/);
-  assert.match(after, /<details\b[^>]*class="definition"[^>]*data-term="sentencia"/);
 });

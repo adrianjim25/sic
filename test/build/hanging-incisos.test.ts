@@ -13,13 +13,15 @@ import { buildLibrary } from "../../src/library/build.ts";
 import type { Paragraph } from "../../src/library/build.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { signChangedBaseText } from "../fixtures/passphrase.ts";
+import { changeDefinition } from "../fixtures/trial.ts";
 
 const MERCADOS = fileURLToPath(new URL("../fixtures/layout-library/bodies/mercados", import.meta.url));
 
-/** The fixture library with mercados copied in, its text perhaps changed, and signed with the test passphrase. */
-async function libraryWithMercados(change: (text: string) => string = (text) => text): Promise<string> {
+/** The fixture library with mercados copied in, its text and definition perhaps changed, and signed with the test passphrase. */
+async function libraryWithMercados(change: (text: string) => string = (text) => text, definition?: (definition: Record<string, unknown>) => void): Promise<string> {
   const library = await copyOfFixture();
   await cp(MERCADOS, join(library, "bodies", "mercados"), { recursive: true });
+  if (definition) await changeDefinition(join(library, "bodies", "mercados", "definition.json"), definition);
   const baseText = join(library, "bodies", "mercados", "texto.txt");
   await writeFile(baseText, change(await readFile(baseText, "utf8")));
   await signChangedBaseText(library, "mercados", baseText);
@@ -101,8 +103,8 @@ test("the fixture bodies of law, whose text does not hang, split as before", () 
 const LAST_LINE = " (b) El Alcalde podrá extender el horario en días de fiesta.\n";
 const WRAPPED = "\n Sección 1.4.- Remisión.\n (a) Véase el apartado Núm.\n     (b) del reglamento.\n";
 
-async function remision(change: (text: string) => string): Promise<Paragraph[] | undefined> {
-  const { library: rebuilt, checkReport } = await buildLibrary(await libraryWithMercados(change));
+async function remision(change: (text: string) => string, definition?: (definition: Record<string, unknown>) => void): Promise<Paragraph[] | undefined> {
+  const { library: rebuilt, checkReport } = await buildLibrary(await libraryWithMercados(change, definition));
   assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.problem, undefined);
   return rebuilt.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4")?.text;
 }
@@ -144,6 +146,22 @@ test("labels at a hanging inciso's continuation column after a line that ends a 
       { inciso: "(b)", depth: 0, words: "(b) Otro." },
     ],
   );
+});
+
+test("\"(i)\" is read as a letter or a roman numeral by its place in the sequence", async () => {
+  const lines = ["Sección 1.4.- Prueba.", "(a) Uno:", "    (i) primero;", "    (ii) segundo.", ...["b", "c", "d", "e", "f", "g", "h", "i", "j"].map((l) => `(${l}) Otro.`)];
+  // mercados' definition is given roman numerals as a third sequence, so "(i)" belongs to two.
+  const roman = (definition: Record<string, unknown>) => ((definition.incisos as { sequences: unknown[] }).sequences.push("i"));
+  const incisos = (await remision(withSeccion14(lines), roman))?.map((p) => p.inciso);
+  // Under (a) it begins a list: the roman numeral one. After (h) it is the letter i.
+  assert.deepEqual(incisos, ["(a)", "(a)(i)", "(a)(ii)", "(b)", "(c)", "(d)", "(e)", "(f)", "(g)", "(h)", "(i)", "(j)"]);
+});
+
+test("a label that skips ahead in its sequence is read as the next one, and the check report lists it", async () => {
+  const { library: rebuilt, checkReport } = await buildLibrary(await libraryWithMercados(withSeccion14(["Sección 1.4.- Prueba.", "(a) Uno.", "(c) Tres."])));
+  const seccion = rebuilt.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4");
+  assert.deepEqual(seccion?.text.map((p) => p.inciso), ["(a)", "(c)"]);
+  assert.deepEqual(checkReport.bodiesOfLaw.find((r) => r.shortName === "mercados")?.skippedLabels, [{ number: "1.4", label: "(c)", follows: "(a)" }]);
 });
 
 test("a heading's form after a line that ends with a declared abbreviation is read as text, and the check report lists it", async () => {
