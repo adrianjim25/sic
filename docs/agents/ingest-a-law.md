@@ -56,10 +56,12 @@ Keep that fingerprint: it goes in your report, and the lawyer compares it with t
 Then compare it with every base PDF the Library holds:
 
 ```bash
-sha256sum library/sources/*/*.pdf
+find library -name '*.pdf' -exec sha256sum {} + 2>/dev/null
 ```
 
-If one has the same fingerprint, the Library already holds this very file. Tell the lawyer which body of law it is, and stop: do nothing.
+(On an empty Library it prints nothing.)
+
+If one has the same fingerprint, the Library already holds this very file: as a base PDF, or under `amendments/` as an amending law's scan. Tell the lawyer which body of law or law it is, from its path, and stop: do nothing.
 
 Otherwise read the first pages (`pdftotext -layout -enc UTF-8 -l 5 "<file>" -`) and the titles of the bodies of law the Library holds (`"title"` in each `library/bodies/*/definition.json`), and decide which of these the document is:
 
