@@ -166,7 +166,7 @@ export type RegisterVerdict = { kind: "verified"; register: RegisterContents } |
 
 /**
  * The body of law's register, if the lawyer signed it: it must verify against
- * the committed verification key, name this body of law, and be readable.
+ * the Library's verification key, name this body of law, and be readable.
  * Whether it names the base text and agrees with its provisions is checked
  * by `checkAgainstBaseText`.
  */

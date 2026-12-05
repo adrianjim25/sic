@@ -1,6 +1,6 @@
 # The Library folder
 
-The `library/` folder at the root of your copy holds what the tool builds the Library from, plus the record of the last build. It is yours: the repository's git ignores the whole folder, so nothing in it is committed or sent anywhere, and the tool creates it when it first needs it. Pulling a new version of the tool leaves it untouched. One git command does reach it: a "clean everything" command with the option that also deletes ignored files, `git clean -x` (as in `git clean -fdx`), deletes the whole Library. Never run it in your copy.
+The `library/` folder at the root of your copy holds what the tool builds the Library from, plus the record of the last build. It is yours (ADR 0010): the tool's repository ignores the whole folder, so nothing in it is committed to the tool or sent anywhere, and the tool creates it when it first needs it. It keeps a local history of its own instead (see "The Library's own history" below). Pulling a new version of the tool leaves it untouched. One git command does reach it: a "clean everything" command with the option that also deletes ignored files, `git clean -x` (as in `git clean -fdx`), deletes the whole Library. Never run it in your copy.
 
 ```
 library/
@@ -21,12 +21,19 @@ library/
 ├── watch/
 │   └── <short name>.json    the amendment watch's file: the bills it follows, its notices and its last check
 ├── verification-key.json    the lawyer's verification key, which every signature is checked against
-├── library.json             the record of the last build, for git
+├── additions/
+│   ├── <short name>.json    the lawyer's additions: also-read links, pinned cases, notes, dismissals
+│   └── opinions/            the kept copy of each pinned or suggested opinion, by its fingerprint
+├── suggestions/
+│   └── <short name>.json    what agents suggested, until the lawyer accepts or dismisses it
+├── .page-marks/             the pages the lawyer marked compared, one file per base PDF; kept out of git
+├── library.json             the record of the last build, kept so that the Library's history shows every change to a provision's words
 ├── check-report.md          what the last build did to each base text
 ├── provisions/
 │   └── <short name>.txt     every heading the last build found, with its pages
 └── trial/
     └── <short name>.md      the last trial build's report, for the agent; kept out of git, never read back
+└── .gitignore               written by the ingestion recipe: keeps trial/ and .page-marks/ out of the Library's history
 ```
 
 Each folder in `bodies/` is one body of law; its base PDF is in `sources/<short name>/`. A body of law is served only once its amendment register is in `registers/`: one without a register is held but not yet turned on, and the Reader sends the lawyer to its review page to finish (see the [README](../README.md#add-another-body-of-law)).
@@ -93,3 +100,29 @@ It is the build itself, with that one body of law read without its amendment reg
 Every start of the tool runs the build again, and the tool serves only that result (ADR 0004). Then it compares `library.json` with the result. If they differ, it says which provisions differed and rewrites the file. Editing `library.json` changes nothing the Reader shows. The file exists so that git shows every change to a provision's words.
 
 The build is deterministic: the same inputs give the same `library.json`, byte for byte. A start with unchanged inputs leaves the file untouched.
+
+## The Library's own history
+
+The Library is a git repository of its own, in `library/.git`, with no remote: it is never pushed or sent anywhere. The ingestion recipe (`docs/agents/ingest-a-law.md`) creates it the first time it runs, and every recipe records its work there twice: at its start, anything left since the last run (such as the lawyer's signatures), and at its end, its own work. The tool itself never runs git, and nothing checks the history: it is there so the lawyer can see every change to a provision's words, and go back.
+
+An agent records the Library's state with these commands, from the tool's folder, with a message saying what changed:
+
+```bash
+git -C library add -A
+git -C library diff --cached --quiet || git -C library commit -m "<what changed>"
+```
+
+If git answers that it does not know who is committing, the computer has no git identity set. Record it for this Library alone, with a name that is not a person's: `git -C library config user.name "Sic Library"` and `git -C library config user.email "library@localhost"`.
+
+Never add a remote to it (`git -C library remote` must print nothing).
+
+## Moving a Library out of the repository
+
+Until issue #192 the tool's repository tracked the owner's Library. A commit that stops tracking files makes git delete them from the working folder when it is merged or checked out. So the move is done once, by hand, in this order:
+
+1. With the tool stopped, copy the whole folder somewhere outside the repository: `cp -a library ../library-backup`.
+2. Bring the change in (`git pull`, or merge it). Git deletes the tracked files in `library/`; files it never tracked stay.
+3. Copy the Library back: `cp -a ../library-backup/. library/`. Check that nothing differs: `diff -r ../library-backup library` prints nothing.
+4. Make it a repository of its own, as above: `git -C library init`, write `library/.gitignore` with the two lines `trial/` and `.page-marks/`, then record it with the two commands above and the message "The Library, moved out of the tool's repository".
+5. Start the tool and check that every body of law is served. Keep the backup until you have.
+

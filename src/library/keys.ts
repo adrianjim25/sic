@@ -3,7 +3,7 @@
 // it is needed, and exists only in memory for that one action: scrypt turns
 // the passphrase and a stored salt into the 32 bytes of an Ed25519 key. The
 // matching verification key is written to <library>/verification-key.json,
-// which is committed to the repository, and the build checks every signature
+// which stays in the Library (ADR 0010), and the build checks every signature
 // against it.
 //
 // Nothing here writes the passphrase or the signing key anywhere, or puts
@@ -94,7 +94,7 @@ export async function unlockSigningKey(libraryDir: string, passphrase: string): 
 
 export type VerificationKeyOutcome = { kind: "key"; key: KeyObject } | { kind: "problem"; problem: string };
 
-/** The committed verification key, or why there is none to check against. */
+/** The Library's verification key, or why there is none to check against. */
 export async function readVerificationKey(libraryDir: string): Promise<VerificationKeyOutcome> {
   const read = await readKeyFile(libraryDir);
   if (read.kind === "problem") return read;

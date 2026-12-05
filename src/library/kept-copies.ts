@@ -2,7 +2,7 @@
 // opened suggested case's (issue #71), as it was fetched, the copy the lawyer
 // saw. A copy is named by its fingerprint, so a pinned case and a suggestion
 // of the same opinion share one file. They are files beside the additions,
-// <library>/additions/opinions/<fingerprint>.pdf, committed to the repository
+// <library>/additions/opinions/<fingerprint>.pdf, kept in the Library's history
 // with them, and are not part of the rebuild (issue #1, "Shape").
 //
 // The fingerprint is recorded when the copy is fetched. Like everything the

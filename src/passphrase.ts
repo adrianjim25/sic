@@ -74,7 +74,7 @@ async function setup(input: PassphraseInput, libraryDir: string, replace: boolea
 
   const outcome = await setUpKeys(libraryDir, passphrase, { replace });
   if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was set up.`);
-  console.log(`Set up the keys. The verification key is in ${relative(process.cwd(), outcome.path) || KEY_FILE}; commit it.`);
+  console.log(`Set up the keys. The verification key is in ${relative(process.cwd(), outcome.path) || KEY_FILE}.`);
   return 0;
 }
 
@@ -87,7 +87,7 @@ async function signFile(input: PassphraseInput, file: string, libraryDir: string
 
   const outcome = await signBaseText(libraryDir, file, fingerprint.sha256, passphrase);
   if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was signed.`);
-  console.log(`Signed the fingerprint of ${relative(process.cwd(), file)}. The signed record is in ${relative(process.cwd(), outcome.path)}; commit it.`);
+  console.log(`Signed the fingerprint of ${relative(process.cwd(), file)}. The signed record is in ${relative(process.cwd(), outcome.path)}.`);
   return 0;
 }
 
@@ -151,7 +151,7 @@ async function signRegisterOf(input: PassphraseInput, shortName: string, library
   const passphrase = await input.ask("Passphrase: ");
   const outcome = await signRegister(libraryDir, register, passphrase);
   if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was signed.`);
-  console.log(`Signed amendment register no. ${register.number} of ${shortName}. It is in ${relative(process.cwd(), outcome.path)}; commit it.`);
+  console.log(`Signed amendment register no. ${register.number} of ${shortName}. It is in ${relative(process.cwd(), outcome.path)}.`);
   return 0;
 }
 
@@ -204,7 +204,7 @@ async function approveRecordAt(input: PassphraseInput, recordPath: string, libra
   const passphrase = await input.ask("Passphrase: ");
   const outcome = await approveRecord(libraryDir, recordPath, record, passphrase);
   if (outcome.kind === "refused") return refuse(`${outcome.reason} Nothing was approved.`);
-  console.log(`Approved ${record.law}. The approval is in ${relative(process.cwd(), outcome.path)}; commit it.`);
+  console.log(`Approved ${record.law}. The approval is in ${relative(process.cwd(), outcome.path)}.`);
   return 0;
 }
 

@@ -2,7 +2,7 @@
 // a base PDF, they sign its SHA-256 fingerprint with the passphrase, and the
 // signed record is written beside the file as <file>.signature.json. Before
 // each build, the build checks the file's bytes against that record and the
-// committed verification key, and serves no text from a file that fails.
+// Library's verification key, and serves no text from a file that fails.
 //
 // The signature covers a fixed statement that names what is signed, so it
 // can never be taken for the lawyer's signature on anything else, such as an
@@ -80,7 +80,7 @@ export type BaseTextVerdict = ({ kind: "verified" } & SignedOn) | { kind: "probl
 
 /**
  * Whether a base text's bytes are the ones the lawyer signed: its signed
- * record must verify against the committed verification key, and name the
+ * record must verify against the Library's verification key, and name the
  * fingerprint of exactly these bytes. The bytes are the ones the build goes
  * on to read, so nothing can be swapped in between.
  */
