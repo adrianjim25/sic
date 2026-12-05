@@ -63,6 +63,7 @@ document.addEventListener(
     if (!(details instanceof HTMLDetailsElement) || !details.classList.contains("official-page")) return;
     // The page opens in a pane beside the words, which moves them: its provision is brought back to the reading line.
     details.closest("article.provision")?.scrollIntoView({ block: "start" });
+    placePanel();
     if (!details.open) return;
     for (const image of details.querySelectorAll("img[data-src]")) loadPage(image);
   },
@@ -296,7 +297,9 @@ listProvisionsInRail();
 
 function placePanel() {
   if (!sidePanel) return;
-  const beside = roomForPanel.matches;
+  // While an official page is open it has the panel's place, so each card shows its own panel at its foot,
+  // and a clicked term opens its definition there.
+  const beside = roomForPanel.matches && !document.querySelector("details.official-page[open]");
   document.body.classList.toggle("panel-follows", beside);
   sidePanel.hidden = !beside;
   if (!beside) {

@@ -81,3 +81,9 @@ test("marking the provision being read in the rail scrolls the rail's own box, n
   assert.doesNotMatch(script, /link\.scrollIntoView/);
   assert.match(script, /rail\.scrollTop \+= railScrollBy\(/);
 });
+
+test("while an official page is open, each card shows its own panel, so a clicked term still opens its definition", () => {
+  // The page's pane takes the side panel's place; the script must then stop hiding the cards' own panels.
+  assert.match(script, /const beside = roomForPanel\.matches && !document\.querySelector\("details\.official-page\[open\]"\);/);
+  assert.match(script, /classList\.contains\("official-page"\)\) return;[\s\S]*?placePanel\(\);[\s\S]*?if \(!details\.open\) return;/, "opening or closing a page places the panel again");
+});
