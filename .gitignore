@@ -12,3 +12,5 @@ __pycache__/
 matters/
 # The lawyer's marks of compared pages: a convenience kept on this computer (issue #191)
 .page-marks/
+# The Library is the user's own and stays on their computer (issue #192): docs/library.md
+/library/

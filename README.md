@@ -145,7 +145,7 @@ A new body of law stays hidden in the Reader until its amendment register is sig
 
 | Folder or file | What it holds |
 |---|---|
-| [`library/`](library/) | The law itself: PDFs, signatures, amendments and registers. [Its README](library/README.md) explains each folder. |
+| `library/` | The law itself: PDFs, signatures, amendments and registers. It is yours: git ignores it, so it stays on your computer. [docs/library.md](docs/library.md) explains each folder. |
 | [`src/`](src/) | The tool's code. |
 | [`test/`](test/) | Automatic tests. |
 | [`GLOSSARY.md`](GLOSSARY.md) | What the project's terms mean (provision, register, addition, and so on). |

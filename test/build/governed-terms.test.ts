@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { buildLibrary } from "../../src/library/build.ts";
@@ -17,7 +17,7 @@ import type { LibraryBuild } from "../../src/library/build.ts";
 import { formatBaseTextReport } from "../../src/library/outputs.ts";
 import { formatTrialReport, trialBuild } from "../../src/library/trial.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
+import { signWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 const reading = (fields: object) => JSON.stringify({ writtenBy: "an agent", writtenOn: "2026-12-02", definedTerms: [], notDefinitions: [], ...fields });
 
@@ -103,13 +103,17 @@ test("a form that is both a defined and a governed term's refuses the reading, a
 });
 
 test("the trial report lists the titles whose words other provisions use, and the body of law passes with none of them declared", async () => {
-  const library = await signedCopyOfRepositoryLibrary();
-  await writeFile(join(library, "bodies", "rpc", "reading.json"), reading({}));
-  const trial = await trialBuild(library, "rpc");
+  const library = await copyOfFixture();
+  const baseText = join(library, "bodies", "riego", "texto.txt");
+  // Norma 2.2, a member of Norma 2 ("Turnos de riego"), now names both its group's title and Norma 2.1's ("Primer turno").
+  await writeFile(baseText, (await readFile(baseText, "utf8")).replace("El segundo turno comienza a las seis.", "El segundo turno comienza a las seis, tras los turnos de riego del primer turno."));
+  await signWithTestPassphrase(library, baseText);
+  await writeFile(join(library, "bodies", "riego", "reading.json"), reading({}));
+  const trial = await trialBuild(library, "riego");
   assert.equal(trial.passed, true);
   const report = formatTrialReport(trial);
   const list = report.slice(report.indexOf("## Titles other provisions use"), report.indexOf("## The build's report"));
-  // Regla 54 is "Mandamus", and Regla 52.3 says "una orden de injunction, de mandamus"; Regla 55.1, a member of Regla 55 ("Exequátur"), is left out.
-  assert.match(list, /^- rpc 54 "Mandamus": 1$/m);
-  assert.doesNotMatch(list, /"Exequátur"/);
+  // Norma 2's own member does not count for it, so its title is left out.
+  assert.match(list, /^- riego 2\.1 "Primer turno": 1$/m);
+  assert.doesNotMatch(list, /"Turnos de riego"/);
 });

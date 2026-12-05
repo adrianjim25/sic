@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const ROOT = resolve(process.argv[2] ?? fileURLToPath(new URL("../", import.meta.url)));
-const FOLDERS = ["src", "test", "library", "scripts"];
+const FOLDERS = ["src", "test", "scripts"];
 const TEMPORARY_FOLDER_HELPER = join(ROOT, "test", "fixtures", "temporary-folder.ts");
 const TEMPORARY_DIRECTORY_CALLS = new Set(["mkdtemp", "mkdtempSync", "mkdtempDisposable", "mkdtempDisposableSync", "tmpdir"]);
 

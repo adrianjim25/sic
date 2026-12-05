@@ -10,7 +10,7 @@
 // either into a message.
 
 import { createPrivateKey, createPublicKey, randomBytes, scrypt, sign, verify, type KeyObject } from "node:crypto";
-import { readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -65,6 +65,8 @@ export async function setUpKeys(
     setUpOn: calendarDate(now),
   };
   try {
+    // A new user's Library may not exist yet: it is not in the repository (issue #192).
+    await mkdir(libraryDir, { recursive: true });
     // Without --replace, the file is created only if there is none, in the same step that writes it.
     await writeFile(path, JSON.stringify(file, null, 2) + "\n", { flag: replace ? "w" : "wx" });
   } catch (error) {

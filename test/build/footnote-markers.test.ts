@@ -13,11 +13,7 @@ import { checkWords } from "../../src/library/check.ts";
 import { readDefinition } from "../../src/library/definition-file.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { assertRefused } from "../fixtures/definition-file.ts";
-import {
-  signChangedBaseText,
-  signDefinitionWithTestPassphrase,
-  signedCopyOfRepositoryLibrary,
-} from "../fixtures/passphrase.ts";
+import { signChangedBaseText, signDefinitionWithTestPassphrase } from "../fixtures/passphrase.ts";
 
 /** The fixture with Artículo 4-A's heading and text carrying footnote markers, and the definition declaring the markers given. */
 async function huertosWithMarkers(markers: string, textMarker = "1"): Promise<string> {
@@ -100,28 +96,4 @@ test("the mechanical check fails where the second reading does not show a declar
   const outcome = checkWords(read.definition, body, text.replace("quórum.1 Las", "quórum. Las"));
   assert.equal(outcome.passed, false);
   assert.match(outcome.passed ? "" : outcome.difference, /footnote marker "quórum\.1" is found on no line of page 1 of the second reading/);
-});
-
-test("the Reglamento del Tribunal Supremo's markers, declared, leave its headings and words as printed without them, and its check passes", async () => {
-  // The repository's own library, with rtspr's definition declaring three of its markers and signed with the test passphrase.
-  const library = await signedCopyOfRepositoryLibrary();
-  const path = join(library, "bodies", "rtspr", "definition.json");
-  const definition = JSON.parse(await readFile(path, "utf8"));
-  definition.footnoteMarkers = [
-    { page: 6, printed: "recomendar1", marker: "1" },
-    { page: 74, printed: "curiae23*", marker: "23*" },
-    { page: 79, printed: "Especial26", marker: "26" },
-  ];
-  await writeFile(path, `${JSON.stringify(definition, null, 2)}\n`);
-  await signDefinitionWithTestPassphrase(library, "rtspr");
-
-  const { library: built, checkReport } = await buildLibrary(library);
-  assert.equal(checkReport.bodiesOfLaw.find((r) => r.shortName === "rtspr")?.check?.passed, true);
-  const rtspr = built.bodiesOfLaw.find((b) => b.shortName === "rtspr");
-  const regla = (number: string) => rtspr?.provisions.find((p) => p.address.number === number);
-  assert.equal(regla("43")?.title, "Comparecencia como amicus curiae");
-  assert.equal(regla("51")?.title, "Comisionado Especial");
-  const words = (rtspr?.provisions ?? []).flatMap((p) => p.text.map((t) => t.words)).join(" ");
-  assert.ok(words.includes("recomendar la expedición de un auto"));
-  assert.ok(!words.includes("recomendar1"));
 });

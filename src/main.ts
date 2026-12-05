@@ -6,6 +6,7 @@
 // The build runs at every start, and again after every signing in the browser;
 // nothing served is read back from a stored file (ADR 0004).
 
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { loadLibrary } from "./load.ts";
@@ -20,6 +21,8 @@ const DEFAULT_PORT = 4317;
 async function main(args: string[]) {
   const { libraryDir, port } = parseArgs(args);
 
+  // The Library is the user's own and is not in the repository (issue #192): a first start makes its folder.
+  await mkdir(libraryDir, { recursive: true });
   const loaded = await loadLibrary(libraryDir);
 
   // Only tests set this: a stand-in on this machine answers for the Judiciary's site and CourtListener.

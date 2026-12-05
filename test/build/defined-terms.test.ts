@@ -1,7 +1,7 @@
 // Test place one: the Library build keeps each body of law's defined terms
 // (issue #26) from the list in its agent's reading (reading.json, issue #160),
 // each with the provision that defines it. Expected values are written by hand from the
-// fixtures' text and the Rules' PDF.
+// fixtures' text.
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,6 @@ import { join } from "node:path";
 import { buildLibrary } from "../../src/library/build.ts";
 import type { LibraryBuild } from "../../src/library/build.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
 
 function bodyIn(build: LibraryBuild, shortName: string) {
   const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
@@ -38,36 +37,6 @@ function assertReadingRefused(build: LibraryBuild, shortName: string, problem: R
   assert.equal(reportOf(build, shortName).problem, undefined);
   assert.equal(build.library.bodiesOfLaw.length, 2);
 }
-
-test("Regla 42.1 is the source of the definitions of sentencia and resolución, for the whole Rules; Regla 20.6 of fondos sobrantes, for itself only", async () => {
-  const build = await buildLibrary(await signedCopyOfRepositoryLibrary());
-  const rule = (number: string) => ({ bodyOfLaw: "rpc", numberOnEntry: number, source: "compilacion-2023" });
-  // The three terms the Rules' list held before the agent's reading (issue #160), first and unchanged.
-  assert.deepEqual(
-    bodyIn(build, "rpc").definedTerms.slice(0, 3).map(({ term, definedIn, appliesIn }) => ({ term, definedIn, appliesIn })),
-    [
-      { term: "sentencia", definedIn: rule("42.1"), appliesIn: "body of law" },
-      { term: "resolución", definedIn: rule("42.1"), appliesIn: "body of law" },
-      { term: "fondos sobrantes", definedIn: rule("20.6"), appliesIn: "defining provision" },
-    ],
-  );
-  assert.deepEqual(reportOf(build, "rpc").definedTerms, {
-    terms: [
-      { term: "sentencia", definedIn: "rpc 42.1", appliesIn: "body of law" },
-      { term: "resolución", definedIn: "rpc 42.1", appliesIn: "body of law" },
-      { term: "fondos sobrantes", definedIn: "rpc 20.6", appliesIn: "defining provision" },
-      // The seven the run of the reading recipe added, each from a passage issue #159 names.
-      { term: "tercero demandado", definedIn: "rpc 12.1", appliesIn: "body of law" },
-      { term: "declaración prestada con anterioridad al juicio", definedIn: "rpc 23.1", appliesIn: "defining provision" },
-      { term: "tribunal ante el cual el pleito esté pendiente", definedIn: "rpc 24.1", appliesIn: "defining provision" },
-      { term: "respuesta evasiva o incompleta", definedIn: "rpc 34.2", inciso: "(b)", appliesIn: "defining inciso" },
-      { term: "comisionado", definedIn: "rpc 41.1", appliesIn: "defining provision" },
-      { term: "estudio de título reciente", definedIn: "rpc 58.3", inciso: "(c)(2)", appliesIn: "defining inciso" },
-      { term: "Entregar una copia", definedIn: "rpc 67.2", appliesIn: "defining provision" },
-    ],
-    problems: [],
-  });
-});
 
 test("a term whose defining provision's words do not use it is left out and reported, and the body of law is still served", async () => {
   const library = await copyOfFixture();

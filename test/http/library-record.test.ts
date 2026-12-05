@@ -7,6 +7,7 @@ import { lstat, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises
 import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 import { startTool } from "./tool.ts";
 
 const QUORUM = "Tres miembros constituirán quórum.";
@@ -28,6 +29,16 @@ test("starting the tool writes the built Library as a record file", async (t) =>
     source: "compilacion-2025",
   });
   assert.ok(provision.text[0].words.startsWith(QUORUM));
+});
+
+test("started on a Library folder that does not exist yet, the tool makes it, writes its record and serves an empty Reader (issue #192)", async (t) => {
+  const library = join(await temporaryFolder(), "not-yet", "library");
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  assert.match(await (await fetch(tool.url)).text(), /The Library holds no body of law yet\./);
+  assert.doesNotMatch(tool.output(), /could not/, tool.output());
+  assert.deepEqual(JSON.parse(await readFile(join(library, "library.json"), "utf8")).bodiesOfLaw, []);
 });
 
 test("an edited record changes nothing that is served, is reported, and is rewritten from the build", async (t) => {

@@ -13,13 +13,14 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { buildLibrary } from "../../src/library/build.ts";
-import { signedCopyOfRepositoryLibrary } from "../fixtures/passphrase.ts";
+import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
+import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 
-// The PDF signed with the test passphrase, since only the lawyer can sign it with theirs.
-const LIBRARY = await signedCopyOfRepositoryLibrary();
-
-test("the build reads and checks the Rules with a pdftotext that has no -remove-hyphens option", async () => {
+test("the build reads and checks a PDF with a pdftotext that has no -remove-hyphens option", async () => {
+  // The invented plazas, whose base text is a three-page PDF, signed and served under a register.
+  const library = await copyWithUnregisteredPlazas();
+  await signRegisterWithTestPassphrase(library, "plazas");
   const real = (await promisify(execFile)("sh", ["-c", "command -v pdftotext"])).stdout.trim();
   const bin = await temporaryFolder();
   await writeFile(
@@ -35,11 +36,12 @@ exec "${real}" "$@"
   await chmod(join(bin, "pdftotext"), 0o755);
   process.env.PATH = `${bin}:${process.env.PATH}`;
 
-  const { library, checkReport } = await buildLibrary(LIBRARY);
+  const { library: built, checkReport } = await buildLibrary(library);
 
-  const report = checkReport.bodiesOfLaw.find((r) => r.shortName === "rpc");
+  const report = checkReport.bodiesOfLaw.find((r) => r.shortName === "plazas");
   assert.equal(report?.problem, undefined);
   assert.equal(report?.check?.passed, true);
+  assert.match(report?.extraction ?? "", /^poppler pdftotext \d+\.\d+\.\d+, -layout/, "the report names the poppler version");
   assert.doesNotMatch(report?.check?.reading ?? "", /remove-hyphens/, "the report names the options actually used");
-  assert.equal(library.bodiesOfLaw.find((b) => b.shortName === "rpc")?.provisions.length, 279);
+  assert.deepEqual(built.bodiesOfLaw.find((b) => b.shortName === "plazas")?.provisions.map((p) => p.title), ["Alcance.", "Horario.", "Fiestas."]);
 });

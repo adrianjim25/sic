@@ -10,6 +10,8 @@ import { join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { HUERTOS_PROVISIONS } from "../fixtures/huertos-expected.ts";
+import { signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 import { cardOf, statusOf, unescapeHtml, visibleText } from "./cards.ts";
 import { startTool } from "./tool.ts";
 
@@ -174,6 +176,42 @@ test("copy text yields the provision's words with its address and text status", 
 
 test("a body of law whose base text is not a PDF has no official page to show", () => {
   assert.ok(!/class="official-page"/.test(page));
+});
+
+test("the official page opens beside a provision, rendered from the verified PDF when it is asked for", async (t) => {
+  // plazas' three-page PDF, one Artículo on each page, signed and served under a register.
+  const plazas = await copyWithUnregisteredPlazas();
+  await signRegisterWithTestPassphrase(plazas, "plazas");
+  const other = await startTool(plazas);
+  t.after(() => other.stop());
+
+  const card = cardOf(await (await fetch(new URL("/?body=plazas", other.url))).text(), "plazas 2");
+  const images = [...card.matchAll(/<img\b[^>]*data-src="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(images, ["/page/plazas/2.png"], "one image for the page the provision is on, loaded only when asked for");
+  assert.match(card, /<details\b[^>]*class="official-page"/);
+
+  const image = await fetch(new URL("/page/plazas/3.png", other.url));
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("content-type"), "image/png");
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  assert.deepEqual([...bytes.slice(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+  for (const missing of ["/page/plazas/0.png", "/page/plazas/4.png", "/page/plazas/abc.png", "/page/plazas/1e1.png", "/page/nada/1.png"]) {
+    assert.equal((await fetch(new URL(missing, other.url))).status, 404, missing);
+  }
+});
+
+test("a page is not rendered from a PDF that changed after the build verified it", async (t) => {
+  const plazas = await copyWithUnregisteredPlazas();
+  await signRegisterWithTestPassphrase(plazas, "plazas");
+  const other = await startTool(plazas);
+  t.after(() => other.stop());
+  const pdf = join(plazas, "bodies", "plazas", "texto.pdf");
+  await writeFile(pdf, Buffer.concat([await readFile(pdf), Buffer.from("\n% changed\n")]));
+
+  const image = await fetch(new URL("/page/plazas/2.png", other.url));
+  assert.equal(image.status, 409);
+  assert.match(await image.text(), /changed since/);
 });
 
 test("the Reader's page loads the script behind copy link, copy text and the official page", async () => {
