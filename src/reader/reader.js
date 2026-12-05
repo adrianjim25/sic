@@ -438,11 +438,13 @@ systemDark.addEventListener("change", () => {
 addEventListener("storage", (event) => {
   if (event.key === THEME || event.key === null) followChoice();
 });
-// A page brought back by the Back button is not loaded again, so it would keep the mode it had; a tab
-// looked at again may be on another port, whose change no storage event reports.
+// A page brought back by the Back button is not loaded again, so it would keep the mode it had.
 addEventListener("pageshow", (event) => {
   if (event.persisted) followChoice();
 });
+// A tab open on another port hears no storage event: Chrome and Edge report the cookie's change at once;
+// elsewhere the tab follows when it is looked at again.
+globalThis.cookieStore?.addEventListener("change", followChoice);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") followChoice();
 });

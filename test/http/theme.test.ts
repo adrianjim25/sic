@@ -42,8 +42,11 @@ test("every kind of page the tool serves sets the lawyer's light or dark choice 
     assert.match(page.slice(0, page.indexOf("</head>")), /<script src="\/theme\.js"><\/script>/, `${path} loads theme.js in its head`);
   }
 
-  // The button keeps the choice in a cookie for the whole site, which every port shares.
-  assert.match(await (await fetch(new URL("/reader.js", tool.url))).text(), /document\.cookie = `\$\{THEME\}=\$\{next\}; path=\/;/);
+  // The button keeps the choice in a cookie for the whole site, which every port shares, and a page open on
+  // another port follows when that cookie changes.
+  const readerScript = await (await fetch(new URL("/reader.js", tool.url))).text();
+  assert.match(readerScript, /document\.cookie = `\$\{THEME\}=\$\{next\}; path=\/;/);
+  assert.match(readerScript, /cookieStore\?\.addEventListener\("change", followChoice\)/);
 
   // theme.js, run as the browser runs it: the cookie wins over this port's storage and over the system.
   const themeScript = await (await fetch(new URL("/theme.js", tool.url))).text();
