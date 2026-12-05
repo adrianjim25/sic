@@ -446,3 +446,31 @@ test("a body of law already turned on whose base PDF was replaced by one not sig
   await assert.rejects(readFile(`${pdf}.signature.json`), { code: "ENOENT" });
   assert.equal(await readFile(join(library, "registers", "plazas.json"), "utf8"), before);
 });
+
+test("a body of law turned on whose register was edited since it was signed is not offered the one-entry signing of a replaced base PDF either (issue #192)", async (t) => {
+  const library = await copyWithUnregisteredPlazas();
+  await signRegisterWithTestPassphrase(library, "plazas");
+  // A pending law entered by hand: the register no longer verifies until the lawyer signs it again.
+  const registerFile = join(library, "registers", "plazas.json");
+  const register = JSON.parse(await readFile(registerFile, "utf8"));
+  register.laws.push({ law: "Ley 5-2026", link: "https://leyes.villa-inventada.example/ley-5-2026", includedInBaseText: { es: false }, touches: [{ operation: "replace", identity: "plazas 2 from reglamento-2026", addressAtTheTime: "plazas 2" }] });
+  await writeFile(registerFile, JSON.stringify(register, null, 2));
+  const pdf = join(library, "bodies", "plazas", "texto.pdf");
+  await writeFile(pdf, textPdf([PLAZAS_PAGES[0], ["Artículo 2. Horario.", "Las plazas abren a las siete, salvo lo que dispone el Artículo 3."], PLAZAS_PAGES[2]]));
+  await rm(`${pdf}.signature.json`);
+  const before = await readFile(registerFile, "utf8");
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { page } = await openUntilChecked(tool);
+
+  assert.doesNotMatch(page, /<form\b[^>]*class="sign"/);
+  assert.match(visibleText(signingSection(page)), /This body of law is already turned on, and its base PDF is not signed yet: replacing its base PDF is not supported yet\./);
+  const answer = await sign(tool, { action: "/definition-review/plazas/sign", fields: [["pdf", await sha256(pdf)], ["register", "any"]] }, TEST_PASSPHRASE);
+  assert.equal(answer.status, 409);
+  assert.match(visibleText(await answer.text()), /This body of law is already turned on, so a base PDF not signed yet is not signed here: replacing its base PDF is not supported yet\. Nothing was signed\./);
+  await assert.rejects(readFile(`${pdf}.signature.json`), { code: "ENOENT" });
+  assert.equal(await readFile(registerFile, "utf8"), before);
+  const inbox = visibleText(await (await fetch(new URL("/review", tool.url))).text());
+  assert.doesNotMatch(inbox, /type your passphrase once/);
+  assert.match(inbox, /Its PDF is not signed yet\. Replacing the base PDF of a body of law in force is not supported yet: put back the PDF it was signed with\./);
+});

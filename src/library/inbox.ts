@@ -14,7 +14,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { BODIES_FOLDER, type LibraryBuild } from "./build.ts";
 import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
-import { checkRegister, languagesOf, type Language, type RegisterContents } from "./register.ts";
+import { checkRegister, languagesOf, registerFileHeld, type Language, type RegisterContents } from "./register.ts";
 import { isShortName, listRecords, readForReview, type RecordUnderReview } from "./review.ts";
 import { registersOf } from "./served.ts";
 import { sha256Of, signatureFileOf } from "./signed-base-text.ts";
@@ -272,7 +272,7 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     if (unsigned !== undefined) {
       const signOnce = "On its review page, compare the pages the page check flags, then type your passphrase once: it signs the PDF and its amendment register together. Compare the PDF's fingerprint, under Details, with the one your agent reported.";
       // shortcut: one whose signed register verifies is in force, and replacing its base PDF waits for newer compilations (issue #192, slice 5).
-      const inForce = (await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName)).kind === "verified";
+      const inForce = await registerFileHeld(libraryDir, shortName);
       const says = inForce
         ? `${standing.says} Its PDF is not signed yet. Replacing the base PDF of a body of law in force is not supported yet: put back the PDF it was signed with.`
         : standing.says.startsWith("A new body of law")

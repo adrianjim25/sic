@@ -27,7 +27,7 @@ import { nameKey } from "./cross-references.ts";
 import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { Language, RegisterContents } from "./register.ts";
-import { checkBaseTextNamed, checkRegister, readRegisterDraft, readThroughHistory, registerToSign, shownFingerprintOf } from "./register.ts";
+import { checkBaseTextNamed, checkRegister, readRegisterDraft, registerFileHeld, readThroughHistory, registerToSign, shownFingerprintOf } from "./register.ts";
 import { pagesOf } from "./review.ts";
 import { checkSignedBaseText, hasSignatureFile, sha256Of } from "./signed-base-text.ts";
 import type { TrialBuild } from "./trial.ts";
@@ -62,6 +62,11 @@ export interface DefinitionUnderReview {
   register: RegisterToSign;
   /** Whether a signed amendment register of this body of law verifies, whatever it names. */
   registerSigned: boolean;
+  /**
+   * Whether the body of law has an amendment register file at all, signed, edited or not. Only one with none has never
+   * been turned on, and only its unsigned base PDF is signed with the first register by one entry (issue #192).
+   */
+  registerHeld: boolean;
   /** The references to bodies of law the Library does not hold, counted by body of law, in the order first named. */
   outside: { body: string; count: number }[];
 }
@@ -126,6 +131,7 @@ export async function readForDefinitionReview(libraryDir: string, shortName: str
       ...(baseText ? { baseText } : {}),
       register: await registerAsSigned(libraryDir, trial, baseText),
       registerSigned: verdict.kind === "verified",
+      registerHeld: await registerFileHeld(libraryDir, shortName),
       outside: [...counts.values()],
     },
   };
@@ -178,7 +184,7 @@ export async function registerToSignFromReview(
     return { kind: "refused", why: "The base PDF has changed since the review page showed it. Open the review page again and review it before signing." };
   }
   // shortcut: only a body of law not yet turned on; a newer compilation of one in force waits for its own review of what changes (issue #192, slice 5).
-  if (review.baseText.signedOn === undefined && review.registerSigned) return { kind: "refused", why: "This body of law is already turned on, so a base PDF not signed yet is not signed here: replacing its base PDF is not supported yet." };
+  if (review.baseText.signedOn === undefined && review.registerHeld) return { kind: "refused", why: "This body of law is already turned on, so a base PDF not signed yet is not signed here: replacing its base PDF is not supported yet." };
   const toSign = review.register;
   if (toSign.kind === "problem") return { kind: "refused", why: toSign.problem };
   if (toSign.problem !== undefined) return { kind: "refused", why: toSign.problem };
