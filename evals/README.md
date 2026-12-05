@@ -17,6 +17,7 @@ node scripts/agent-evals.ts --without-sic
 - `--runs 3`: how many times each question is asked (the default is 3).
 - `--only quote-47,none-99`: ask only these questions.
 - `--model sonnet`, `--judge-model sonnet`: the model that answers, and the model that grades.
+- `--effort high`: how hard the answering agent thinks (low, medium, high, xhigh or max). Left out, it uses Claude Code's default.
 - `--parallel 4`: how many answers are worked on at once. More than 4 tends to run into rate limits.
 
 Each answer takes about a minute, grading included. The whole set (50 questions, 3 runs, with and without Sic) takes over an hour and costs roughly $40–60 on Opus. Run a few questions with `--only` first.

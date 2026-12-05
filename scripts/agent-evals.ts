@@ -11,7 +11,7 @@
 // all, to measure what Sic changes.
 //
 //   node scripts/agent-evals.ts [--sic http://127.0.0.1:4317/mcp] [--library library]
-//     [--runs 3] [--parallel 4] [--only id,id] [--without-sic] [--model name] [--judge-model name]
+//     [--runs 3] [--parallel 4] [--only id,id] [--without-sic] [--model name] [--effort high] [--judge-model name]
 //
 // Sic must already be running on the same Library (npm start). The answers and
 // the report go to evals/runs/<date and time>/.
@@ -122,6 +122,7 @@ async function main() {
       only: { type: "string" },
       "without-sic": { type: "boolean", default: false },
       model: { type: "string" },
+      effort: { type: "string" },
       "judge-model": { type: "string" },
     },
   });
@@ -148,7 +149,7 @@ async function main() {
 
   let done = 0;
   const graded = await inParallel(jobs, parallel, async ({ mode, question, run }) => {
-    const asked = await askAgent(question.question, mode, values.sic, values.model, work);
+    const asked = await askAgent(question.question, mode, values.sic, values.model, values.effort, work);
     const result = await grade(question, mode, run, asked, provisions, values["judge-model"], work);
     done += 1;
     console.log(`[${done}/${jobs.length}] ${mode}: ${question.id} run ${run}${result.error ? ` (error: ${result.error})` : ""}`);
@@ -203,7 +204,7 @@ interface Asked {
 }
 
 /** One question to a fresh headless Claude Code, with Sic's read-only tools or with no tools, and none of the user's settings. */
-async function askAgent(question: string, mode: Mode, sic: string, model: string | undefined, cwd: string): Promise<Asked> {
+async function askAgent(question: string, mode: Mode, sic: string, model: string | undefined, effort: string | undefined, cwd: string): Promise<Asked> {
   const tools =
     mode === "with Sic"
       ? [
@@ -216,7 +217,7 @@ async function askAgent(question: string, mode: Mode, sic: string, model: string
         ]
       : [];
   const args = ["-p", question, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", "--tools", "", "--setting-sources", "", "--no-session-persistence"];
-  const { stdout, error } = await runProgram("claude", [...args, ...tools, ...(model ? ["--model", model] : [])], cwd);
+  const { stdout, error } = await runProgram("claude", [...args, ...tools, ...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : [])], cwd);
 
   const asked: Asked = { answer: "", toolCalls: [], returned: "", costUsd: 0, seconds: 0, error };
   const returned: string[] = [];
