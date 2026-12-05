@@ -6,17 +6,18 @@
 
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { calendarDate } from "../../src/library/calendar.ts";
 import { readVerificationKey } from "../../src/library/keys.ts";
 import { checkRegister } from "../../src/library/register.ts";
 import { checkSignedBaseText } from "../../src/library/signed-base-text.ts";
-import { addLaw3Record, approveLaw3, approvalOf, COMPILATION_WORDING, LAW_3_WORDING } from "../fixtures/amendments.ts";
+import { addLaw3Record, approveLaw3, approvalOf, COMPILATION_WORDING, enterLaw3Of2026, LAW_3_WORDING, recordOf } from "../fixtures/amendments.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { legislatureStandIn } from "../fixtures/legislature.ts";
 import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
+import { textPdf } from "../fixtures/text-pdf.ts";
 import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 import { visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
@@ -247,15 +248,22 @@ test("the review page of a law not in the register says so at the top, and shows
   assert.ok(change.indexOf("wording before") < change.indexOf("wording first"), "before comes first, beside after");
 });
 
-test("'Sign as received' in the browser writes a signature file the existing check accepts; an unsigned PDF is offered in the inbox with that button", async (t) => {
-  const library = await copyWithUnregisteredPlazas();
-  const pdf = join(library, "bodies", "plazas", "texto.pdf");
-  await rm(`${pdf}.signature.json`);
+/** A copy of the fixture with a new PDF in sources/mercados/, unsigned, and no definition of mercados yet: as the lawyer receives one. */
+async function withReceivedPdf(): Promise<{ library: string; pdf: string }> {
+  const library = await copyOfFixture();
+  await mkdir(join(library, "sources", "mercados"), { recursive: true });
+  const pdf = join(library, "sources", "mercados", "reglamento.es.pdf");
+  await writeFile(pdf, textPdf([["Sección 1.1.- Alcance.", "Este Reglamento rige los mercados."]]));
+  return { library, pdf };
+}
+
+test("'Sign as received' in the browser writes a signature file the existing check accepts; an unsigned PDF with no definition yet is offered in the inbox with that button", async (t) => {
+  const { library, pdf } = await withReceivedPdf();
   const running = await tool(t, library);
 
   const item = itemTitled(itemsIn(await page(running, "/review"), "needs-you"), "A new PDF to sign as received");
   assert.ok(item);
-  assert.match(item, /<details class="more"><summary>Details<\/summary>\n<p>bodies\/plazas\/texto\.pdf<\/p>\n<p>SHA-256 fingerprint [0-9a-f]{64}<\/p>/);
+  assert.match(item, /<details class="more"><summary>Details<\/summary>\n<p>sources\/mercados\/reglamento\.es\.pdf<\/p>\n<p>SHA-256 fingerprint [0-9a-f]{64}<\/p>/);
 
   // A wrong passphrase signs nothing.
   assert.equal((await press(running, item, "/sign-received", { passphrase: "not the passphrase" })).status, 403);
@@ -268,23 +276,53 @@ test("'Sign as received' in the browser writes a signature file the existing che
   assert.ok(!running.output().includes(TEST_PASSPHRASE), "the passphrase is never printed");
 });
 
-test("a write of the register, an approval and a PDF signature, each stopped half way, leaves the earlier file as it was and readable", async (t) => {
+test("a PDF an agent has already worked on is never signed as received: the inbox lists it as a problem that points to the terminal, and the button is refused", async (t) => {
+  // Plazas has a definition already, and both its base PDF and a new PDF beside its sources are unsigned.
+  const library = await copyWithUnregisteredPlazas();
+  const base = join(library, "bodies", "plazas", "texto.pdf");
+  await rm(`${base}.signature.json`);
+  await mkdir(join(library, "sources", "plazas"), { recursive: true });
+  const other = join(library, "sources", "plazas", "nuevo.pdf");
+  await writeFile(other, await readFile(base));
+  const running = await tool(t, library);
+
+  const inbox = await page(running, "/review");
+  assert.equal(itemTitled(itemsIn(inbox, "needs-you"), "A new PDF to sign as received"), undefined, "no signing button is offered");
+  const problems = itemsIn(inbox, "problems").filter((item) => item.includes("<strong>An unsigned PDF that an agent has already worked on</strong>"));
+  assert.equal(problems.length, 2);
+  for (const item of problems) {
+    assert.match(visibleText(item), /It cannot be signed as received here\. .* sign it at the terminal/);
+    assert.match(item, /npm run passphrase -- sign library\/(?:bodies\/plazas\/texto|sources\/plazas\/nuevo)\.pdf/);
+  }
+
+  // The button, sent all the same with the right fingerprint and passphrase, signs neither.
+  const { createHash } = await import("node:crypto");
+  for (const [file, path] of [["sources/plazas/nuevo.pdf", other], ["bodies/plazas/texto.pdf", base]]) {
+    const body = new URLSearchParams({ file, pdf: createHash("sha256").update(await readFile(path)).digest("hex"), passphrase: TEST_PASSPHRASE });
+    const answer = await fetch(new URL("/sign-received", running.url), { method: "POST", headers: FROM_THE_READER(running.url), body, redirect: "manual" });
+    assert.ok([404, 409].includes(answer.status), `${file}: ${answer.status}`);
+    await assert.rejects(readFile(`${path}.signature.json`));
+  }
+});
+
+test("a write of the register, an approval and a PDF signature that cannot finish leaves the earlier file as it was and readable", { skip: process.getuid?.() === 0 && "a read-only folder does not stop root from writing" }, async (t) => {
   const library = await copyOfFixture();
   const record = await approveLaw3(library);
-  const plazas = await copyWithUnregisteredPlazas();
-  const pdf = join(plazas, "bodies", "plazas", "texto.pdf");
-  await rm(`${pdf}.signature.json`);
+  const { library: received, pdf } = await withReceivedPdf();
   const running = await tool(t, library);
-  const other = await tool(t, plazas);
-  // Each write is stopped half way: a folder stands where the tool writes the file before moving it into place.
-  const obstruct = (path: string, by: RunningTool) => mkdir(`${path}.${by.pid}.writing`);
+  const other = await tool(t, received);
+  // Each write is stopped: the folder it is written in takes no new file, so nothing can be written beside the file and moved into place.
+  const readOnly = async (folder: string) => {
+    await chmod(folder, 0o555);
+    t.after(() => chmod(folder, 0o755));
+  };
 
   // The register, signed again on its review page.
   const register = join(library, "registers", "huertos.json");
   const registerBefore = await readFile(register, "utf8");
-  await obstruct(register, running);
   const review = await page(running, "/definition-review/huertos");
   const signForm = /<form class="sign"[\s\S]*?<\/form>/.exec(review)?.[0] ?? "";
+  await readOnly(join(library, "registers"));
   assert.equal((await press(running, signForm, "/definition-review/huertos/sign", { passphrase: TEST_PASSPHRASE })).status, 500);
   assert.equal(await readFile(register, "utf8"), registerBefore);
   assert.equal((await checkRegister(await readVerificationKey(library), library, "huertos")).kind, "verified");
@@ -292,22 +330,116 @@ test("a write of the register, an approval and a PDF signature, each stopped hal
   // The approval, made again on the record's review page.
   const approval = approvalOf(record);
   const approvalBefore = await readFile(approval, "utf8");
-  await obstruct(approval, running);
   const approveForm = /<form class="approve"[\s\S]*?<\/form>/.exec(await page(running, "/review/huertos/ley-3-2026"))?.[0] ?? "";
   const fields = new URLSearchParams([...approveForm.matchAll(/name="fingerprint" value="([0-9a-f]{64})"/g)].map(([, f]) => ["fingerprint", f]));
   fields.append("passphrase", TEST_PASSPHRASE);
+  await readOnly(join(record, ".."));
   const approving = await fetch(new URL("/review/huertos/ley-3-2026/approve", running.url), { method: "POST", headers: FROM_THE_READER(running.url), body: fields, redirect: "manual" });
   assert.equal(approving.status, 500);
   assert.equal(await readFile(approval, "utf8"), approvalBefore);
   assert.ok(visibleText(await page(running, "/review/huertos/ley-3-2026")).includes("Approved against the scan on"), "the approval still reads");
 
   // The PDF's signature, signed as received: nothing half written is left, and the PDF still waits to be signed.
-  await obstruct(`${pdf}.signature.json`, other);
   const item = itemTitled(itemsIn(await page(other, "/review"), "needs-you"), "A new PDF to sign as received");
   assert.ok(item);
+  await readOnly(join(pdf, ".."));
   assert.equal((await press(other, item, "/sign-received", { passphrase: TEST_PASSPHRASE })).status, 500);
   await assert.rejects(readFile(`${pdf}.signature.json`));
+  assert.deepEqual(await readdir(join(pdf, "..")), ["reglamento.es.pdf"]);
   assert.ok(itemTitled(itemsIn(await page(other, "/review"), "needs-you"), "A new PDF to sign as received"));
+});
+
+test("two buttons pressed at once on one watch file both take effect, and so does a button pressed while a check runs", async (t) => {
+  const site = await legislatureStandIn(t, [
+    {
+      id: 9300,
+      code: "PC0300",
+      kind: "Proyecto de la Cámara",
+      title: "Para enmendar el Artículo 5 de la Ley de Huertos Comunitarios de Villa Inventada.",
+      filed: "02/03/2026",
+      events: [{ name: "Radicado", date: "02/03/2026" }],
+    },
+  ]);
+  let answerThePage!: () => void;
+  site.slowPages.set(9300, new Promise((resolve) => (answerThePage = resolve)));
+  const library = await copyOfFixture();
+  const hourAgo = { at: new Date(Date.now() - 3_600_000).toISOString() };
+  await writeFile(join(library, "watch", "riego.json"), JSON.stringify({ lastCheck: hourAgo }));
+  await writeFile(
+    join(library, "watch", "huertos.json"),
+    JSON.stringify({
+      lastCheck: hourAgo,
+      pendingBills: [{ bill: "P. de la C. 300", page: "https://sutra.oslpr.org/medidas/9300", stage: "in the legislature", touches: [{ identity: "huertos 5 from compilacion-2025", addressAtTheTime: "huertos 5" }] }],
+      notices: [NOTICE(701), NOTICE(702), NOTICE(703)],
+    }),
+  );
+  const running = await tool(t, library, { LEX_WORKBENCH_LEGISLATURE_STAND_IN: site.origin });
+  const needsYou = await itemsIn(await page(running, "/review"), "needs-you");
+  const dismiss = (bill: string) => press(running, itemTitled(needsYou, bill) ?? "", "/watch/dismiss");
+
+  const [first, second] = await Promise.all([dismiss("P. del S. 701"), dismiss("P. del S. 702")]);
+  assert.deepEqual([first.status, second.status], [303, 303]);
+  const dismissed = () => watchFile(library).then((f) => (f.notices as { bill: string; dismissed?: boolean }[]).filter((n) => n.dismissed).map((n) => n.bill));
+  assert.deepEqual(await dismissed(), ["P. del S. 701", "P. del S. 702"]);
+
+  // A check is running, held on the bill's page; a button pressed meanwhile is kept by the check that ends after it.
+  const checked = fetch(new URL("/watch/check", running.url), { method: "POST", headers: FROM_THE_READER(running.url), body: "", redirect: "manual" });
+  const until = Date.now() + 30_000;
+  while (!site.requests.some((r) => r.startsWith("/medidas/9300"))) {
+    assert.ok(Date.now() < until, "the check reads the bill's page");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal((await dismiss("P. del S. 703")).status, 303);
+  answerThePage();
+  assert.equal((await checked).status, 303);
+  assert.deepEqual(await dismissed(), ["P. del S. 701", "P. del S. 702", "P. del S. 703"]);
+  assert.ok((await watchFile(library)).lastCheck, "the check recorded itself too");
+});
+
+test("an approval made in the browser is not In force until the build applies it: it waits for a restart, and a law the build refused is a problem", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  await addLaw3Record(library);
+  const running = await tool(t, library);
+  const approveForm = /<form class="approve"[\s\S]*?<\/form>/.exec(await page(running, "/review/huertos/ley-3-2026"))?.[0] ?? "";
+  const fields = new URLSearchParams([...approveForm.matchAll(/name="fingerprint" value="([0-9a-f]{64})"/g)].map(([, f]) => ["fingerprint", f]));
+  fields.append("passphrase", TEST_PASSPHRASE);
+  assert.equal((await fetch(new URL("/review/huertos/ley-3-2026/approve", running.url), { method: "POST", headers: FROM_THE_READER(running.url), body: fields })).status, 200);
+
+  const waiting = itemTitled(itemsIn(await page(running, "/review"), "needs-you"), "Ley 3-2026");
+  assert.ok(waiting, "approved but not yet applied still needs the lawyer");
+  assert.match(visibleText(waiting), /not served yet\. Restart the tool/);
+  assert.equal(itemTitled(itemsIn(await page(running, "/review"), "done-fold"), "Ley 3-2026"), undefined);
+  await running.stop();
+
+  const restarted = await tool(t, library);
+  assert.ok(itemTitled(itemsIn(await page(restarted, "/review"), "done-fold"), "Ley 3-2026"), "applied at start, it is in force");
+  await restarted.stop();
+
+  // A second record of the same law, approved too: the build applies neither, and says so.
+  await cp(recordOf(library), recordOf(library, "ley-3-2026-bis"));
+  await cp(approvalOf(recordOf(library)), approvalOf(recordOf(library, "ley-3-2026-bis")));
+  const refused = await tool(t, library);
+  const problems = itemsIn(await page(refused, "/review"), "problems").filter((item) => item.includes("<strong>Ley 3-2026</strong>"));
+  assert.equal(problems.length, 2, "each record of the law is a problem");
+  assert.match(visibleText(problems[0]), /did not apply this law.*has more than one amendment record/);
+});
+
+test("a body of law whose folder is added while the tool runs is listed at once, and counted", async (t) => {
+  const library = await copyOfFixture();
+  const running = await tool(t, library);
+  const before = waitingOn(await page(running, "/review"));
+  assert.equal(itemTitled(itemsIn(await page(running, "/review"), "needs-you"), "Reglamento de Plazas de Villa Inventada"), undefined);
+
+  const prepared = await copyWithUnregisteredPlazas();
+  await cp(join(prepared, "bodies", "plazas"), join(library, "bodies", "plazas"), { recursive: true });
+
+  const inbox = await page(running, "/review");
+  const item = itemTitled(itemsIn(inbox, "needs-you"), "Reglamento de Plazas de Villa Inventada");
+  assert.ok(item, inbox);
+  assert.match(visibleText(item), /waiting to be turned on/);
+  assert.equal(waitingOn(inbox), before + 1);
+  assert.equal(waitingOn(await page(running, "/")), before + 1);
 });
 
 test("a register written in a format version the tool does not know serves no text of that body of law, and the inbox and the terminal say why", async (t) => {

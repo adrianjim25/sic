@@ -12,7 +12,7 @@ import { access, readdir, readFile } from "node:fs/promises";
 import { join, relative, resolve, sep } from "node:path";
 
 import { BODIES_FOLDER, type LibraryBuild } from "./build.ts";
-import { readDefinition } from "./definition-file.ts";
+import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
 import { checkRegister } from "./register.ts";
 import { isShortName, listRecords, readForReview } from "./review.ts";
@@ -80,6 +80,12 @@ export function startUpProblems(build: LibraryBuild): { shortName: string; line:
 export async function readInbox(libraryDir: string, build: LibraryBuild): Promise<Inbox> {
   const inbox: Inbox = { problems: [], needsYou: [], coming: [], done: [] };
   const titles = new Map(build.checkReport.bodiesOfLaw.map((b) => [b.shortName, b.title]));
+  // A body of law whose folder was added since the tool started is listed too, by its definition's title.
+  for (const shortName of await foldersIn(join(libraryDir, BODIES_FOLDER))) {
+    if (titles.has(shortName)) continue;
+    const read = await readDefinition(join(libraryDir, BODIES_FOLDER, shortName));
+    titles.set(shortName, read.kind === "read" ? read.definition.title : shortName);
+  }
   const titleOf = (shortName: string) => titles.get(shortName) ?? shortName;
   const served = new Set(registersOf(build).map((r) => r.shortName));
 
@@ -113,7 +119,16 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     if (review.scan.kind !== "matches") inbox.problems.push(item("Problem", "The law's scan beside this record is missing or is not the one the record names, so it cannot be read or approved."));
     else if (waiting > 0) inbox.needsYou.push(item("Needs you", `Read the draft against the law's scan and approve it: ${waiting === 1 ? "1 change waits" : `${waiting} changes wait`} for your approval.`));
     else if (!review.inRegister) inbox.needsYou.push(item("Needs you", "Approved, but the law is not in the amendment register, so nothing in it applies until it is entered there and the register is signed."));
-    else inbox.done.push(item("In force", "Approved and in the amendment register."));
+    else {
+      // In force only once the build this tool serves has applied it; what that build refused is a problem.
+      const report = build.checkReport.bodiesOfLaw.find((b) => b.shortName === named.shortName);
+      const refused = [...(report?.problem === undefined ? [] : [report.problem]), ...(report?.amendments?.problems ?? [])].filter((p) => names(p, record.law));
+      const applied = report?.amendments?.applied.some((a) => a.law === record.law) === true;
+      if (refused.length > 0) {
+        inbox.problems.push({ ...item("Problem", "Approved and in the amendment register, but when the tool started it did not apply this law. Open Details for why. Once it is mended, restart the tool (Ctrl+C, then npm start)."), details: [`${named.shortName}/${named.name}.json`, ...refused] });
+      } else if (applied) inbox.done.push(item("In force", "Approved, in the amendment register, and served."));
+      else inbox.needsYou.push(item("Needs you", "Approved and in the amendment register, but not served yet. Restart the tool (Ctrl+C, then npm start) to apply it."));
+    }
   }
 
   // The watch: laws that passed and are not prepared, bills whose stage it cannot tell, notices to follow or dismiss, and bills on their way.
@@ -185,8 +200,20 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     }
   }
 
-  // PDFs that arrived unsigned: signed before an agent makes anything from them.
+  // PDFs that arrived unsigned: signed before an agent makes anything from them. One an agent has already
+  // worked on is a problem, signed only at the terminal, never by the intake button.
   for (const pdf of await unsignedPdfs(libraryDir)) {
+    if (pdf.preparedFor !== undefined) {
+      inbox.problems.push({
+        state: "Problem",
+        title: "An unsigned PDF that an agent has already worked on",
+        body: titleOf(pdf.preparedFor),
+        says: "A definition of its body of law already exists, so it was not signed before an agent worked on it. It cannot be signed as received here. Check what was prepared from it, then sign it at the terminal with the command under Details.",
+        actions: [],
+        details: [pdf.file, `SHA-256 fingerprint ${pdf.sha256}`, `npm run passphrase -- sign library/${pdf.file}`],
+      });
+      continue;
+    }
     inbox.needsYou.push({
       state: "Needs you",
       title: "A new PDF to sign as received",
@@ -211,6 +238,11 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
   return inbox;
 }
 
+/** Whether a message names this law, and not another whose name begins the same: "Ley 3-2026", not "Ley 3-20261". */
+function names(message: string, law: string): boolean {
+  return new RegExp(`(^|[^\\p{L}\\p{N}-])${law.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}-])`, "u").test(message);
+}
+
 /** The request the lawyer gives the agent for a law that passed and is not prepared yet. */
 function requestFor(law: string, bill: string, body: string, shortName: string, page: string | undefined): string {
   return [
@@ -225,22 +257,24 @@ function requestFor(law: string, bill: string, body: string, shortName: string, 
  * fingerprint. A signature that is there and does not verify is the build's
  * to report, not this.
  */
-export async function unsignedPdfs(libraryDir: string): Promise<{ file: string; sha256: string }[]> {
-  const found = new Set<string>();
+export async function unsignedPdfs(libraryDir: string): Promise<{ file: string; sha256: string; preparedFor?: string }[]> {
+  // Each PDF, with the body of law an agent has prepared from it or beside it, if any.
+  const found = new Map<string, string | undefined>();
   for (const folder of await foldersIn(join(libraryDir, SOURCES_FOLDER))) {
-    for (const name of await filesIn(join(libraryDir, SOURCES_FOLDER, folder))) if (name.toLowerCase().endsWith(".pdf")) found.add(join(libraryDir, SOURCES_FOLDER, folder, name));
+    const prepared = (await isPrepared(libraryDir, folder)) ? folder : undefined;
+    for (const name of await filesIn(join(libraryDir, SOURCES_FOLDER, folder))) if (name.toLowerCase().endsWith(".pdf")) found.set(join(libraryDir, SOURCES_FOLDER, folder, name), prepared);
   }
   for (const shortName of await foldersIn(join(libraryDir, BODIES_FOLDER))) {
     const dir = join(libraryDir, BODIES_FOLDER, shortName);
     const read = await readDefinition(dir);
-    if (read.kind === "read" && read.definition.baseText.file.toLowerCase().endsWith(".pdf")) found.add(resolve(dir, read.definition.baseText.file));
+    if (read.kind === "read" && read.definition.baseText.file.toLowerCase().endsWith(".pdf")) found.set(resolve(dir, read.definition.baseText.file), shortName);
   }
-  const unsigned: { file: string; sha256: string }[] = [];
-  for (const path of [...found].sort()) {
-    const file = receivedPdfOf(libraryDir, relative(libraryDir, path));
-    if (file === undefined || (await exists(signatureFileOf(path)))) continue;
+  const unsigned: { file: string; sha256: string; preparedFor?: string }[] = [];
+  for (const [path, preparedFor] of [...found].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const file = relative(libraryDir, path).split(sep).join("/");
+    if (file.startsWith("..") || (await exists(signatureFileOf(path)))) continue;
     try {
-      unsigned.push({ file, sha256: sha256Of(await readFile(path)) });
+      unsigned.push({ file, sha256: sha256Of(await readFile(path)), ...(preparedFor === undefined ? {} : { preparedFor }) });
     } catch {
       // A PDF that cannot be read has nothing to sign; the build reports it when a definition names it.
     }
@@ -248,14 +282,19 @@ export async function unsignedPdfs(libraryDir: string): Promise<{ file: string; 
   return unsigned;
 }
 
+/** Whether an agent has begun to prepare a body of law: a definition of it exists, readable or not. */
+export async function isPrepared(libraryDir: string, shortName: string): Promise<boolean> {
+  return exists(join(libraryDir, BODIES_FOLDER, shortName, DEFINITION_FILE));
+}
+
 /**
  * A PDF's place in the library folder, as the sign-as-received form names it, when it is one that may be
- * signed there: a PDF directly in a folder of sources/ or bodies/. Anything else, a path that leaves the
- * library folder included, is not.
+ * signed there: a PDF directly in a folder of sources/. Anything else, a path that leaves the library folder
+ * included, is not. Whether its body of law is already prepared is the caller's to check.
  */
 export function receivedPdfOf(libraryDir: string, file: string): string | undefined {
   const parts = file.split(/[\\/]/);
-  if (parts.length !== 3 || ![SOURCES_FOLDER, BODIES_FOLDER].includes(parts[0]) || !isShortName(parts[1])) return undefined;
+  if (parts.length !== 3 || parts[0] !== SOURCES_FOLDER || !isShortName(parts[1])) return undefined;
   if (!/^[^/\\]+\.pdf$/i.test(parts[2]) || parts[2].startsWith(".")) return undefined;
   const path = resolve(libraryDir, ...parts);
   return path.startsWith(resolve(libraryDir) + sep) ? parts.join("/") : undefined;

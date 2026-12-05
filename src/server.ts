@@ -47,7 +47,7 @@ import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
 import { isShortName, pagesOf, readForReview, type RecordName } from "./library/review.ts";
 import { renderApprovalAnswer, renderInbox, renderInboxAnswer, renderReviewPage } from "./reader/review.ts";
-import { readInbox, receivedPdfOf, waitingCount } from "./library/inbox.ts";
+import { isPrepared, readInbox, receivedPdfOf, waitingCount } from "./library/inbox.ts";
 import { clearEnteredNotices, dismissNotice, followNotice, stillInTheLegislature, type WatchEdit } from "./library/amendment-watch.ts";
 import { checkRegister } from "./library/register.ts";
 import { readVerificationKey } from "./library/keys.ts";
@@ -908,7 +908,7 @@ export async function serve(
   };
 
   /**
-   * Signs a new PDF as received, from the Review inbox (issue #191, 1e): the
+   * Signs a new PDF in sources/ as received, from the Review inbox (issue #191, 1e), before any definition of its body of law exists: the
    * same passphrase, the same signed record beside the PDF, as the terminal's
    * sign command. Only the bytes with the fingerprint the page showed are
    * signed, and only a PDF with no signature yet. The passphrase is held in
@@ -922,6 +922,10 @@ export async function serve(
       if (form === undefined) return;
       const file = receivedPdfOf(libraryDir, form.get("file") ?? "");
       if (file === undefined) return refuse(404, "No such PDF waits to be signed. Nothing was signed.");
+      // Intake only: a PDF is signed here before any agent works on it, never after (issue #191, 1e).
+      if (await isPrepared(libraryDir, file.split("/")[1])) {
+        return refuse(409, "A definition of this body of law already exists, so an agent has already worked on this PDF. It is not signed as received here: check what was prepared from it, then sign it at the terminal with npm run passphrase -- sign. Nothing was signed.");
+      }
       const path = join(libraryDir, file);
       let bytes: Buffer;
       try {

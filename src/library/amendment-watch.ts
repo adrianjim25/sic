@@ -63,6 +63,8 @@ export class AmendmentWatch {
    * failed, until a later check of that body of law is written.
    */
   private readonly unrecorded = new Map<string, LastCheck>();
+  /** The last read-and-write of each body of law's watch file this tool started, which the next one waits for. */
+  private readonly writing = new Map<string, Promise<void>>();
 
   constructor(libraryDir: string, library: Library, watch: Watch, legislature: Legislature, now: () => Date = () => new Date()) {
     this.libraryDir = libraryDir;
@@ -123,7 +125,27 @@ export class AmendmentWatch {
    * why nothing was changed, when nothing was; a file that cannot be read is
    * never written.
    */
-  async edit(shortName: string, change: WatchEdit): Promise<string | undefined> {
+  edit(shortName: string, change: WatchEdit): Promise<string | undefined> {
+    return this.inTurn(shortName, () => this.editNow(shortName, change));
+  }
+
+  /**
+   * Runs one read-and-write of a body of law's watch file after every other one
+   * this tool started on it has ended, so a button pressed during a check, or
+   * twice at once, never writes over another change. Another copy of the tool,
+   * or an editor, is not held back by this.
+   */
+  private inTurn<T>(shortName: string, write: () => Promise<T>): Promise<T> {
+    const turn = (this.writing.get(shortName) ?? Promise.resolve()).then(write);
+    const done = turn.then(() => undefined, () => undefined);
+    this.writing.set(shortName, done);
+    void done.then(() => {
+      if (this.writing.get(shortName) === done) this.writing.delete(shortName);
+    });
+    return turn;
+  }
+
+  private async editNow(shortName: string, change: WatchEdit): Promise<string | undefined> {
     const file = await readWatchFile(this.libraryDir, shortName);
     if (file.kind === "missing") return "This body of law has no watch file yet.";
     if (file.kind === "unreadable") return `The watch's file could not be read, so it was not changed: ${file.reason}`;
@@ -202,7 +224,7 @@ export class AmendmentWatch {
     // Each body of law's outcome is recorded on its own: one that cannot be written stops none of the others.
     for (const body of bodies) {
       try {
-        const outcome = await this.record(body.shortName, foundFor(body.names, searches), stages, started);
+        const outcome = await this.inTurn(body.shortName, () => this.record(body.shortName, foundFor(body.names, searches), stages, started));
         if (outcome.recorded) this.unrecorded.delete(body.shortName);
         else this.unrecorded.set(body.shortName, { at: started.toISOString(), failed: outcome.failed });
         if (outcome.failed !== undefined) console.error(`The amendment watch's check of ${body.shortName} failed: ${outcome.failed}`);
