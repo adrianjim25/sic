@@ -14,7 +14,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { BODIES_FOLDER, type LibraryBuild } from "./build.ts";
 import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
-import { checkRegister, languagesOf } from "./register.ts";
+import { checkRegister, languagesOf, type Language, type RegisterContents } from "./register.ts";
 import { isShortName, listRecords, readForReview, type RecordUnderReview } from "./review.ts";
 import { registersOf } from "./served.ts";
 import { sha256Of, signatureFileOf } from "./signed-base-text.ts";
@@ -87,7 +87,6 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     titles.set(shortName, read.kind === "read" ? read.definition.title : shortName);
   }
   const titleOf = (shortName: string) => titles.get(shortName) ?? shortName;
-  const served = new Set(registersOf(build).map((r) => r.shortName));
 
   for (const { shortName, line } of startUpProblems(build)) {
     inbox.problems.push({ state: "Problem", title: "Found when the tool started", body: titleOf(shortName), says: "The tool reported this when it started. Open Details for its exact words.", actions: [], details: [line] });
@@ -96,12 +95,16 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
   // The laws each register enters, as its file now verifies.
   const key = await readVerificationKey(libraryDir);
   const registered = new Map<string, { law: string; inBaseText: boolean }[]>();
+  // What the running build serves of each body of law, against the files now: the ground of every "In force".
+  const bodies = new Map<string, BodyAsServed>();
   for (const shortName of titles.keys()) {
+    bodies.set(shortName, await bodyAsServed(libraryDir, build, shortName));
     const verdict = await checkRegister(key, libraryDir, shortName);
     if (verdict.kind !== "verified") continue;
     const [language] = languagesOf(verdict.register);
     registered.set(shortName, verdict.register.laws.map((l) => ({ law: l.law, inBaseText: language !== undefined && l.includedInBaseText[language] === true })));
   }
+  const bodyOf = (shortName: string): BodyAsServed => bodies.get(shortName) ?? { kind: "not built", signedSince: false };
   const inRegister = (shortName: string, law: string) => registered.get(shortName)?.some((l) => l.law === law) === true;
 
   // Amendment records: each waits for approval, for the register, or is in force.
@@ -116,7 +119,7 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     }
     const { record } = review;
     recorded.add(`${named.shortName}\n${record.law}`);
-    const standing = standingOf(review, build);
+    const standing = standingOf(review, bodyOf(named.shortName));
     const item: InboxItem = { ...standing, title: record.law, body: titleOf(named.shortName), actions: [{ kind: "open", href, label: "Open the record" }], details: [`${named.shortName}/${named.name}.json`, ...standing.details] };
     (standing.state === "Problem" ? inbox.problems : standing.state === "In force" ? inbox.done : inbox.needsYou).push(item);
   }
@@ -214,31 +217,37 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     });
   }
 
-  // Bodies of law: waiting to be turned on, or in force with the laws their registers enter.
+  // Bodies of law, and each law their registers enter that has no record of its own.
   for (const [shortName, title] of titles) {
     const href = `/definition-review/${shortName}`;
-    if (served.has(shortName)) {
-      inbox.done.push({ state: "In force", title, says: "Served.", actions: [{ kind: "open", href, label: "Open its review page" }], details: [] });
-      // A law the register enters is in force only when the base text already holds it; any other is served only
-      // from its approved record, which the record's own item follows.
-      for (const { law, inBaseText } of registered.get(shortName) ?? []) {
-        if (recorded.has(`${shortName}\n${law}`)) continue;
-        if (inBaseText) inbox.done.push({ state: "In force", title: law, body: title, says: "In the amendment register, and already in the base text.", actions: [], details: [] });
-        else if (unreadable.has(title)) {
-          inbox.problems.push({ state: "Problem", title: law, body: title, says: "In the amendment register, but not served: no record of it can be read, and a record of this body of law cannot be read. It may be this law's: open Details of that record's problem.", actions: [], details: [] });
-        } else {
-          inbox.needsYou.push({
-            state: "Needs you",
-            title: law,
-            body: title,
-            says: `Not prepared yet. ${law} is in the amendment register but has no record, so its changes are not served. Copy the request and give it to the agent, which drafts the record for you to approve.`,
-            actions: [{ kind: "copy", label: "Copy the request for the agent", text: requestFor(law, undefined, title, shortName, undefined) }],
-            details: [],
-          });
-        }
+    const body = bodyOf(shortName);
+    const restart = "Restart the tool (Ctrl+C, then npm start) to serve what is on disk now.";
+    if (body.kind === "served" && body.current) inbox.done.push({ state: "In force", title, says: "Served.", actions: [{ kind: "open", href, label: "Open its review page" }], details: [] });
+    else if (body.kind === "served") inbox.needsYou.push({ state: "Needs you", title, says: `Served, but its amendment register or base PDF has changed since the tool started. ${restart}`, actions: [], details: [] });
+    else if (body.signedSince) inbox.needsYou.push({ state: "Needs you", title, says: `Its amendment register has been signed since the tool started, and it is not served yet. ${restart}`, actions: [], details: [] });
+    else if (body.kind === "failed" && body.registered) inbox.problems.push({ state: "Problem", title, says: "None of its text is served: the tool refused it when it started. Open Details for why.", actions: [{ kind: "open", href, label: "Open its review page" }], details: [body.problem] });
+    else inbox.needsYou.push({ state: "Needs you", title, says: "A new body of law waiting to be turned on: check it and sign its amendment register.", actions: [{ kind: "open", href, label: "Check it and sign" }], details: [] });
+
+    for (const { law, inBaseText } of registered.get(shortName) ?? []) {
+      if (recorded.has(`${shortName}\n${law}`)) continue;
+      const item = (state: ItemState, says: string, details: string[] = [], actions: NextAction[] = []): InboxItem => ({ state, title: law, body: title, says, actions, details });
+      if (body.kind === "not built" || body.signedSince) continue;
+      if (body.kind === "failed") {
+        inbox.problems.push(item("Problem", "In the amendment register, but none of this body of law's text is served: the tool refused it when it started. Open Details for why.", [body.problem]));
+      } else if (inBaseText) {
+        // In force only when the build this tool serves read the same register and base PDF, and its register enters the law as in the base text.
+        const builtIn = body.register.laws.some((l) => l.law === law && l.includedInBaseText[body.language] === true);
+        if (body.current && builtIn) inbox.done.push(item("In force", "In the amendment register, and already in the base text."));
+        else inbox.needsYou.push(item("Needs you", `In the amendment register as already in the base text, but the tool serves an earlier register or base PDF. ${restart}`));
+      } else if (unreadable.has(title)) {
+        inbox.problems.push(item("Problem", "In the amendment register, but not served: no record of it can be read, and a record of this body of law cannot be read. It may be this law's: open Details of that record's problem."));
+      } else {
+        inbox.needsYou.push(
+          item("Needs you", `Not prepared yet. ${law} is in the amendment register but has no record, so its changes are not served. Copy the request and give it to the agent, which drafts the record for you to approve.`, [], [
+            { kind: "copy", label: "Copy the request for the agent", text: requestFor(law, undefined, title, shortName, undefined) },
+          ]),
+        );
       }
-    } else {
-      inbox.needsYou.push({ state: "Needs you", title, says: "A new body of law waiting to be turned on: check it and sign its amendment register.", actions: [{ kind: "open", href, label: "Check it and sign" }], details: [] });
     }
   }
   return inbox;
@@ -252,19 +261,71 @@ export interface Standing {
   details: string[];
 }
 
-export function standingOf(review: RecordUnderReview, build: LibraryBuild): Standing {
+export function standingOf(review: RecordUnderReview, body: BodyAsServed): Standing {
   const waiting = review.operations.filter((o) => o.approvedOn === undefined).length;
   const law = review.record.law;
   const stand = (state: ItemState, says: string, details: string[] = []): Standing => ({ state, says, details });
+  const restart = "Restart the tool (Ctrl+C, then npm start) to apply it.";
   if (review.scan.kind !== "matches") return stand("Problem", "The law's scan beside this record is missing or is not the one the record names, so it cannot be read or approved.");
   if (waiting > 0) return stand("Needs you", `Read each wording against the law's scan and approve it: ${waiting === review.operations.length ? "" : `${waiting} of ${review.operations.length} `}${waiting === 1 ? "change waits" : "changes wait"} for your approval.`);
   if (!review.inRegister) return stand("Needs you", "Approved, but the law is not in the amendment register, so nothing in it applies until it is entered there and the register is signed.");
-  // In force only once the build this tool serves has applied it; what that build refused is a problem.
-  const report = build.checkReport.bodiesOfLaw.find((b) => b.shortName === review.shortName);
-  const refused = [...(report?.problem === undefined ? [] : [report.problem]), ...(report?.amendments?.problems ?? [])].filter((p) => names(p, law));
+  if (body.kind === "not built" || body.signedSince) return stand("Needs you", `Approved and in the amendment register, but the tool does not serve this body of law yet. ${restart}`);
+  if (body.kind === "failed") return stand("Problem", "Approved and in the amendment register, but none of this body of law's text is served: the tool refused it when it started. Open Details for why.", [body.problem]);
+  const refused = body.refusals.filter((p) => names(p, law));
   if (refused.length > 0) return stand("Problem", "Approved and in the amendment register, but when the tool started it did not apply this law. Open Details for why. Once it is mended, restart the tool (Ctrl+C, then npm start).", refused);
-  if (report?.amendments?.applied.some((a) => a.law === law) === true) return stand("In force", "Approved, in the amendment register, and served. Nothing here waits for you.");
-  return stand("Needs you", "Approved and in the amendment register, but not served yet. Restart the tool (Ctrl+C, then npm start) to apply it.");
+  // In force only when the build this tool serves read this register and base PDF, enters the law, and applied every operation exactly as it stands now.
+  const applied = body.current && body.register.laws.some((l) => l.law === law) && review.operations.every((o) => body.applied.has(o.fingerprint));
+  if (applied) return stand("In force", "Approved, in the amendment register, and served. Nothing here waits for you.");
+  return stand("Needs you", `Approved and in the amendment register, but what is served is not this wording yet. ${restart}`);
+}
+
+/**
+ * What the running build serves of one body of law, set against the files on disk now: the one ground for
+ * every "In force". A body it serves carries the register it read, the operations it applied, by their
+ * fingerprints, what it refused, and whether the register and base PDF on disk are still the ones it read.
+ */
+export type BodyAsServed =
+  | { kind: "served"; register: RegisterContents; language: Language; applied: ReadonlySet<string>; refusals: string[]; current: boolean; signedSince: false }
+  /** The build read it and serves none of its text; `registered` when it had a signed register then. */
+  | { kind: "failed"; problem: string; registered: boolean; signedSince: boolean }
+  /** Added since the tool started. */
+  | { kind: "not built"; signedSince: boolean };
+
+export async function bodyAsServed(libraryDir: string, build: LibraryBuild, shortName: string): Promise<BodyAsServed> {
+  const report = build.checkReport.bodiesOfLaw.find((b) => b.shortName === shortName);
+  const disk = await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
+  const diskNumber = disk.kind === "verified" ? `${disk.register.number} ${disk.register.signedOn}` : undefined;
+  const read = report?.register ?? report?.registerRead;
+  const builtNumber = read ? `${read.number} ${read.signedOn}` : undefined;
+  // A register signed since the start, where the build read none or another, is served only after a restart.
+  const signedSince = diskNumber !== undefined && diskNumber !== builtNumber;
+  if (report === undefined) return { kind: "not built", signedSince };
+  const served = registersOf(build).some((r) => r.shortName === shortName);
+  if (!served || report.register === undefined || report.language === undefined) {
+    return { kind: "failed", problem: report.problem ?? "Its text is not served.", registered: read !== undefined, signedSince };
+  }
+  const current = !signedSince && diskNumber !== undefined && (await baseTextFingerprint(libraryDir, shortName)) === report.signed?.sha256;
+  return {
+    kind: "served",
+    register: report.register,
+    language: report.language,
+    applied: new Set((report.amendments?.applied ?? []).map((a) => a.fingerprint)),
+    refusals: report.amendments?.problems ?? [],
+    current,
+    signedSince: false,
+  };
+}
+
+/** The fingerprint of the base text a body of law's definition names, as it is on disk now. */
+async function baseTextFingerprint(libraryDir: string, shortName: string): Promise<string | undefined> {
+  const dir = join(libraryDir, BODIES_FOLDER, shortName);
+  const read = await readDefinition(dir);
+  if (read.kind !== "read") return undefined;
+  try {
+    return sha256Of(await readFile(resolve(dir, read.definition.baseText.file)));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether a message names this law, and not another whose name begins the same: "Ley 3-2026", not "Ley 3-20261". */

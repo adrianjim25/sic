@@ -135,6 +135,8 @@ export interface AppliedOperation {
   transcribedBy: Transcription;
   /** The day the lawyer approved the wording against the scan. */
   approvedOn: string;
+  /** The fingerprint of the operation as the build applied it, so what is on disk now can be told apart from it. */
+  fingerprint: string;
 }
 
 /** What the build did with a body of law's amendment records. */
@@ -479,7 +481,7 @@ export async function applyAmendments(
         amendments.drafts.push(name);
         continue;
       }
-      const applied = { law: record.law, language: operation.language, pdf: record.pdf, transcribedBy: operation.transcribedBy, approvedOn: approval.approvedOn };
+      const applied = { law: record.law, language: operation.language, pdf: record.pdf, transcribedBy: operation.transcribedBy, approvedOn: approval.approvedOn, fingerprint };
       switch (operation.operation) {
         case "replace":
           replaced.set(`${operation.identity} ${operation.language}`, operation.wording.map(asServed));
