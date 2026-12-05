@@ -99,7 +99,7 @@ export function renderReviewPage(
   standing: Standing,
   names: ReadonlyMap<string, string> = new Map(),
   before: ReadonlyMap<string, Paragraph[]> = new Map(),
-  ocrProblem?: string,
+  scanReading?: { reading: true } | { problem: string },
 ): string {
   const { record } = review;
   const path = reviewPathOf(review);
@@ -115,7 +115,12 @@ export function renderReviewPage(
   if (review.approvalProblems.length > 0) notes.push({ says: "Some approvals beside the record could not be used.", details: review.approvalProblems });
   if (review.skipped.length > 0) notes.push({ says: `${review.skipped.length === 1 ? "1 change" : `${review.skipped.length} changes`} in the record cannot be approved here.`, details: review.skipped.map((skip) => `Not approved here: ${skip}`) });
   if (standing.details.length > 0) notes.push({ says: "The tool did not apply this law when it last built the Library.", details: standing.details });
-  if (ocrProblem !== undefined) notes.push({ says: "The tool could not read the scan with OCR, so its reading is not shown beside the draft.", details: [ocrProblem] });
+  if (scanReading !== undefined && "problem" in scanReading) notes.push({ says: "The tool could not read this scan; compare the wording with the scan yourself.", details: [scanReading.problem] });
+  // Read in the background; the page's script says when it is read, and the approval form never waits for it.
+  const reading =
+    scanReading !== undefined && "reading" in scanReading
+      ? `\n<p class="scan-reading" data-reading="${escapeHtml(path)}/scan-reading">The tool is reading the scan with OCR, to mark where it differs from the draft. Open this page again in a moment to see it; you can read and approve the draft meanwhile.</p>`
+      : "";
 
   const canApprove = review.scan.kind === "matches" && review.operations.length > 0;
   const form = canApprove
@@ -143,7 +148,7 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
 </dl>
 <p class="not-library">Neither the draft nor the tool's reading of the scan is Library text. Approving signs the record's own wording; the reading, made by OCR, is shown only to mark where the two differ, and is never stored or served.</p>
 </details>
-${notes.map((n) => `<p class="problem">${escapeHtml(n.says)}</p>\n${detailsFold(n.details)}`).join("\n")}
+${notes.map((n) => `<p class="problem">${escapeHtml(n.says)}</p>\n${detailsFold(n.details)}`).join("\n")}${reading}
 ${review.operations.map((o) => renderOperation(o, names, before)).join("\n")}
 ${form}
 </section>`;

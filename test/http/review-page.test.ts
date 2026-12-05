@@ -8,13 +8,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { access, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access, chmod, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
 
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { LAW_3_WORDING, addLaw3Record, approvalOf, enterLaw3Of2026 } from "../fixtures/amendments.ts";
 import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
-import { cardOf, statusOf, visibleText } from "./cards.ts";
+import { cardOf, reviewPageOnceScanRead, statusOf, visibleText } from "./cards.ts";
+import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
 import { startTool } from "./tool.ts";
 
@@ -80,7 +81,7 @@ test("the review page shows the tool's own OCR of the scan beside the draft, wit
   t.after(() => tool.stop());
 
   // The fixture's scan prints the law without accents, so OCR reads "podra", "mayoria" and "mas".
-  const html = await (await fetch(new URL(REVIEW, tool.url))).text();
+  const html = await reviewPageOnceScanRead(tool.url, REVIEW);
   assert.deepEqual(marksIn(html, "first"), ["podrá", "mayoría", "más"], "the record's draft is marked where the scan reads otherwise");
   assert.deepEqual(marksIn(html, "second"), ["podra", "mayoria", "mas"], "and so is the tool's reading");
   const second = /<div\b[^>]*class="wording second"[^>]*>([\s\S]*?)<\/div>/.exec(html)?.[1] ?? "";
@@ -111,10 +112,57 @@ test("the review page says first whether the draft and the tool's reading of the
   const tool = await startTool(library);
   t.after(() => tool.stop());
 
-  const same = await (await fetch(new URL(REVIEW, tool.url))).text();
+  const same = await reviewPageOnceScanRead(tool.url, REVIEW);
   assert.match(visibleText(same), /The scan, read by the tool's OCR, reads the same, word for word\./);
   assert.match(same, /<details class="second-draft"><summary>Show the tool's reading of the scan<\/summary>\s*<div class="wording second">/);
   assert.doesNotMatch(same, /<mark class="differs">/);
+});
+
+/** The first file of that name on the PATH, as the tool would find it. */
+async function onPath(program: string): Promise<string> {
+  for (const folder of (process.env.PATH ?? "").split(delimiter)) {
+    if (await exists(join(folder, program))) return join(folder, program);
+  }
+  throw new Error(`${program} is not installed`);
+}
+
+test("the review page is sent at once while the tool reads the scan, a reading that hangs is stopped and said plainly, and the next opening reads it again", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  await addLaw3Record(library);
+  // A PATH with poppler's programs and a stand-in for Tesseract: it hangs while a "hang" file is in its folder, and otherwise answers after two seconds.
+  const stub = await temporaryFolder();
+  for (const program of ["pdftotext", "pdftoppm", "pdfinfo"]) await symlink(await onPath(program), join(stub, program));
+  await writeFile(join(stub, "reads.txt"), `Artículo 1.- Se enmienda el Artículo 6 para que lea:\n${LAW_3_WORDING}\n`);
+  await writeFile(join(stub, "hang"), "");
+  await writeFile(
+    join(stub, "tesseract"),
+    `#!/bin/sh\nif [ "$1" = "--list-langs" ]; then echo 'List of available languages in "/nowhere/" (1):'; echo spa; exit 0; fi\n${await onPath("cat")} > /dev/null\nif [ -f "${stub}/hang" ]; then exec ${await onPath("sleep")} 600; fi\n${await onPath("sleep")} 2\nexec ${await onPath("cat")} "${stub}/reads.txt"\n`,
+  );
+  await chmod(join(stub, "tesseract"), 0o755);
+  const tool = await startTool(library, { env: { PATH: stub, LEX_WORKBENCH_OCR_PAGE_LIMIT_MS: "3000" } });
+  t.after(() => tool.stop());
+  const timed = async () => {
+    const started = Date.now();
+    const html = await (await fetch(new URL(REVIEW, tool.url))).text();
+    return { html, ms: Date.now() - started };
+  };
+
+  const hanging = await timed();
+  assert.ok(hanging.ms < 1500, `the page is sent at once, not after the reading (${hanging.ms} ms)`);
+  assert.match(visibleText(hanging.html), /The tool is reading the scan with OCR, to mark where it differs from the draft\./);
+  assert.match(hanging.html, /<form class="approve"/, "the approval form never waits for the reading");
+  const stopped = await reviewPageOnceScanRead(tool.url, REVIEW);
+  assert.match(visibleText(stopped), /The tool could not read this scan; compare the wording with the scan yourself\. Details .*tesseract did not finish within 3 seconds/);
+
+  // Not kept as for good: the next opening reads the scan again, slowly this time, and the page still comes at once.
+  await rm(join(stub, "hang"));
+  const slow = await timed();
+  assert.ok(slow.ms < 1500, `the page is sent at once (${slow.ms} ms)`);
+  assert.match(visibleText(slow.html), /The tool is reading the scan with OCR/);
+  const read = await reviewPageOnceScanRead(tool.url, REVIEW);
+  assert.match(visibleText(read), /The scan, read by the tool's OCR, reads the same, word for word\./);
+  assert.doesNotMatch(visibleText(read), /could not read this scan|is reading the scan/);
 });
 
 test("a paragraph's inciso is printed once when its words open with it, and in full before words that show only its last label", async (t) => {

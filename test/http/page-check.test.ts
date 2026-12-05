@@ -10,14 +10,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { createHash } from "node:crypto";
-import { access, chmod, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 import { drawnPdf, type DrawnLine } from "../fixtures/drawn-pdf.ts";
-import { signRegisterWithTestPassphrase, signWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { signRegisterWithTestPassphrase, signWithTestPassphrase, TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
 import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 import { visibleText } from "./cards.ts";
@@ -286,8 +286,11 @@ test("marks made on a flagged page survive a restart; marks saved for another ba
 
   const second = await startTool(library);
   t.after(() => second.stop());
+  const restored = (await finishedPageCheck(second, "plazas")).section;
+  assert.match(visibleText(restored), /Page 2 Marked earlier, not yet counted/, "the mark survives the restart, shown as made earlier");
+  assert.equal((await keepEarlier(second, restored)).status, 303);
   const kept = (await finishedPageCheck(second, "plazas")).section;
-  assert.deepEqual(flaggedPages(kept).map(({ page, compared }) => [page, compared]), [[2, true]], "the mark survives the restart");
+  assert.deepEqual(flaggedPages(kept).map(({ page, compared }) => [page, compared]), [[2, true]], "kept, it counts");
   assert.match(visibleText(kept), /Every flagged page has been compared\./);
   await second.stop();
 
@@ -305,6 +308,56 @@ test("marks made on a flagged page survive a restart; marks saved for another ba
   const fresh = (await finishedPageCheck(third, "plazas")).section;
   assert.deepEqual(flaggedPages(fresh).map(({ page, compared }) => [page, compared]), [[2, false]], "no mark counts for another PDF");
   assert.match(visibleText(fresh), /1 flagged page is still to be compared\./);
+});
+
+/** Presses "Keep the pages I compared earlier" in a finished page check. */
+async function keepEarlier(tool: RunningTool, section: string): Promise<Response> {
+  const form = /<form\b[^>]*action="([^"]*\/keep-earlier)"[^>]*>([\s\S]*?)<\/form>/.exec(section);
+  assert.ok(form, `the page check offers to keep the marks made earlier:\n${section}`);
+  const fields = new URLSearchParams([...form[2].matchAll(/<input\b[^>]*name="([^"]*)"[^>]*value="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+  return fetch(new URL(form[1], tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body: fields.toString(), redirect: "manual" });
+}
+
+/** Signs the register with the review page's form and the test passphrase, and gives the answer. */
+async function signOnPage(tool: RunningTool): Promise<Response> {
+  const form = /<form\b[^>]*class="sign"[^>]*action="([^"]*)"[^>]*>([\s\S]*?)<\/form>/.exec(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text());
+  assert.ok(form, "the review page has a form to sign the register");
+  const fields = new URLSearchParams([...form[2].matchAll(/<input\b[^>]*type="hidden"[^>]*name="([^"]*)"[^>]*value="([^"]*)"/g)].map(([, name, value]) => [name, value]));
+  fields.append("passphrase", TEST_PASSPHRASE);
+  return fetch(new URL(form[1], tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body: fields.toString(), redirect: "manual" });
+}
+
+test("a marks file written for the right PDF does not let a signing through until the lawyer keeps its marks on the page; marks made in this run count at once", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  // Written by anything on this computer, with the PDF's public fingerprint and the flagged page.
+  const sha256 = createHash("sha256").update(await readFile(join(library, "bodies", "plazas", "texto.pdf"))).digest("hex");
+  await mkdir(join(library, ".page-marks"));
+  await writeFile(join(library, ".page-marks", `${sha256}.json`), JSON.stringify({ sha256, compared: [1, 2, 3] }));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { section } = await finishedPageCheck(tool, "plazas");
+  assert.deepEqual(flaggedPages(section).map(({ page, compared }) => [page, compared]), [[2, false]], "a mark read from the file is not counted");
+  assert.match(visibleText(section), /Page 2 was marked as compared before the tool last started\. That mark is not counted until you keep it\./);
+  const page = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
+  assert.match(visibleText(/<section class="signing"[\s\S]*?<\/section>/.exec(page)?.[0] ?? ""), /1 page marked as compared before the tool last started is not counted yet/);
+
+  const refused = await signOnPage(tool);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /Flagged page 2 was marked as compared before the tool last started, and is not counted until you keep it on the page check\./);
+  assert.equal(await readFile(join(library, "registers", "plazas.json"), "utf8").catch(() => undefined), undefined, "nothing was signed");
+
+  assert.equal((await keepEarlier(tool, section)).status, 303);
+  assert.deepEqual(flaggedPages((await finishedPageCheck(tool, "plazas")).section).map(({ page, compared }) => [page, compared]), [[2, true]]);
+  assert.equal((await signOnPage(tool)).status, 200, "kept by the lawyer, the mark counts");
+});
+
+test("a mark made in this run of the tool counts toward signing at once", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { section } = await finishedPageCheck(tool, "plazas");
+  assert.equal((await markCompared(tool, section, 2)).status, 303);
+  assert.equal((await signOnPage(tool)).status, 200);
 });
 
 /** Every file under a folder, by its path, with its contents read as text. */

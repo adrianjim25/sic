@@ -47,7 +47,7 @@ import { isFingerprint, type StagedCopy } from "./library/kept-copies.ts";
 import { fetchOpinion } from "./library/opinions.ts";
 import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
-import { isShortName, pagesOf, readForReview, type RecordName } from "./library/review.ts";
+import { isShortName, pagesOf, readForReview, type RecordName, type RecordUnderReview } from "./library/review.ts";
 import { renderApprovalAnswer, renderInbox, renderInboxAnswer, renderReviewPage } from "./reader/review.ts";
 import { bodyAsServed, bodyStanding, isPrepared, readInbox, receivedPdfOf, standingOf, waitingCount } from "./library/inbox.ts";
 import { clearEnteredNotices, dismissNotice, followNotice, stillInTheLegislature, type WatchEdit } from "./library/amendment-watch.ts";
@@ -137,7 +137,8 @@ export async function serve(libraryDir: string, loaded: Loaded, reload: () => Pr
     const done = last.then(async () => {
       try {
         const next = await reload();
-        amendmentWatch.useLibrary(next.build.library, next.watch);
+        // The watch is read again for the new build in turn with every edit and check, and the new handler takes it.
+        await amendmentWatch.useLibrary(next.build.library);
         answer = await answererOf(libraryDir, next, amendmentWatch, options, shared);
         return next.build;
       } catch (error) {
@@ -247,8 +248,8 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
     const target = targetOf(request.url);
     const approving = target === undefined ? undefined : /^\/review\/([^/]+)\/([^/]+)\/approve$/.exec(target.pathname);
     if (approving) return onlyByPost(request, response, () => approve(request, response, { shortName: approving[1], name: approving[2] }));
-    const markingPage = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/page-check\/compared$/.exec(target.pathname);
-    if (markingPage) return onlyByPost(request, response, () => markPageCompared(request, response, markingPage[1]));
+    const markingPage = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/page-check\/(compared|keep-earlier)$/.exec(target.pathname);
+    if (markingPage) return onlyByPost(request, response, () => markPageCompared(request, response, markingPage[1], markingPage[2] === "keep-earlier"));
     const signing = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/sign$/.exec(target.pathname);
     if (signing) return onlyByPost(request, response, () => signOnReviewPage(request, response, signing[1]));
     const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add|reading\/dismiss)$/.exec(target.pathname);
@@ -271,7 +272,7 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       return;
     }
     const path = target.pathname;
-    const reviewing = /^\/review\/([^/]+)\/([^/]+)(?:\/scan\/([1-9]\d{0,4})\.png)?$/.exec(path);
+    const reviewing = /^\/review\/([^/]+)\/([^/]+)(?:\/scan\/([1-9]\d{0,4})\.png|\/(scan-reading))?$/.exec(path);
     const opinion = /^\/opinion\/([0-9a-f]{64})\.pdf$/.exec(path);
     const reviewingDefinition = /^\/definition-review\/([^/]+)(?:\/page\/([1-9]\d{0,4})\.png|\/(page-check))?$/.exec(path);
     if (path === "/review") {
@@ -288,7 +289,9 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       );
     } else if (reviewing) {
       const named = { shortName: reviewing[1], name: reviewing[2] };
-      void answerOrReportFailure(response, "a review page", () => (reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3]))));
+      void answerOrReportFailure(response, "a review page", () =>
+        reviewing[4] !== undefined ? showScanReading(response, named) : reviewing[3] === undefined ? showReview(response, named) : showScanPage(response, named, Number(reviewing[3])),
+      );
     } else if (opinion) {
       void answerOrReportFailure(response, "a kept copy of an opinion", () => showKeptCopy(response, opinion[1]));
     } else if (path === "/concept") {
@@ -402,9 +405,10 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
         if (operation.language === held.body.baseText.language) before.set(operation.identity, held.numbered.text);
       }
     }
-    // The tool's own OCR of the scan, beside each draft wording in the scan's language: for comparison only, never stored or served (issue #191, 2c).
-    const language = review.operations.find(({ operation }) => operation.operation !== "renumber")?.operation.language;
-    const reading = review.scan.kind === "matches" && language !== undefined ? await scanReadings.read(review.scan.bytes, review.record.scan.sha256, language) : undefined;
+    // The tool's own OCR of the scan, beside each draft wording in the scan's language: for comparison only, never stored or served
+    // (issue #191, 2c). It is read in the background: the page, and its approval form, never wait for it.
+    const language = scanLanguageOf(review);
+    const reading = review.scan.kind === "matches" && language !== undefined ? scanReadings.begin(review.scan.bytes, review.record.scan.sha256, language) : undefined;
     let ocrProblem: string | undefined;
     if (reading?.kind === "cannot") ocrProblem = reading.problem;
     else if (reading?.kind === "read") {
@@ -416,7 +420,16 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
         else under.second = { transcribedBy: "read by the tool's OCR", wording: [{ depth: 0, words: passage.join(" ") }] };
       }
     }
-    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, standingOf(review, await bodyAsServed(libraryDir, build, review.shortName)), names, before, ocrProblem));
+    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, standingOf(review, await bodyAsServed(libraryDir, build, review.shortName)), names, before, reading?.kind === "reading" ? { reading: true } : ocrProblem === undefined ? undefined : { problem: ocrProblem }));
+  };
+
+  // Whether the tool's reading of a record's scan is still running (202) or has ended (200), for the review page's script. It starts nothing.
+  const showScanReading = async (response: ServerResponse, named: RecordName) => {
+    const review = await readForReview(libraryDir, named);
+    const language = review.kind === "review" ? scanLanguageOf(review) : undefined;
+    const state = review.kind === "review" && language !== undefined ? scanReadings.stateOf(review.record.scan.sha256, language) : undefined;
+    if (state === undefined) return send(response, 404, "text/plain; charset=utf-8", "No reading of that scan is held. Open the review page again.\n");
+    send(response, state.kind === "reading" ? 202 : 200, "text/plain; charset=utf-8", `${state.kind}\n`);
   };
 
   // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).
@@ -490,10 +503,16 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
    * review page showed (issue #89). The mark is held in memory only, and
    * returns the lawyer to that page on the review page.
    */
-  const markPageCompared = async (request: IncomingMessage, response: ServerResponse, shortName: string) => {
+  const markPageCompared = async (request: IncomingMessage, response: ServerResponse, shortName: string, keepEarlier: boolean) => {
     try {
       const form = await readerFormOf(request, response, { what: "mark", from: "the review page's form", nothing: "No page was marked." }, (status, message) => send(response, status, "text/plain; charset=utf-8", `${message}\n`));
       if (form === undefined) return;
+      if (keepEarlier) {
+        // The marks read back from the file count only from this press, made by the lawyer in this run of the tool.
+        const kept = pageChecks.keepEarlier(shortName, form.get("pdf") ?? "");
+        if (kept.kind === "refused") return send(response, 409, "text/plain; charset=utf-8", `${kept.why} No page was marked.\n`);
+        return response.writeHead(303, { location: `${definitionReviewPathOf(shortName)}#page-check`, "cache-control": "no-store" }).end();
+      }
       const page = Number(form.get("page") ?? "");
       const outcome = Number.isInteger(page) ? await pageChecks.markCompared(shortName, form.get("pdf") ?? "", page) : { kind: "refused" as const, why: "The form named no page." };
       if (outcome.kind === "refused") return send(response, 409, "text/plain; charset=utf-8", `${outcome.why} No page was marked.\n`);
@@ -1143,6 +1162,11 @@ interface LinkDecision {
 }
 const ACCEPTING: LinkDecision = { made: "accepted", called: "acceptance" };
 const DISMISSING: LinkDecision = { made: "dismissed", called: "dismissal" };
+
+/** The language the tool reads a record's scan in: that of its first wording. */
+function scanLanguageOf(review: RecordUnderReview) {
+  return review.operations.find(({ operation }) => operation.operation !== "renumber")?.operation.language;
+}
 
 /** Today's date on this computer, written as 2026-11-28. */
 function today(): string {

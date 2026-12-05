@@ -14,6 +14,9 @@ import { Additions } from "./library/additions.ts";
 import { Suggestions } from "./library/suggestions.ts";
 import type { FileProblems } from "./library/plain-files.ts";
 
+/** Only tests set this: how long, in milliseconds, a load waits after reading the watch. */
+export const PAUSE_AFTER_WATCH_READ_VARIABLE = "LEX_WORKBENCH_PAUSE_AFTER_WATCH_READ_MS";
+
 export interface Loaded {
   build: LibraryBuild;
   watch: Watch;
@@ -48,6 +51,10 @@ export async function loadLibrary(libraryDir: string): Promise<Loaded> {
     if (body.unreadable !== undefined) console.error(`The amendment watch's file for ${shortName} could not be read: ${body.unreadable}`);
     for (const problem of body.problems) console.error(`${shortName}: ${problem}`);
   }
+
+  // Only tests set this: a pause after the watch is read, the moment a watch edit made meanwhile must not be lost (issue #191).
+  const pause = Number(process.env[PAUSE_AFTER_WATCH_READ_VARIABLE] ?? 0);
+  if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
 
   const additions = await Additions.read(libraryDir, library);
   reportFileProblems("additions file", additions.problems());

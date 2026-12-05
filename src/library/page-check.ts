@@ -28,8 +28,11 @@
 // memory, never read from a file (ADR 0004). The lawyer's marks that a flagged
 // page was compared are kept in a git-ignored folder, one file per base PDF
 // fingerprint (issue #191, 2b), so a restart keeps them; they are a
-// convenience only. A mark counts only for the base PDF it was made on, and a
-// signing still needs every flagged page marked.
+// convenience only. Anything on this computer can write that file, so a mark
+// read back from it is "marked earlier" and counts toward signing only once the
+// lawyer keeps it with a press on the review page in this run of the tool. A
+// mark counts only for the base PDF it was made on, and a signing still needs
+// every flagged page marked.
 //
 // The same OCR reads an amending law's scan for its review page (issue #191,
 // 2c): shown beside the record's draft for comparison only, held in memory,
@@ -76,7 +79,8 @@ export type PageCheckState = PageCheckProgress & { file: string };
 
 type PageCheckProgress =
   | { kind: "running"; pages: number; read: number }
-  | { kind: "finished"; pages: number; flagged: FlaggedPage[]; compared: ReadonlySet<number> }
+  /** `compared` counts toward signing; `earlier` are pages the marks file says were compared, not counted until the lawyer keeps them. */
+  | { kind: "finished"; pages: number; flagged: FlaggedPage[]; compared: ReadonlySet<number>; earlier: ReadonlySet<number> }
   | { kind: "cannot run"; problem: string };
 
 /** Tesseract's name for each base text language's data, and the language as the messages name it. */
@@ -102,6 +106,8 @@ interface Check {
   file: string;
   state: PageCheckProgress;
   compared: Set<number>;
+  /** Pages the saved marks say were compared, which this run has not confirmed. */
+  earlier: Set<number>;
   ready: Promise<void>;
   /** The last write of the marks, which the next one waits for, so the last to land holds every mark. */
   saving: Promise<void>;
@@ -143,11 +149,11 @@ export class PageChecks {
     const { file, sha256, bytes, language } = pdf;
     const held = this.#checks.get(shortName);
     if (held && held.sha256 === sha256 && held.state.kind !== "cannot run") return held.ready;
-    const check: Check = { sha256, file, state: { kind: "running", pages: 0, read: 0 }, compared: new Set(), ready: Promise.resolve(), saving: Promise.resolve() };
+    const check: Check = { sha256, file, state: { kind: "running", pages: 0, read: 0 }, compared: new Set(), earlier: new Set(), ready: Promise.resolve(), saving: Promise.resolve() };
     // A check of an earlier base PDF is dropped; its marks count only for that PDF, and stay in its own file.
     this.#checks.set(shortName, check);
     check.ready = (/^[0-9a-f]{64}$/.test(sha256) ? this.#savedMarks(sha256) : Promise.resolve([])).then((pages) => {
-      for (const page of pages) check.compared.add(page);
+      for (const page of pages) check.earlier.add(page);
       return this.#begin(shortName, check, bytes, language);
     });
     return check.ready;
@@ -157,7 +163,8 @@ export class PageChecks {
   stateOf(shortName: string, sha256: string): PageCheckState | undefined {
     const check = this.#checks.get(shortName);
     if (!check || check.sha256 !== sha256) return undefined;
-    return check.state.kind === "finished" ? { ...check.state, compared: new Set(check.compared), file: check.file } : { ...check.state, file: check.file };
+    if (check.state.kind !== "finished") return { ...check.state, file: check.file };
+    return { ...check.state, compared: new Set(check.compared), earlier: new Set([...check.earlier].filter((page) => !check.compared.has(page))), file: check.file };
   }
 
   /** Marks a flagged page of the base PDF with that fingerprint as compared by the lawyer, and saves the mark, or says why it is not. */
@@ -170,13 +177,26 @@ export class PageChecks {
     if (!check.state.flagged.some((flagged) => flagged.page === page)) return { kind: "refused", why: `Page ${page} is not a page the page check flagged.` };
     // Held once it is saved, so a mark the lawyer is told was made is never lost to a restart.
     const save = async () => {
-      const marks = new Set(check.compared).add(page);
+      // The earlier marks stay in the file, still to be kept.
+      const marks = new Set([...check.compared, ...check.earlier]).add(page);
       await mkdir(join(this.#libraryDir, PAGE_MARKS_FOLDER), { recursive: true });
       await writeInPlace(this.#marksFile(sha256), `${JSON.stringify({ sha256, compared: [...marks].sort((a, b) => a - b) }, null, 2)}\n`);
       check.compared.add(page);
     };
     check.saving = check.saving.catch(() => undefined).then(save);
     await check.saving;
+    return { kind: "marked" };
+  }
+
+  /** Counts the pages the saved marks say were compared, at the lawyer's press in this run of the tool, or says why it does not. */
+  keepEarlier(shortName: string, sha256: string): { kind: "marked" } | { kind: "refused"; why: string } {
+    const check = this.#checks.get(shortName);
+    if (!check || check.sha256 !== sha256) return { kind: "refused", why: NOT_HELD };
+    if (check.state.kind !== "finished") return { kind: "refused", why: "The page check has not finished, so no page can be kept yet." };
+    const flagged = new Set(check.state.flagged.map(({ page }) => page));
+    const kept = [...check.earlier].filter((page) => flagged.has(page));
+    if (kept.length === 0) return { kind: "refused", why: "No page of this PDF was marked earlier." };
+    for (const page of kept) check.compared.add(page);
     return { kind: "marked" };
   }
 
@@ -195,6 +215,10 @@ export class PageChecks {
     if (state.kind === "cannot run") return `The page check could not run, so the register cannot be signed. ${state.problem}`;
     const left = state.flagged.filter(({ page }) => !check.compared.has(page)).map(({ page }) => page);
     if (left.length === 0) return undefined;
+    const earlier = left.filter((page) => check.earlier.has(page));
+    if (earlier.length > 0) {
+      return `${earlier.length === 1 ? `Flagged page ${earlier[0]} was` : `Flagged pages ${earlier.join(", ")} were`} marked as compared before the tool last started, and ${earlier.length === 1 ? "is" : "are"} not counted until you keep ${earlier.length === 1 ? "it" : "them"} on the page check. ${left.length > earlier.length ? "Compare and mark the others too, then sign." : "Then sign."}`;
+    }
     return `${left.length === 1 ? `Flagged page ${left[0]} is` : `Flagged pages ${left.join(", ")} are`} still to be compared. Compare each with its reading and mark it before signing.`;
   }
 
@@ -242,7 +266,7 @@ export class PageChecks {
     const workers = Math.max(1, Math.min(4, availableParallelism() - 1));
     void Promise.all(Array.from({ length: workers }, worker)).then(
       () => {
-        if (stillHeld()) check.state = { kind: "finished", pages, flagged: flagged.sort((a, b) => a.page - b.page), compared: check.compared };
+        if (stillHeld()) check.state = { kind: "finished", pages, flagged: flagged.sort((a, b) => a.page - b.page), compared: check.compared, earlier: check.earlier };
       },
       (error: unknown) => {
         if (stillHeld()) check.state = { kind: "cannot run", problem: `OCR could not read a page of the base PDF: ${error instanceof Error ? error.message : error}` };
@@ -254,25 +278,38 @@ export class PageChecks {
 /** What the tool's OCR read on an amending law's scan, page after page, or why it could not read it. Machine-read: for comparison only. */
 export type ScanReading = { kind: "read"; text: string } | { kind: "cannot"; problem: string };
 
+/** Where the reading of a scan stands: still being read, read, or not readable. */
+export type ScanState = ScanReading | { kind: "reading" };
+
 /**
  * The tool's own OCR of amending laws' scans (issue #191, 2c), by the scan's fingerprint and language, held in
- * memory while the tool runs and never written anywhere. A scan is read once; one that could not be read is
- * tried again at the next opening, as when Tesseract has been installed since.
+ * memory while the tool runs and never written anywhere. It reads in the background, so no page waits for it,
+ * and each page has a time limit. A scan is read once; one that could not be read is said so once, and read again
+ * at the opening after, as when Tesseract has been installed since.
  */
 export class ScanReadings {
-  #readings = new Map<string, Promise<ScanReading>>();
+  /** Each reading, and whether a page has shown that it could not be read: shown once, it is read again at the next opening. */
+  #readings = new Map<string, { state: ScanState; shown: boolean }>();
 
-  /** Reads the scan given as the bytes whose fingerprint `sha256` the caller checked. */
-  read(scan: Buffer, sha256: string, language: Language): Promise<ScanReading> {
+  /** Starts reading the scan, given as the bytes whose fingerprint `sha256` the caller checked, unless it is read or being read; says where it stands now. */
+  begin(scan: Buffer, sha256: string, language: Language): ScanState {
     const key = `${sha256} ${language}`;
     const held = this.#readings.get(key);
-    if (held) return held;
-    const reading = readScan(scan, language);
-    this.#readings.set(key, reading);
-    void reading.then((r) => {
-      if (r.kind === "cannot") this.#readings.delete(key);
+    if (held && (held.state.kind !== "cannot" || !held.shown)) {
+      if (held.state.kind === "cannot") held.shown = true;
+      return held.state;
+    }
+    const entry: { state: ScanState; shown: boolean } = { state: { kind: "reading" }, shown: false };
+    this.#readings.set(key, entry);
+    void readScan(scan, language).then((reading) => {
+      entry.state = reading;
     });
-    return reading;
+    return entry.state;
+  }
+
+  /** Where the reading of that scan stands, without starting one. */
+  stateOf(sha256: string, language: Language): ScanState | undefined {
+    return this.#readings.get(`${sha256} ${language}`)?.state;
   }
 }
 
@@ -350,10 +387,15 @@ async function tesseractProblem(language: Language): Promise<string | undefined>
   return new RegExp(`^${OCR_LANGUAGES[language].data}$`, "m").test(listed) ? undefined : noLanguageData(language);
 }
 
+/** Only tests set this: how long, in milliseconds, rendering or reading one page by OCR may take. */
+export const OCR_PAGE_LIMIT_VARIABLE = "LEX_WORKBENCH_OCR_PAGE_LIMIT_MS";
+/** How long rendering or reading one page by OCR may take before it is stopped and counted as not read. */
+const PAGE_LIMIT_MS = Number(process.env[OCR_PAGE_LIMIT_VARIABLE]) || 120_000;
+
 /** What OCR reads on one page of a PDF, rendered from exactly the bytes given. */
 async function readByOcr(pdf: Buffer, page: number, language: Language): Promise<string> {
-  const image = await runPoppler("pdftoppm", ["-gray", "-r", RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], pdf);
-  const text = await runPoppler("tesseract", ["stdin", "stdout", "-l", OCR_LANGUAGES[language].data, "--psm", "4", "--dpi", RESOLUTION], image, { env: { OMP_THREAD_LIMIT: "1" } });
+  const image = await runPoppler("pdftoppm", ["-gray", "-r", RESOLUTION, "-f", String(page), "-l", String(page), "-singlefile", "-"], pdf, { limitMs: PAGE_LIMIT_MS });
+  const text = await runPoppler("tesseract", ["stdin", "stdout", "-l", OCR_LANGUAGES[language].data, "--psm", "4", "--dpi", RESOLUTION], image, { env: { OMP_THREAD_LIMIT: "1" }, limitMs: PAGE_LIMIT_MS });
   return text.toString("utf8");
 }
 

@@ -20,7 +20,7 @@ import { legislatureStandIn } from "../fixtures/legislature.ts";
 import { TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
 import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
-import { visibleText } from "./cards.ts";
+import { reviewPageOnceScanRead, visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
 const FROM_THE_READER = (url: string) => ({ "content-type": "application/x-www-form-urlencoded", origin: new URL(url).origin, "sec-fetch-site": "same-origin" });
@@ -435,12 +435,42 @@ test("a rebuild after a signing that finds a fault serves exactly what a fresh s
   assert.match(visibleText(await answer.text()), /The Library was built again: Problem\. Approved and in the amendment register, but when the tool last built the Library it did not apply this law\./);
 
   const paths = ["/", "/?body=huertos", "/review", "/review/huertos/ley-3-2026", "/review/huertos/ley-3-2026-bis", "/terms?in=huertos"];
-  const rebuilt = await Promise.all(paths.map((path) => page(running, path)));
+  // A record's page is compared once the tool has read its scan, in both.
+  const read = (running: RunningTool, path: string) => (path.startsWith("/review/") ? reviewPageOnceScanRead(running.url, path) : page(running, path));
+  const rebuilt = await Promise.all(paths.map((path) => read(running, path)));
   const fresh = await tool(t, library);
-  const started = await Promise.all(paths.map((path) => page(fresh, path)));
+  const started = await Promise.all(paths.map((path) => read(fresh, path)));
   paths.forEach((path, i) => assert.equal(rebuilt[i], started[i], `${path} is the same after the rebuild as after a fresh start`));
   assert.match(visibleText(rebuilt[2]), /has more than one amendment record/, "the fault is shown");
   assert.notEqual(rebuilt[0], before, "the earlier build is not kept in its place");
+});
+
+test("a watch button pressed while a signing's rebuild runs is kept: the rebuilt Library never shows an older watch than the file", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  await addLaw3Record(library);
+  const watch = await watchFile(library);
+  watch.notices = Array.from({ length: 4 }, (_, i) => NOTICE(700 + i, { stage: "in the legislature" }));
+  await writeFile(join(library, "watch", "huertos.json"), JSON.stringify(watch, null, 2));
+  // Each load waits a moment after reading the watch, so buttons pressed then finish before the rebuild is served.
+  const running = await tool(t, library, { LEX_WORKBENCH_PAUSE_AFTER_WATCH_READ_MS: "1500" });
+  const items = itemsIn(await page(running, "/review"), "needs-you");
+  const approveForm = /<form class="approve"[\s\S]*?<\/form>/.exec(await page(running, "/review/huertos/ley-3-2026"))?.[0] ?? "";
+  const fields = new URLSearchParams([...approveForm.matchAll(/name="fingerprint" value="([0-9a-f]{64})"/g)].map(([, f]) => ["fingerprint", f]));
+  fields.append("passphrase", TEST_PASSPHRASE);
+
+  // Once the rebuild has built the Library and read the watch, and while it waits, three notices are dismissed.
+  const approval = fetch(new URL("/review/huertos/ley-3-2026/approve", running.url), { method: "POST", headers: FROM_THE_READER(running.url), body: fields });
+  while ((running.output().match(/Built the Library from/g) ?? []).length < 2) await new Promise((resolve) => setTimeout(resolve, 20));
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const dismissed = ["P. del S. 700", "P. del S. 701", "P. del S. 702"];
+  for (const bill of dismissed) assert.equal((await press(running, itemTitled(items, bill) ?? "", "/watch/dismiss")).status, 303);
+  assert.equal((await approval).status, 200);
+
+  const reader = visibleText(await page(running, "/"));
+  for (const bill of dismissed) assert.ok(!reader.includes(`(${bill.slice(-3)}).`), `${bill}, dismissed, is not shown again`);
+  assert.ok(reader.includes("(703)."), "the notice left alone is still shown");
+  assert.equal(await page(running, "/"), await page(await tool(t, library), "/"), "the Reader is what a fresh start serves");
 });
 
 test("two signings at once each rebuild in turn, and the build served last is the one that read every signing", async (t) => {
