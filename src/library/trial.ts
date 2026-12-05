@@ -18,7 +18,10 @@
 // records, only its own report for the agent, in the library folder's trial/
 // folder, which keeps itself out of git. Nothing in the tool reads it back.
 
-import { lstat, mkdir, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir } from "node:fs/promises";
+
+import { writeInPlace } from "./write-in-place.ts";
+export { writeInPlace };
 import { join } from "node:path";
 
 import type { BaseTextReport, BuiltBodyOfLaw, LibraryBuild, NumberedText, PlaceInText } from "./build.ts";
@@ -142,18 +145,6 @@ export async function writeTrialReport(libraryDir: string, trial: TrialBuild): P
   return path;
 }
 
-/**
- * Writes a file whole beside its place, then moves it into place. A link left
- * at that place is replaced, never followed, so whatever it points to is left
- * as it was.
- */
-export async function writeInPlace(path: string, contents: string): Promise<void> {
-  const temporary = `${path}.${process.pid}.writing`;
-  await rm(temporary, { force: true });
-  // "wx" makes a new file, and fails rather than follow a link someone put at that name since.
-  await writeFile(temporary, contents, { flag: "wx" });
-  await rename(temporary, path);
-}
 
 /** Orders a body of law's rule groups and provisions as its text does, each rule group just before its first member. */
 function inOrderOf(body: BuiltBodyOfLaw): (a: NumberedText, b: NumberedText) => number {

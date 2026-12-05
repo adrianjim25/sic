@@ -33,7 +33,7 @@
 // record's own wording.
 
 import { createHash } from "node:crypto";
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { formatAddress, formatIdentity } from "./address.ts";
@@ -46,6 +46,7 @@ import type { RegisterContents } from "./register.ts";
 import { isObject } from "./record.ts";
 import { UNSHOWABLE_SAYS, unshowableIn } from "./showable.ts";
 import { sha256Of } from "./signed-base-text.ts";
+import { writeInPlace } from "./write-in-place.ts";
 
 export const AMENDMENTS_FOLDER = "amendments";
 
@@ -321,7 +322,7 @@ export async function approveRecord(
     return { ...approval, signature: signStatement(unlocked.signingKey, statement(record.bodyOfLaw, approval)) };
   });
   const path = approvalFileOf(recordPath);
-  await writeFile(path, JSON.stringify({ approvals }, null, 2) + "\n");
+  await writeInPlace(path, JSON.stringify({ approvals }, null, 2) + "\n");
   return { kind: "approved", path };
 }
 
