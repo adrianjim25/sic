@@ -18,7 +18,7 @@ You work out what the document is, file it, and then follow the two recipes that
 
 - the copy of the PDF in `library/sources/<short name>/`, written once, by copying the file the lawyer gave you, and never changed afterwards;
 - the files the two recipes above allow: `library/bodies/<short name>/definition.json`, `library/sources/<short name>/README.md` and `library/bodies/<short name>/reading.json`;
-- the Library's own local history (step 3 and step 10), and its `.gitignore` when you create it.
+- the Library's own local history (step 3 and step 10), only through the command in `docs/library.md`, which also writes its `.gitignore` the first time.
 
 Nothing else. Above all: no signature or `.signature.json` file, no amendment register, no approval and no verification key.
 
@@ -74,17 +74,9 @@ If the reading has no text (blank pages, or only page numbers), the PDF is a sca
 
 If you cannot tell which it is, ask the lawyer before you do anything else, and say what made you unsure.
 
-### 3. Make sure the Library has its own history, and record what is there
+### 3. Record what is already in the Library
 
-The Library is the `library/` folder of the tool. If `library/.git` does not exist, create the folder's own repository, which ignores what is only a convenience on this computer:
-
-```bash
-mkdir -p library
-git -C library init
-printf 'trial/\n.page-marks/\n' > library/.gitignore
-```
-
-Never add a remote. Then record anything left since the last run, such as the lawyer's signatures, as `docs/library.md` says under "The Library's own history".
+Run the command in `docs/library.md`, "The Library's own history", with the message "Before ingesting". The first time, it also creates the Library's own repository, with no remote. If it prints a line starting `STOP`, stop and tell the lawyer what it printed.
 
 ### 4. Choose the short name and the title
 

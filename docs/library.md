@@ -103,18 +103,24 @@ The build is deterministic: the same inputs give the same `library.json`, byte f
 
 ## The Library's own history
 
-The Library is a git repository of its own, in `library/.git`, with no remote: it is never pushed or sent anywhere. The ingestion recipe (`docs/agents/ingest-a-law.md`) creates it the first time it runs, and every recipe records its work there twice: at its start, anything left since the last run (such as the lawyer's signatures), and at its end, its own work. The tool itself never runs git, and nothing checks the history: it is there so the lawyer can see every change to a provision's words, and go back.
+The Library is a git repository of its own, in `library/.git`, with no remote: it is never pushed or sent anywhere. The first recipe that records anything creates it, and every recipe records its work there twice: at its start, anything left since the last run (such as the lawyer's signatures), and at its end, its own work. The tool itself never runs git, and nothing checks the history: it is there so the lawyer can see every change to a provision's words, and go back.
 
-An agent records the Library's state with these commands, from the tool's folder, with a message saying what changed:
+An agent records the Library's state with this one command, run from the tool's folder, with a message saying what changed. Every recipe uses it, at its start and at its end. It creates the Library's own repository if there is none yet, and records nothing unless `library/` is a repository of its own with no remote, so nothing is ever recorded in the tool's repository by mistake:
 
 ```bash
-git -C library add -A
-git -C library diff --cached --quiet || git -C library commit -m "<what changed>"
+mkdir -p library
+[ -e library/.git ] || { git -C library init -q && printf 'trial/\n.page-marks/\n' > library/.gitignore; }
+if [ "$(git -C library rev-parse --show-toplevel 2>/dev/null)" != "$(cd library && pwd -P)" ]; then echo "STOP: library/ is not a repository of its own. Nothing was recorded."
+elif [ -n "$(git -C library remote)" ]; then echo "STOP: the Library's history has a remote. Nothing was recorded."
+else git -C library add -A && { git -C library diff --cached --quiet || git -C library commit -q -m "<what changed>"; } && echo "The Library's own history is up to date."
+fi
 ```
+
+If it prints a line starting `STOP`, change nothing more and tell the lawyer what it printed.
 
 If git answers that it does not know who is committing, the computer has no git identity set. Record it for this Library alone, with a name that is not a person's: `git -C library config user.name "Sic Library"` and `git -C library config user.email "library@localhost"`.
 
-Never add a remote to it (`git -C library remote` must print nothing).
+Never add a remote to it.
 
 ## Moving a Library out of the repository
 
@@ -123,6 +129,6 @@ Until issue #192 the tool's repository tracked the owner's Library. A commit tha
 1. With the tool stopped, copy the whole folder somewhere outside the repository: `cp -a library ../library-backup`.
 2. Bring the change in (`git pull`, or merge it). Git deletes the tracked files in `library/`; files it never tracked stay.
 3. Copy the Library back: `cp -a ../library-backup/. library/`. Check that nothing differs: `diff -r ../library-backup library` prints nothing.
-4. Make it a repository of its own, as above: `git -C library init`, write `library/.gitignore` with the two lines `trial/` and `.page-marks/`, then record it with the two commands above and the message "The Library, moved out of the tool's repository".
+4. Make it a repository of its own: run the command above, with the message "The Library, moved out of the tool's repository". It creates the repository, writes `library/.gitignore` and records the whole Library.
 5. Start the tool and check that every body of law is served. Keep the backup until you have.
 
