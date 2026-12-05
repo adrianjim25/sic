@@ -124,10 +124,11 @@ test("the same words under a different inciso are a difference between the draft
   const record = await addLaw3Record(library);
   const words = "(1) cuando el huerto quede abandonado por más de tres meses.";
   const stored = JSON.parse(await readFile(record, "utf8")) as { operations: { wording: unknown }[] };
-  stored.operations[0].wording = [{ inciso: "(a)(1)", depth: 1, words }];
+  const opening = { inciso: "(a)", depth: 0, words: "(a) La Junta podrá revocar un permiso:" };
+  stored.operations[0].wording = [opening, { inciso: "(a)(1)", depth: 1, words }];
   await writeFile(record, JSON.stringify(stored));
   const secondDraft = (inciso: string) =>
-    writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [{ inciso, depth: 1, words }] }] }));
+    writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [opening, { inciso, depth: 1, words }] }] }));
   const marksIn = (html: string, draft: string) =>
     [...(new RegExp(`<div\\b[^>]*class="wording ${draft}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "").matchAll(/<mark\b[^>]*>([^<]*)<\/mark>/g)].map((m) => m[1]);
 
@@ -140,11 +141,34 @@ test("the same words under a different inciso are a difference between the draft
   assert.match(visibleText(differs), /1 word differs/);
   assert.doesNotMatch(differs, /<details class="second-draft">/, "a draft that differs is never folded away");
 
-  // The same inciso in both: the drafts agree, and the label the words already start with is not printed twice.
+  // The same inciso in both: the drafts agree. An inciso the words open with in full is not printed twice;
+  // one the words show only the last label of stays, so the page never hides which inciso a paragraph is under.
   await secondDraft("(a)(1)");
   const same = await (await fetch(new URL(REVIEW, tool.url))).text();
   assert.match(visibleText(same), /reads the same, word for word/);
-  assert.ok(!visibleText(same).includes("(a)(1)"), "an inciso that agrees is not printed before the words that carry its label");
+  assert.ok(!visibleText(same).includes("(a) (a)"), "an inciso the words open with is not printed before them again");
+  assert.ok(visibleText(same).includes(`(a)(1) ${words}`), "a nested inciso is printed in full before its words");
+});
+
+test("drafts too long to compare still show each paragraph's full inciso", async (t) => {
+  const library = await copyOfFixture();
+  await enterLaw3Of2026(library);
+  const record = await addLaw3Record(library);
+  // 2,001 words in each draft: more than the comparison takes, so nothing is marked.
+  const words = `(1) ${Array.from({ length: 2000 }, () => "huerto").join(" ")}`;
+  const stored = JSON.parse(await readFile(record, "utf8")) as { operations: { wording: unknown }[] };
+  stored.operations[0].wording = [{ inciso: "(a)(1)", depth: 1, words }];
+  await writeFile(record, JSON.stringify(stored));
+  await writeFile(`${record}.second-draft.json`, JSON.stringify({ operations: [{ identity: "huertos 6 from compilacion-2025", language: "es", transcribedBy: "OCR draft", wording: [{ inciso: "(b)(1)", depth: 1, words }] }] }));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const html = await (await fetch(new URL(REVIEW, tool.url))).text();
+  const draft = (which: string) => visibleText(new RegExp(`<div\\b[^>]*class="wording ${which}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? "");
+  assert.match(visibleText(html), /The drafts are too long to mark where they differ; read both in full\./);
+  assert.ok(draft("first").includes("(a)(1) (1) huerto"), "the record's draft shows its inciso");
+  assert.ok(draft("second").includes("(b)(1) (1) huerto"), "and the second draft shows its own");
+  assert.doesNotMatch(html, /<details class="second-draft">/, "drafts that were not compared are never folded away");
 });
 
 test("approving on the review page with the passphrase makes the amendment apply when the tool next starts", async (t) => {

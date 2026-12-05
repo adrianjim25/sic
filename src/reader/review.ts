@@ -168,12 +168,13 @@ function renderWording(wording: Paragraph[], marked: Set<number> | undefined): s
   let at = 0;
   return wording
     .map((p) => {
-      // The words usually start with the inciso's own label, so its address is not printed before them a
-      // second time. An address that differs between the drafts is always printed, marked.
-      const label = p.inciso === undefined ? undefined : /\([^()]+\)$/.exec(p.inciso)?.[0];
-      const tokens = tokensOf(p).flatMap((token, index) => {
+      // An inciso is left unprinted only when the words' own first word is that whole inciso, so nothing is
+      // hidden that the words do not show: "(a)" before "(a) En general", never "(a)(1)" before "(1) …". This
+      // holds whether or not the drafts were compared. One that differs between the drafts is printed, marked.
+      const all = tokensOf(p);
+      const tokens = all.flatMap((token, index) => {
         const differs = marked?.has(at++) === true;
-        if (index === 0 && p.inciso !== undefined && !differs && label !== undefined && p.words.trimStart().startsWith(label)) return [];
+        if (index === 0 && p.inciso !== undefined && !differs && all[1] === p.inciso) return [];
         const html = escapeHtml(token);
         return [differs ? `<mark class="differs">${html}</mark>` : html];
       });
