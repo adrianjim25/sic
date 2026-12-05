@@ -9,7 +9,7 @@
 // approval or an amendment register.
 
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile } from "./files-read.ts";
 import { basename } from "node:path";
 
 import { calendarDate, isCalendarDate } from "./calendar.ts";

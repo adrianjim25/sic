@@ -6,7 +6,7 @@
 
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { chmod, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, chmod, cp, mkdir, readdir, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { calendarDate } from "../../src/library/calendar.ts";
@@ -206,7 +206,9 @@ test("follow, dismiss and 'clear those already entered' each change the watch fi
   assert.deepEqual(await watchFile(library), expected);
 
   const left = await needsYou();
-  for (const bill of ["P. del S. 601", "P. del S. 602", "P. del S. 603"]) assert.ok(!left.some((item) => item.includes(bill)), `${bill} no longer waits`);
+  for (const bill of ["P. del S. 601", "P. del S. 603"]) assert.ok(!left.some((item) => item.includes(bill)), `${bill} no longer waits`);
+  // Followed, it waits only for the watch to read where it stands.
+  assert.match(visibleText(itemTitled(left, "P. del S. 602") ?? ""), /has not read where this bill stands yet/);
   assert.deepEqual(await others(), untouched, "no other file changed");
 
   // A button pressed from anywhere but the Reader's own pages changes nothing.
@@ -695,4 +697,48 @@ test("a register signed again with the same number and day but other contents is
   assert.equal(itemTitled(itemsIn(inbox, "done-fold"), "Ley 6-2026"), undefined, "the law the tool does not serve is not in force");
   assert.ok(itemTitled(itemsIn(inbox, "needs-you"), "Ley 6-2026"));
   assert.match(visibleText(itemTitled(itemsIn(inbox, "needs-you"), "Ley de Huertos Comunitarios de Villa Inventada") ?? ""), /Restart the tool/);
+});
+
+test("a definition, an agent's reading or an approval read through a link is current only while what it links to is unchanged", async (t) => {
+  for (const linked of ["bodies/huertos/definition.json", "bodies/huertos/reading.json", "amendments/huertos/ley-3-2026.json.approval.json"]) {
+    const library = await copyOfFixture();
+    await approveLaw3(library);
+    // The file is moved out of the library folder, and a link left in its place.
+    const target = join(library, "..", "linked-target");
+    await rename(join(library, linked), target);
+    await symlink(target, join(library, linked));
+    const running = await tool(t, library);
+    assert.equal(chipOnDefinitionPage(await page(running, "/definition-review/huertos")), "In force", `${linked}: read through its link, huertos is served`);
+
+    await appendFile(target, "\n");
+    assert.equal(chipOnDefinitionPage(await page(running, "/definition-review/huertos")), "Needs you", `${linked}: what it links to changed`);
+    assert.ok(itemTitled(itemsIn(await page(running, "/review"), "needs-you"), "Ley de Huertos Comunitarios de Villa Inventada"), linked);
+    await running.stop();
+  }
+});
+
+test("a followed bill entered as law without the law it became is a problem, and one with a page but no stage waits for a check: neither is taken as sent to the Governor", async (t) => {
+  const library = await copyOfFixture();
+  const touches = [{ identity: "huertos 5 from compilacion-2025", addressAtTheTime: "huertos 5" }];
+  await writeFile(
+    join(library, "watch", "huertos.json"),
+    JSON.stringify({ pendingBills: [
+      { bill: "P. de la C. 801", page: "https://sutra.oslpr.org/medidas/9801", stage: "law", touches },
+      { bill: "P. de la C. 802", page: "https://sutra.oslpr.org/medidas/9802", touches },
+    ] }),
+  );
+  const running = await tool(t, library);
+  const inbox = await page(running, "/review");
+
+  const law = itemTitled(itemsIn(inbox, "problems"), "P. de la C. 801");
+  assert.ok(law, "a law without its name is listed, and counted");
+  assert.match(visibleText(law), /became law, but not which law/);
+  assert.match(law, /<a class="button" href="https:\/\/sutra\.oslpr\.org\/medidas\/9801">Open its page on the legislature&#39;s site<\/a>/);
+
+  const unread = itemTitled(itemsIn(inbox, "needs-you"), "P. de la C. 802");
+  assert.ok(unread);
+  assert.match(visibleText(unread), /has not read where this bill stands yet/);
+  assert.match(unread, /<form class="watch-edit" method="post" action="\/watch\/check">/);
+  assert.equal(itemTitled(itemsIn(inbox, "coming"), "P. de la C. 802"), undefined, "a page alone is not taken as sent to the Governor");
+  assert.equal(waitingOn(inbox), itemsIn(inbox, "problems").length + itemsIn(inbox, "needs-you").length);
 });

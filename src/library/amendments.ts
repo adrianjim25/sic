@@ -33,7 +33,7 @@
 // record's own wording.
 
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile } from "./files-read.ts";
 import { join, relative } from "node:path";
 
 import { formatAddress, formatIdentity } from "./address.ts";
@@ -158,7 +158,7 @@ export function secondDraftFileOf(recordPath: string): string {
 
 /** The amendment records in a body of law's amendments folder, by file name, in a fixed order. The approvals and second drafts beside them are not records. */
 export async function recordFilesIn(folder: string): Promise<string[]> {
-  return (await readdir(folder, { withFileTypes: true }))
+  return (await readdir(folder))
     .filter((e) => e.isFile() && e.name.endsWith(".json") && !e.name.endsWith(".approval.json") && !e.name.endsWith(".second-draft.json"))
     .map((e) => e.name)
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

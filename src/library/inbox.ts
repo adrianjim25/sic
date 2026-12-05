@@ -19,7 +19,7 @@ import { isShortName, listRecords, readForReview, type RecordUnderReview } from 
 import { registersOf } from "./served.ts";
 import { sha256Of, signatureFileOf } from "./signed-base-text.ts";
 import { readWatchFile } from "./watch.ts";
-import { filesReadFor, sameFiles } from "./files-read.ts";
+import { stillAsRead } from "./files-read.ts";
 
 /** Where the lawyer puts a body of law's base PDF before anything is made from it (docs/agents/add-a-body-of-law.md). */
 export const SOURCES_FOLDER = "sources";
@@ -153,7 +153,19 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
       });
     }
     for (const bill of pendingBills) {
-      if (bill.stage === "law") continue;
+      if (bill.stage === "law" && bill.becameLaw !== undefined) continue;
+      if (bill.stage === "law") {
+        // The watch reads a law's page no more, so only the lawyer can say which law it became.
+        inbox.problems.push({
+          state: "Problem",
+          title: bill.bill,
+          body,
+          says: `The watch file says ${bill.bill} became law, but not which law, so it cannot be prepared or counted. Read its page on the legislature's site, then enter the law and the day in its "becameLaw" in the watch file.`,
+          actions: bill.page ? [{ kind: "open", href: bill.page, label: "Open its page on the legislature's site" }] : [],
+          details: [`watch/${shortName}.json`],
+        });
+        continue;
+      }
       if (bill.page === undefined && bill.stage === undefined && bill.sentToGovernor === undefined) {
         inbox.needsYou.push({
           state: "Needs you",
@@ -165,7 +177,20 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
         });
         continue;
       }
-      const stage = bill.stage ?? "sent to the Governor";
+      if (bill.stage === undefined && bill.sentToGovernor === undefined) {
+        // A page alone says nothing of where the bill stands: the watch reads it at the next check.
+        inbox.needsYou.push({
+          state: "Needs you",
+          title: bill.bill,
+          body,
+          says: "The watch has not read where this bill stands yet. Check the legislature now, and the watch reads its page.",
+          actions: [{ kind: "press", path: "/watch/check", label: "Check the legislature now", fields: [] }],
+          details: bill.page ? [bill.page] : [],
+        });
+        continue;
+      }
+      // A bill entered by hand with the day it went to the Governor, and no stage, is taken as sent to the Governor (watch.ts).
+      const stage = bill.stage ?? `sent to the Governor on ${bill.sentToGovernor}`;
       inbox.coming.push({ state: "Being prepared", title: bill.bill, body, says: `Followed: ${stage}. Nothing to do until it becomes law.`, actions: [], details: bill.page ? [bill.page] : [] });
     }
     const entered = shownNotices.filter((n) => n.stage === "law" && n.becameLaw !== undefined && inRegister(shortName, n.becameLaw.law));
@@ -311,7 +336,7 @@ export async function bodyAsServed(libraryDir: string, build: LibraryBuild, shor
   const report = build.checkReport.bodiesOfLaw.find((b) => b.shortName === shortName);
   const signedOnDisk = (await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName)).kind === "verified";
   if (report === undefined) return { kind: "not built", current: false, signedOnDisk };
-  const current = report.filesRead !== undefined && sameFiles(report.filesRead, await filesReadFor(libraryDir, shortName));
+  const current = report.filesRead !== undefined && (await stillAsRead(report.filesRead));
   const served = registersOf(build).some((r) => r.shortName === shortName);
   if (!served || report.register === undefined || report.language === undefined) return { kind: "failed", current, problem: report.problem ?? "Its text is not served.", signedOnDisk };
   const applied = new Map<string, Set<string>>();

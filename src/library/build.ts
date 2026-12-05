@@ -31,7 +31,8 @@
 // uses it, so its definition is always words of the text (defined-terms.ts).
 
 import { execFile } from "node:child_process";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
+import { readFile } from "./files-read.ts";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
@@ -72,7 +73,7 @@ import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
 import { CompilersNoteCutter, linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
-import { filesReadFor, type FilesRead } from "./files-read.ts";
+import { recordingReads, type FilesRead } from "./files-read.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -348,18 +349,18 @@ export async function buildLibrary(
   const setAside = new Map<string, string>();
   const definitionFingerprints = new Map<string, string>();
   const languages = new Map<string, Language>();
-  // What each body of law's files were as the build read them, taken before any is read, so a file changed while it builds counts as changed.
+  // What the build read for each body of law: the fingerprint of every input its readers consumed (files-read.ts).
   const filesRead = new Map<string, FilesRead>();
   for (const folder of folders) {
+    const { read: inputs } = await recordingReads(async () => {
     const dir = join(bodiesDir, folder);
-    filesRead.set(folder, await filesReadFor(libraryDir, folder));
     // A definition that is refused, by the schema or by the checks below, serves none of its body of law's text, and
     // says why; every other body of law is still built (ADR 0007).
     const read = await readDefinition(dir);
     if (read.setAside !== undefined) setAside.set(folder, read.setAside);
     if (read.kind === "refused") {
       reports.push(notBuilt({ shortName: folder, title: folder, file: read.file }, read.problem));
-      continue;
+      return;
     }
     const definition = read.definition;
     const definitionSha256 = read.sha256;
@@ -371,7 +372,7 @@ export async function buildLibrary(
     } catch (error) {
       if (!(error instanceof BuildError)) throw error;
       reports.push(notBuilt({ shortName: folder, title: definition.title, file: read.file }, `${read.file} is refused: ${error.message}`));
-      continue;
+      return;
     }
     definitions.set(definition.shortName, definition);
     definitionFiles.set(definition.shortName, read.file);
@@ -465,6 +466,8 @@ export async function buildLibrary(
       if (!(error instanceof BuildError)) throw error;
       reports.push({ ...notBuilt({ shortName: definition.shortName, title: definition.title, file }, error.message), ...(error.at ? { problemAt: error.at } : {}), crossReferences: patterns });
     }
+    });
+    filesRead.set(folder, inputs);
   }
 
   // A second cite reaches one provision: a body of law with a provision that would carry

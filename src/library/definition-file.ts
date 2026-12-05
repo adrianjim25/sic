@@ -31,7 +31,8 @@
 // definition.json is beside it: the read says it was set aside, and a folder
 // with no definition.json serves no text.
 
-import { lstat, readFile } from "node:fs/promises";
+import { lstat } from "node:fs/promises";
+import { readFile } from "./files-read.ts";
 import { join } from "node:path";
 
 import { sha256Of } from "./signed-base-text.ts";

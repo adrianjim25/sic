@@ -20,7 +20,8 @@
 // statement does not hold is never read.
 
 import { createHash } from "node:crypto";
-import { readFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
+import { readFile } from "./files-read.ts";
 import { join } from "node:path";
 
 import { isCalendarDate } from "./calendar.ts";
