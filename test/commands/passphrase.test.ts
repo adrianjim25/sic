@@ -63,6 +63,16 @@ test("setting up writes only the verification key, and never the passphrase or t
   ]);
 });
 
+test("setting up on a Library folder that does not exist yet makes it, and writes the verification key there (issue #192)", async () => {
+  const places = await emptyPlaces();
+  const library = join(places.root, "not-yet", "library");
+
+  const result = await runPassphraseCommand(["setup", library], [PASSPHRASE, PASSPHRASE], places.env);
+
+  assert.equal(result.code, 0, result.output);
+  assert.equal(JSON.parse(await readFile(join(library, "verification-key.json"), "utf8")).algorithm, "Ed25519");
+});
+
 test("setting up refuses two passphrases that differ, a short one, and replacing a key without --replace", async () => {
   const places = await emptyPlaces();
   const keyFile = join(places.library, "verification-key.json");
