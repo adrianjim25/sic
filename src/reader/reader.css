@@ -776,12 +776,18 @@ main:has(> .review) { max-width: none; padding: 0; }
 .review form.approve p { flex-basis: 100%; margin: 0 0 var(--s2); color: var(--ink-2); }
 .review form.approve input[type="password"] { margin: 0 8px; }
 .review .problem { color: var(--attention); }
-/* The lists of amendment records and of definitions to review. */
-/* One card a row, its chip at the right. */
-ul.records, ul.definitions { list-style: none; padding: 0; font: 15px/1.6 var(--ui); color: var(--ink-2); }
-ul.records li, ul.definitions li { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); margin: 0 0 var(--s2); background: var(--card); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: var(--shadow); }
-ul.records li a, ul.definitions li a { font-weight: 600; text-decoration: none; }
-ul.records li .chip, ul.definitions li .chip { margin-left: auto; }
+/* The Review inbox (issue #191): one card an item, its state's chip first, its next action beneath. */
+ul.inbox { list-style: none; padding: 0; font: 15px/1.6 var(--ui); color: var(--ink-2); }
+ul.inbox li.item { padding: var(--s3) var(--s4); margin: 0 0 var(--s2); background: var(--card); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: var(--shadow); }
+ul.inbox .item-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+ul.inbox .item-head .body { color: var(--muted); }
+ul.inbox li.item p { margin: var(--s2) 0; }
+ul.inbox .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); }
+ul.inbox .actions form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+ul.inbox textarea { width: 100%; font: 14px/1.5 var(--ui); }
+.inbox-page h2 .count, .done-fold .count { color: var(--muted); font-weight: 400; }
+.done-fold > summary h2 { display: inline; }
+.review-link .waiting-count { display: inline-block; min-width: 1.4em; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--attention); color: var(--card); font-size: 12px; text-align: center; }
 /* Quoted words a quote link opened the page for, and the message when they are not in the provision (issue #20). */
 mark.quote { background: color-mix(in srgb, var(--accent) 32%, transparent); }
 .provision p.quote-not-found, .rule-group p.quote-not-found {

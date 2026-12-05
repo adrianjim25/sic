@@ -1,9 +1,9 @@
 // Test place two: signing the amendment register on a definition's review
-// page (issue #90, ADR 0007). The lawyer types the passphrase there once the
-// page check has finished and every flagged page is marked as compared; the
-// page sends back the fingerprints of the definition and the base PDF it
-// showed, and the register is signed with the definition's fingerprint only
-// if both files still have them and the trial build of those bytes passed.
+// page (issue #90). The lawyer types the passphrase there once the page check
+// has finished and every flagged page is marked as compared; the page sends
+// back the fingerprint of the base PDF it showed, and the register is signed,
+// with the definition's fingerprint as a record of that day (ADR 0009), only
+// if the PDF still has it and the trial build of those bytes passed.
 // Expected values are written by hand from the fixtures' text.
 
 import { test } from "node:test";
@@ -83,7 +83,7 @@ test("signing on the review page with the fingerprints it showed signs the regis
   const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
 
   assert.equal(answer.status, 200);
-  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. It is in registers\/plazas\.json; commit it\. Restart the tool \(Ctrl\+C, then npm start\) to start reading it\./);
+  assert.match(visibleText(await answer.text()), /Signed amendment register no\. 1 of Reglamento de Plazas de Villa Inventada\. Commit its file, named under Details\. Restart the tool \(Ctrl\+C, then npm start\) to start reading it\. Details registers\/plazas\.json/);
   const register = await registerOf(library);
   assert.deepEqual(register?.definition, { file: "definition.json", sha256: await sha256(join(library, "bodies", "plazas", "definition.json")) });
   assert.deepEqual(register?.baseTexts, { es: { file: "texto.pdf", sha256: await sha256(join(library, "bodies", "plazas", "texto.pdf")) } });
@@ -108,7 +108,7 @@ const headerRule = (line: string) => (definition: Record<string, unknown>) => {
   definition.exclusions = [{ name: "Running header", line }];
 };
 
-test("a definition edited after the page was shown, whose changed rule sets a line of a provision aside and whose trial build still passes, is refused at signing, and nothing is signed", async (t) => {
+test("a definition edited after the page was shown is not refused at signing: the lawyer signs the PDF only (ADR 0009), and the register records the definition as it is then", async (t) => {
   // As shown, the rule takes the header alone, and Artículo 2's last line stays in the provision.
   const library = await copyWithUnregisteredPlazas(PAGES_WITH_HEADER, { definition: headerRule("^Reglamento de Plazas$") });
   const tool = await startTool(library);
@@ -124,12 +124,8 @@ test("a definition edited after the page was shown, whose changed rule sets a li
 
   const answer = await sign(tool, signingForm(page), TEST_PASSPHRASE);
 
-  assert.equal(answer.status, 409);
-  assert.match(
-    visibleText(await answer.text()),
-    /The definition or the base text has changed since the review page showed it\. Open the review page again and review it before signing\. Nothing was signed\./,
-  );
-  assert.equal(await registerOf(library), undefined);
+  assert.equal(answer.status, 200);
+  assert.deepEqual((await registerOf(library))?.definition, { file: "definition.json", sha256: await sha256(join(library, "bodies", "plazas", "definition.json")) });
 });
 
 test("a base PDF changed and signed after the page was shown is refused at signing, and nothing is signed", async (t) => {

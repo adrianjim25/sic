@@ -623,6 +623,12 @@ ${outside}
 `;
 }
 
+/** A page with the number of items that wait for the lawyer on its Review button (issue #191). */
+export function withWaitingCount(html: string, count: number): string {
+  if (count === 0) return html;
+  return html.replace(/(<a class="review-link button"[^>]*>)Review<\/a>/, `$1Review <span class="waiting-count">${count}</span></a>`);
+}
+
 /**
  * The masthead's dropdown of every body of law held, by its full title, the
  * one being read marked: a served body opens its page, one that is not served

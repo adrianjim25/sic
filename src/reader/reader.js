@@ -1,5 +1,5 @@
 // The Reader's browser script, with registers-seen.js and side-panel.js, which it loads. The page
-// can be read without them. It does five things: copies a card's link or text; loads a provision's official page
+// can be read without them. It does five things: copies a card's link or text, or a request for the agent from the Review inbox; loads a provision's official page
 // only when the lawyer opens it, so the tool renders each page from the
 // verified PDF at that moment and never ahead of time; moves through the page
 // by key; warns when a page is built from an older amendment register than one
@@ -18,14 +18,18 @@ document.addEventListener("click", async (event) => {
   const target = event.target instanceof Element ? event.target : null;
   const link = target?.closest("a.copy-link");
   const button = target?.closest("button.copy-text");
-  if (!link && !button) return;
+  // A request for the agent, in the Review inbox, carries its own words.
+  const request = target?.closest("button.copy-request");
+  if (!link && !button && !request) return;
   event.preventDefault();
 
-  const card = (link ?? button).closest("article.provision");
-  const text = link
-    ? new URL(link.getAttribute("href"), location.origin).href
-    : card?.querySelector("template.copy-text-content")?.content.textContent ?? "";
-  const control = link ?? button;
+  const card = (link ?? button)?.closest("article.provision");
+  const text = request
+    ? request.dataset.copy ?? ""
+    : link
+      ? new URL(link.getAttribute("href"), location.origin).href
+      : card?.querySelector("template.copy-text-content")?.content.textContent ?? "";
+  const control = link ?? button ?? request;
   // The control's words sit beside its icon, shown only while they say what happened.
   const words = control.querySelector(".tool-label") ?? control;
   const label = words.textContent;

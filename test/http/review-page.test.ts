@@ -46,7 +46,8 @@ test("the review page shows the record's draft beside the law's scan", async (t)
   t.after(() => tool.stop());
 
   const list = await (await fetch(new URL("/review", tool.url))).text();
-  assert.match(list, new RegExp(`<a\\b[^>]*href="${REVIEW}"[^>]*>Ley 3-2026</a>`), "the list of records links to the record's review page");
+  const item = [...list.matchAll(/<li class="item"[^>]*>([\s\S]*?)<\/li>/g)].map(([, html]) => html).find((html) => html.includes("<strong>Ley 3-2026</strong>"));
+  assert.match(item ?? "", new RegExp(`<a\\b[^>]*href="${REVIEW}"[^>]*>Open the record</a>`), "the Review inbox links to the record's review page");
 
   const response = await fetch(new URL(REVIEW, tool.url));
   assert.equal(response.status, 200);

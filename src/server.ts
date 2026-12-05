@@ -31,8 +31,9 @@ import { relative } from "node:path";
 
 import { agentAccess } from "./agent/access.ts";
 import { formatAddress, formatIdentity } from "./library/address.ts";
-import type { LibraryBuild } from "./library/build.ts";
+import type { LibraryBuild, Paragraph } from "./library/build.ts";
 import { findByAddress, findByNumber, jumpTarget, searchWords, type Jump } from "./library/query.ts";
+import { join } from "node:path";
 import { inferredOn } from "./library/inferred.ts";
 import { governedTermsUsedIn, mentionsOf, withoutDismissed } from "./library/defined-terms.ts";
 import { notTheCopySeen, samePinnedCase, type Additions, type PinnedCase } from "./library/additions.ts";
@@ -42,13 +43,18 @@ import { isLine } from "./library/attached.ts";
 import type { Change } from "./library/plain-files.ts";
 import { isFingerprint, type StagedCopy } from "./library/kept-copies.ts";
 import { fetchOpinion } from "./library/opinions.ts";
-import { sha256Of } from "./library/signed-base-text.ts";
 import { runPoppler } from "./library/pdf.ts";
 import { approveRecord } from "./library/amendments.ts";
-import { isShortName, listRecords, pagesOf, readForReview, type RecordName } from "./library/review.ts";
-import { renderApprovalAnswer, renderRecordList, renderReviewPage } from "./reader/review.ts";
-import { basePdfPage, bodiesToReview, readForDefinitionReview, registerToSignFromReview, verifiedBasePdf } from "./library/definition-review.ts";
+import { isShortName, pagesOf, readForReview, type RecordName } from "./library/review.ts";
+import { renderApprovalAnswer, renderInbox, renderInboxAnswer, renderReviewPage } from "./reader/review.ts";
+import { readInbox, receivedPdfOf, waitingCount } from "./library/inbox.ts";
+import { clearEnteredNotices, dismissNotice, followNotice, stillInTheLegislature, type WatchEdit } from "./library/amendment-watch.ts";
+import { checkRegister } from "./library/register.ts";
+import { readVerificationKey } from "./library/keys.ts";
+import { checkSignedBaseText, sha256Of, signatureFileOf, signBaseText } from "./library/signed-base-text.ts";
+import { basePdfPage, readForDefinitionReview, registerToSignFromReview, verifiedBasePdf } from "./library/definition-review.ts";
 import { signRegister } from "./library/register.ts";
+import { access } from "node:fs/promises";
 import { PageChecks } from "./library/page-check.ts";
 import { definitionReviewPathOf, flaggedPageAnchorOf, renderDefinitionReviewPage, renderPageCheck, renderSigningAnswer, type PageCheckOnPage } from "./reader/definition-review.ts";
 import type { AmendmentWatch } from "./library/amendment-watch.ts";
@@ -75,6 +81,7 @@ import {
   supersededNoticesOf,
   type QuoteOnPage,
   withNotice,
+  withWaitingCount,
 } from "./reader/page.ts";
 
 /** The only address the tool listens on. Nothing on the network can reach it. */
@@ -174,6 +181,9 @@ export async function serve(
     const decidingLink = target === undefined ? undefined : /^\/suggestions\/also-read\/(accept|dismiss)$/.exec(target.pathname);
     if (decidingLink) return onlyByPost(request, response, () => decideSuggestedAlsoRead(request, response, decidingLink[1] === "accept" ? ACCEPTING : DISMISSING));
     if (target?.pathname === "/watch/check") return onlyByPost(request, response, () => checkNow(request, response));
+    const editingWatch = target === undefined ? undefined : /^\/watch\/(follow|dismiss|clear-entered|in-the-legislature)$/.exec(target.pathname);
+    if (editingWatch) return onlyByPost(request, response, () => editWatch(request, response, editingWatch[1]));
+    if (target?.pathname === "/sign-received") return onlyByPost(request, response, () => signReceived(request, response));
     if (request.method !== "GET" && request.method !== "HEAD") {
       response.writeHead(405, { allow: "GET, HEAD" }).end();
       return;
@@ -187,9 +197,7 @@ export async function serve(
     const opinion = /^\/opinion\/([0-9a-f]{64})\.pdf$/.exec(path);
     const reviewingDefinition = /^\/definition-review\/([^/]+)(?:\/page\/([1-9]\d{0,4})\.png|\/(page-check))?$/.exec(path);
     if (path === "/review") {
-      void answerOrReportFailure(response, "the list of things to review", async () =>
-        send(response, 200, "text/html; charset=utf-8", renderRecordList(await listRecords(libraryDir), await bodiesToReview(libraryDir), registers, masthead)),
-      );
+      void answerOrReportFailure(response, "the Review inbox", async () => send(response, 200, "text/html; charset=utf-8", renderInbox(await readInbox(libraryDir, build), registers, masthead)));
     } else if (reviewingDefinition) {
       const shortName = reviewingDefinition[1];
       const pdf = target.searchParams.get("pdf") ?? "";
@@ -257,7 +265,7 @@ export async function serve(
         // Read first in every case: it reads the suggestions again and checks the kept copies, which a page made for a link shows too.
         const page = await readerPage(reading);
         const shown = link.quote !== undefined || isFingerprint(copy) ? render(reading, quoteOnPage(build, link), isFingerprint(copy) ? copy : undefined) : page;
-        send(response, 200, "text/html; charset=utf-8", withNotice(shown, notice));
+        send(response, 200, "text/html; charset=utf-8", withWaitingCount(withNotice(shown, notice), waitingCount(await readInbox(libraryDir, build))));
       });
     } else if (path === "/reader.css") {
       send(response, 200, "text/css; charset=utf-8", stylesheet);
@@ -305,12 +313,18 @@ export async function serve(
     if (review.kind === "problem") return send(response, 409, "text/plain; charset=utf-8", `The amendment record could not be read: ${review.problem}\n`);
     const pages = review.scan.kind === "matches" ? await pagesOf(review.scan.bytes) : 0;
     // Each provision the Library holds, headed as the Reader heads it, so the lawyer knows it by its number and title.
+    // And its wording as served now, shown beside the draft's.
     const names = new Map<string, string>();
+    const before = new Map<string, Paragraph[]>();
     for (const { operation } of review.operations) {
       const held = operation.operation === "renumber" ? undefined : heldWithIdentity(build, operation.identity);
-      if (operation.operation !== "renumber" && held) names.set(operation.identity, `${held.body.provisionWord} ${held.numbered.address.number} ${held.numbered.title}`);
+      if (operation.operation !== "renumber" && held) {
+        names.set(operation.identity, `${held.body.provisionWord} ${held.numbered.address.number} ${held.numbered.title}`);
+        // Only beside wording in the language served: an English change is not compared with the Spanish.
+        if (operation.language === held.body.baseText.language) before.set(operation.identity, held.numbered.text);
+      }
     }
-    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, names));
+    send(response, 200, "text/html; charset=utf-8", renderReviewPage(review, pages, registers, masthead, names, before));
   };
 
   // The review page for a definition runs the trial build each time it is opened, and writes nothing (issue #88).
@@ -401,8 +415,8 @@ export async function serve(
 
   /**
    * Signs a body of law's amendment register from its definition's review
-   * page (issue #90, ADR 0007), with the definition's fingerprint in it. It is
-   * signed only over the definition, base text and register the page showed,
+   * page (issue #90), with the definition's fingerprint in it as a record of
+   * that day (ADR 0009). It is signed only over the base text and register the page showed,
    * once the page check of that base PDF has finished with every flagged page
    * compared, and the trial build of those bytes passed. The passphrase is held
    * in memory for this one request and is never written down, logged or put
@@ -413,7 +427,7 @@ export async function serve(
     try {
       const form = await readerFormOf(request, response, { what: "signing", from: "the review page's form", nothing: "Nothing was signed." }, (status, message) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message }, registers, masthead)));
       if (form === undefined) return;
-      const shown = { definition: form.get("definition") ?? "", baseText: form.get("pdf") ?? "", register: form.get("register") ?? "" };
+      const shown = { baseText: form.get("pdf") ?? "", register: form.get("register") ?? "" };
       // A page check held for the base PDF shown is asked first, as it answers at once; the trial build takes longer.
       const checkHeld = pageChecks.stateOf(shortName, shown.baseText) !== undefined;
       const early = checkHeld ? pageChecks.refusalToSign(shortName, shown.baseText) : undefined;
@@ -428,8 +442,8 @@ export async function serve(
       if (passphrase === "") return refuse(400, "No passphrase was typed.");
       const outcome = await signRegister(libraryDir, read.register, passphrase);
       if (outcome.kind === "refused") return refuse(403, outcome.reason);
-      const message = `Signed amendment register no. ${read.register.number} of ${masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName}. It is in ${relative(libraryDir, outcome.path)}; commit it. Restart the tool (Ctrl+C, then npm start) to start reading it.`;
-      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message }, registers, masthead));
+      const message = `Signed amendment register no. ${read.register.number} of ${masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName}. Commit its file, named under Details. Restart the tool (Ctrl+C, then npm start) to start reading it.`;
+      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message, details: [relative(libraryDir, outcome.path)] }, registers, masthead));
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
@@ -471,7 +485,7 @@ export async function serve(
         "text/html; charset=utf-8",
         renderApprovalAnswer(
           { ...named, law },
-          { approved: true, message: `Approved ${law}. The approval is in ${relative(libraryDir, outcome.path)}; commit it. It applies when the tool is next started.` },
+          { approved: true, message: `Approved ${law}. Commit the approval's file, named under Details. It applies when the tool is next started.`, details: [relative(libraryDir, outcome.path)] },
           registers,
           masthead,
         ),
@@ -851,6 +865,89 @@ export async function serve(
   };
 
   /**
+   * Makes one change to a body of law's watch file from a button in the Review
+   * inbox (issue #191, 1d), as the lawyer would by hand: follows or dismisses a
+   * notice, clears the notices of laws already in the amendment register, or
+   * says a bill with no readable stage is still in the legislature. It writes
+   * the watch file and nothing else, and returns the lawyer to Review.
+   */
+  const editWatch = async (request: IncomingMessage, response: ServerResponse, what: string) => {
+    const refuse = (status: number, message: string) => send(response, status, "text/html; charset=utf-8", renderInboxAnswer(message, registers, masthead));
+    try {
+      const form = await readerFormOf(request, response, { what: "change", from: "a button on the Review page", nothing: "Nothing was changed." }, refuse);
+      if (form === undefined) return;
+      const shortName = form.get("in") ?? "";
+      const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
+      if (!body) return refuse(404, "The Library holds no such body of law. Nothing was changed.");
+      let edit: WatchEdit;
+      if (what === "dismiss") edit = dismissNotice(form.get("page") ?? "");
+      else if (what === "in-the-legislature") edit = stillInTheLegislature(form.get("bill") ?? "");
+      else if (what === "clear-entered") {
+        const verdict = await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName);
+        edit = clearEnteredNotices(new Set(verdict.kind === "verified" ? verdict.register.laws.map((l) => l.law) : []));
+      } else {
+        // Each provision named as the lawyer types it in the Go to box, and only a provision of this body of law.
+        const touches: { identity: string; addressAtTheTime: string }[] = [];
+        for (const typed of (form.get("touches") ?? "").split(/[,;]/).map((t) => t.trim()).filter((t) => t !== "")) {
+          const found = jumpTarget(build.library, typed, body);
+          if (found.kind !== "found" || found.found.body !== body || !body.provisions.includes(found.found.numbered)) {
+            return refuse(400, `${typed} is not a provision of ${body.title}. Nothing was changed.`);
+          }
+          touches.push({ identity: formatIdentity(found.found.numbered.identity), addressAtTheTime: formatAddress(found.found.numbered.address) });
+        }
+        edit = followNotice(form.get("page") ?? "", touches);
+      }
+      const refused = await amendmentWatch.edit(shortName, edit);
+      if (refused !== undefined) return refuse(409, `${refused} Nothing was changed.`);
+      response.writeHead(303, { location: "/review", "cache-control": "no-store" }).end();
+    } catch (error) {
+      console.error(`Changing the watch file (${what}) failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The watch file could not be changed. Nothing was changed.\n");
+      else response.destroy();
+    }
+  };
+
+  /**
+   * Signs a new PDF as received, from the Review inbox (issue #191, 1e): the
+   * same passphrase, the same signed record beside the PDF, as the terminal's
+   * sign command. Only the bytes with the fingerprint the page showed are
+   * signed, and only a PDF with no signature yet. The passphrase is held in
+   * memory for this one request and is never written down, logged or put into
+   * an answer.
+   */
+  const signReceived = async (request: IncomingMessage, response: ServerResponse) => {
+    const refuse = (status: number, message: string) => send(response, status, "text/html; charset=utf-8", renderInboxAnswer(message, registers, masthead));
+    try {
+      const form = await readerFormOf(request, response, { what: "signing", from: "the Review page's form", nothing: "Nothing was signed." }, refuse);
+      if (form === undefined) return;
+      const file = receivedPdfOf(libraryDir, form.get("file") ?? "");
+      if (file === undefined) return refuse(404, "No such PDF waits to be signed. Nothing was signed.");
+      const path = join(libraryDir, file);
+      let bytes: Buffer;
+      try {
+        bytes = await readFile(path);
+      } catch {
+        return refuse(404, "The PDF could not be read. Nothing was signed.");
+      }
+      if (sha256Of(bytes) !== form.get("pdf")) return refuse(409, "The PDF has changed since the Review page showed it. Open the Review page again and compare its fingerprint. Nothing was signed.");
+      if (await exists(signatureFileOf(path))) return refuse(409, "The PDF is already signed. Nothing was signed.");
+      const passphrase = form.get("passphrase") ?? "";
+      if (passphrase === "") return refuse(400, "No passphrase was typed. Nothing was signed.");
+      const outcome = await signBaseText(libraryDir, path, sha256Of(bytes), passphrase);
+      if (outcome.kind === "refused") return refuse(403, `${outcome.reason} Nothing was signed.`);
+      // The check the build makes, made at once, so a signature that would not be accepted is never reported as made.
+      const verdict = await checkSignedBaseText(await readVerificationKey(libraryDir), path, bytes);
+      if (verdict.kind === "problem") return refuse(500, verdict.problem);
+      response.writeHead(303, { location: "/review", "cache-control": "no-store" }).end();
+    } catch (error) {
+      // The message names what failed, never what was sent.
+      console.error(`Signing a PDF as received failed: ${error instanceof Error ? error.message : error}`);
+      if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The PDF could not be signed. Nothing was signed.\n");
+      else response.destroy();
+    }
+  };
+
+  /**
    * Runs the amendment watch at the lawyer's "check now", and returns them to
    * the Reader once it has ended, where the outcome is shown. It writes the
    * watch's files, so it is refused unless it comes from the Reader's own pages.
@@ -1175,4 +1272,13 @@ function send(
     "cache-control": "no-store",
   });
   response.end(body);
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
 }

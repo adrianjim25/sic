@@ -8,8 +8,8 @@
 import type { Paragraph } from "../library/build.ts";
 import type { RegisterLine } from "../library/served.ts";
 import type { OperationUnderReview, RecordName, RecordUnderReview } from "../library/review.ts";
-import { renderDefinitionList } from "./definition-review.ts";
-import { escapeHtml, renderPage, type Masthead } from "./page.ts";
+import { type Inbox, type InboxItem, type ItemState, type NextAction, waitingCount } from "../library/inbox.ts";
+import { escapeHtml, renderPage, withWaitingCount, type Masthead } from "./page.ts";
 
 export function reviewPathOf({ shortName, name }: RecordName): string {
   return `/review/${shortName}/${name}`;
@@ -20,39 +20,99 @@ function titleOf(masthead: Masthead, shortName: string): string {
   return masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName;
 }
 
-/** The list of amendment records, each linking to its review page, followed by the definitions to review (issue #88). */
-export function renderRecordList(records: (RecordName & { law?: string })[], definitions: string[], registers: RegisterLine[], masthead: Masthead): string {
-  const content =
-    records.length === 0
-      ? `<p class="nothing-found">No amendment record is in the library's amendments folder.</p>`
-      : `<ul class="records">
-${records
-  .map((r) => `<li><a href="${escapeHtml(reviewPathOf(r))}">${escapeHtml(r.law ?? `${r.shortName}/${r.name}.json`)}</a> for ${escapeHtml(titleOf(masthead, r.shortName))}${r.law === undefined ? " (could not be read)" : ""}</li>`)
-  .join("\n")}
-</ul>`;
+/** The chip that names an item's state. */
+export function stateChip(state: ItemState): string {
+  const kind = state === "In force" ? "served" : state === "Problem" ? "flagged" : state === "Needs you" ? "waiting" : "";
+  return `<span class="chip${kind === "" ? "" : ` ${kind}`}">${escapeHtml(state)}</span>`;
+}
+
+/** A fold that holds what is never the instruction: fingerprints, file paths and the tool's exact words (issue #191, 1h). */
+export function detailsFold(lines: string[]): string {
+  return lines.length === 0 ? "" : `<details class="more"><summary>Details</summary>\n${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("\n")}\n</details>`;
+}
+
+function renderAction(action: NextAction): string {
+  const hidden = (fields: [string, string][]) => fields.map(([name, value]) => `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`).join("");
+  switch (action.kind) {
+    case "open":
+      return `<a class="button" href="${escapeHtml(action.href)}">${escapeHtml(action.label)}</a>`;
+    case "copy":
+      // The request names a recipe by its file, so the words themselves sit under Details; the button copies them.
+      return `<button type="button" class="copy-request" data-copy="${escapeHtml(action.text)}">${escapeHtml(action.label)}</button>
+<details class="more"><summary>The request</summary><textarea readonly rows="4">${escapeHtml(action.text)}</textarea></details>`;
+    case "press":
+      return `<form class="watch-edit" method="post" action="${escapeHtml(action.path)}">${hidden(action.fields)}${
+        action.ask ? `<label>${escapeHtml(action.ask.label)} <input name="${escapeHtml(action.ask.name)}" required autocomplete="off"></label>` : ""
+      }<button type="submit">${escapeHtml(action.label)}</button></form>`;
+    case "sign received":
+      return `<form class="sign-received" method="post" action="/sign-received">${hidden([["file", action.file], ["pdf", action.sha256]])}<label>Passphrase <input type="password" name="passphrase" autocomplete="off" required></label><button type="submit">Sign as received</button></form>`;
+  }
+}
+
+function renderItem(item: InboxItem): string {
+  return `<li class="item" data-state="${escapeHtml(item.state)}">
+<div class="item-head">${stateChip(item.state)} <strong>${escapeHtml(item.title)}</strong>${item.body === undefined ? "" : ` <span class="body">${escapeHtml(item.body)}</span>`}</div>
+<p>${escapeHtml(item.says)}</p>
+${item.actions.length === 0 ? "" : `<div class="actions">${item.actions.map(renderAction).join("\n")}</div>`}
+${detailsFold(item.details)}
+</li>`;
+}
+
+function group(heading: string, className: string, items: InboxItem[], none: string): string {
+  return `<section class="${className}">
+<h2>${heading} <span class="count">${items.length}</span></h2>
+${items.length === 0 ? `<p class="nothing-found">${none}</p>` : `<ul class="inbox">\n${items.map(renderItem).join("\n")}\n</ul>`}
+</section>`;
+}
+
+/** The Review inbox (issue #191): what needs the lawyer, what is on its way, and what is in force, each item with its next action. */
+export function renderInbox(inbox: Inbox, registers: RegisterLine[], masthead: Masthead): string {
+  const waiting = waitingCount(inbox);
   const head = `<div class="page-head"><h1>Review</h1></div>
-<p class="summary-line">What waits for you before it is served: open a record to read it against the law's scan and approve it, or a body of law to check and sign it.</p>
-<h2>Amendment records</h2>`;
-  return renderPage("Review", `${head}\n${content}\n${renderDefinitionList(definitions, masthead.bodies)}`, registers, "", "", { ...masthead, review: true });
+<p class="summary-line">${waiting === 0 ? "Nothing waits for you." : `${waiting === 1 ? "1 item waits" : `${waiting} items wait`} for you.`} Each item says what it needs, with its next step.</p>`;
+  const sections = [
+    head,
+    ...(inbox.problems.length === 0 ? [] : [group("Problem", "problems", inbox.problems, "")]),
+    group("Needs you", "needs-you", inbox.needsYou, "Nothing needs you."),
+    group("Coming, nothing to do yet", "coming", inbox.coming, "No followed bill is on its way."),
+    `<details class="done-fold"><summary><h2>Done <span class="count">${inbox.done.length}</span></h2></summary>
+${inbox.done.length === 0 ? `<p class="nothing-found">Nothing is in force yet.</p>` : `<ul class="inbox">\n${inbox.done.map(renderItem).join("\n")}\n</ul>`}
+</details>`,
+  ];
+  return withWaitingCount(renderPage("Review", `<div class="inbox-page">\n${sections.join("\n")}\n</div>`, registers, "", "", { ...masthead, review: true }), waiting);
+}
+
+/** The answer to a button in the inbox that changed nothing: why. */
+export function renderInboxAnswer(message: string, registers: RegisterLine[], masthead: Masthead): string {
+  return renderPage("Not changed", `<p class="problem">${escapeHtml(message)}</p>\n<p><a class="button" href="/review">Back to Review</a></p>`, registers, "", "", { ...masthead, review: true });
 }
 
 /**
  * One record's review page: the draft, with any second draft, beside the scan's pages, and the form that approves it.
  * `names` heads each provision the Library holds as the Reader heads it (its provision word, number and title), by its identity.
  */
-export function renderReviewPage(review: RecordUnderReview, scanPages: number, registers: RegisterLine[], masthead: Masthead, names: ReadonlyMap<string, string> = new Map()): string {
+export function renderReviewPage(
+  review: RecordUnderReview,
+  scanPages: number,
+  registers: RegisterLine[],
+  masthead: Masthead,
+  names: ReadonlyMap<string, string> = new Map(),
+  before: ReadonlyMap<string, Paragraph[]> = new Map(),
+): string {
   const { record } = review;
   const path = reviewPathOf(review);
-  const notes: string[] = [];
-  if (review.scan.kind === "missing") notes.push(`The scan the record names, ${record.scan.file}, is not beside the record, so the wording cannot be read against it or approved.`);
+  // Each note says what it means in plain words; file names, fingerprints and the tool's exact words go under Details.
+  const notes: { says: string; details: string[] }[] = [];
+  if (review.scan.kind === "missing") notes.push({ says: "The law's scan is not beside the record, so the wording cannot be read against it or approved.", details: [`The scan the record names: ${record.scan.file}`] });
   if (review.scan.kind === "differs") {
-    notes.push(
-      `The scan beside the record, ${record.scan.file}, is not the one the record names: its SHA-256 fingerprint is ${review.scan.sha256}, and the record names ${record.scan.sha256}. The wording cannot be approved against it.`,
-    );
+    notes.push({
+      says: "The scan beside the record is not the one the record names, so the wording cannot be approved against it.",
+      details: [`${record.scan.file}: its SHA-256 fingerprint is ${review.scan.sha256}, and the record names ${record.scan.sha256}.`],
+    });
   }
-  notes.push(...review.approvalProblems);
-  for (const skip of review.skipped) notes.push(`Not approved here: ${skip}`);
-  if (review.secondDraftProblem !== undefined) notes.push(`The second draft beside the record could not be shown: ${review.secondDraftProblem}`);
+  if (review.approvalProblems.length > 0) notes.push({ says: "Some approvals beside the record could not be used.", details: review.approvalProblems });
+  if (review.skipped.length > 0) notes.push({ says: `${review.skipped.length === 1 ? "1 change" : `${review.skipped.length} changes`} in the record cannot be approved here.`, details: review.skipped.map((skip) => `Not approved here: ${skip}`) });
+  if (review.secondDraftProblem !== undefined) notes.push({ says: "The second draft beside the record could not be shown.", details: [review.secondDraftProblem] });
 
   const canApprove = review.scan.kind === "matches" && review.operations.length > 0;
   const form = canApprove
@@ -65,16 +125,21 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
     : "";
 
   const waiting = review.operations.filter((o) => o.approvedOn === undefined).length;
-  const standing =
-    review.operations.length === 0
-      ? ""
-      : waiting === 0
-        ? `<span class="chip served">All approved</span>`
-        : `<span class="chip waiting">${waiting === review.operations.length ? "" : `${waiting} of ${review.operations.length} `}waiting for approval</span>`;
+  const state = waiting === 0 && review.inRegister ? "In force" : "Needs you";
+  const todo =
+    waiting > 0
+      ? `${waiting === review.operations.length ? "" : `${waiting} of ${review.operations.length} changes wait for approval. `}Read each wording against the scan beside it, then approve at the foot of this column.`
+      : review.inRegister
+        ? "Nothing here waits for you."
+        : "Approved. It applies once the law is entered in the amendment register and the register is signed.";
+  // Where the law stands, first: until the register enters it, nothing on this page applies (issue #191, 1c).
+  const register = review.inRegister
+    ? ""
+    : `\n<p class="not-in-register"><strong>Not in the amendment register.</strong> ${escapeHtml(record.law)} is not entered in the amendment register of ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}, so nothing on this page applies until it is.</p>`;
   const draft = `<section class="draft">
-<h2>${escapeHtml(record.law)} for ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}</h2>
-<p class="summary-line">${standing} <span>${waiting === 0 ? "Nothing here waits for you." : "Read each wording against the scan beside it, then approve at the foot of this column."}</span></p>
-<details class="more"><summary>The record</summary>
+<h2>${escapeHtml(record.law)} for ${escapeHtml(titleOf(masthead, record.bodyOfLaw))}</h2>${register}
+<p class="summary-line">${review.operations.length === 0 ? "" : `${stateChip(state)} `}<span>${todo}</span></p>
+<details class="more"><summary>Details: the record</summary>
 <dl class="record">
 <dt>Law approved on</dt><dd><time datetime="${escapeHtml(record.lawApprovedOn)}">${escapeHtml(record.lawApprovedOn)}</time></dd>
 <dt>Effective date</dt><dd>${escapeHtml(record.effectiveDate)}</dd>
@@ -83,8 +148,8 @@ ${review.operations.map((o) => `<input type="hidden" name="fingerprint" value="$
 </dl>
 <p class="not-library">Neither draft on this page is Library text. Approving signs the record's own wording; the second draft is shown only to mark where the two differ.</p>
 </details>
-${notes.map((n) => `<p class="problem">${escapeHtml(n)}</p>`).join("\n")}
-${review.operations.map((o) => renderOperation(o, names)).join("\n")}
+${notes.map((n) => `<p class="problem">${escapeHtml(n.says)}</p>\n${detailsFold(n.details)}`).join("\n")}
+${review.operations.map((o) => renderOperation(o, names, before)).join("\n")}
 ${form}
 </section>`;
 
@@ -102,10 +167,10 @@ ${
 }
 
 /** The answer to an approval: what was done, or why nothing was. */
-export function renderApprovalAnswer(review: RecordName & { law?: string }, outcome: { approved: boolean; message: string }, registers: RegisterLine[], masthead: Masthead): string {
+export function renderApprovalAnswer(review: RecordName & { law?: string }, outcome: { approved: boolean; message: string; details?: string[] }, registers: RegisterLine[], masthead: Masthead): string {
   return renderPage(
     outcome.approved ? "Approved" : "Not approved",
-    `<p class="${outcome.approved ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>\n<p><a class="button" href="${escapeHtml(reviewPathOf(review))}">Back to the review page</a></p>`,
+    `<p class="${outcome.approved ? "approved" : "problem"}">${escapeHtml(outcome.message)}</p>\n${detailsFold(outcome.details ?? [])}\n<p><a class="button" href="${escapeHtml(reviewPathOf(review))}">Back to the review page</a></p>`,
     registers,
     "",
     "",
@@ -113,11 +178,11 @@ export function renderApprovalAnswer(review: RecordName & { law?: string }, outc
   );
 }
 
-function renderOperation({ operation, fingerprint, approvedOn, second }: OperationUnderReview, names: ReadonlyMap<string, string>): string {
+function renderOperation({ operation, fingerprint, approvedOn, second }: OperationUnderReview, names: ReadonlyMap<string, string>, before: ReadonlyMap<string, Paragraph[]>): string {
   const state =
     approvedOn === undefined
-      ? `<p class="state not-approved"><span class="chip waiting">Waiting for approval</span> <span>Not approved: this ${operation.operation === "renumber" ? "renumbering" : "wording"} is a draft.</span></p>`
-      : `<p class="state approved"><span class="chip served">Approved</span> <span>against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</span></p>`;
+      ? `<p class="state not-approved">${stateChip("Needs you")} <span>Not approved: this ${operation.operation === "renumber" ? "renumbering" : "wording"} is a draft.</span></p>`
+      : `<p class="state approved"><span>Approved against the scan on <time datetime="${escapeHtml(approvedOn)}">${escapeHtml(approvedOn)}</time>.</span></p>`;
   if (operation.operation === "renumber") {
     // The whole map, since approving it signs the whole map (issue #15).
     const moves = operation.map.map(
@@ -157,12 +222,19 @@ ${renderWording(second.wording, marks?.second)}
         ? `\n<p class="drafts agree">The second draft, ${escapeHtml(second.transcribedBy)}, reads the same, word for word.</p>`
         : `\n<p class="drafts differ"><span class="chip flagged">${differing === 1 ? "1 word differs" : `${differing} words differ`}</span> The two drafts differ at the marked words. Read those against the scan first.</p>`;
   const tooLong = second !== undefined && marks === undefined ? `\n<p class="problem">The drafts are too long to mark where they differ; read both in full.</p>` : "";
+  // The wording before, beside the wording after, so the lawyer sees what the change does (issue #191, 1c).
+  const was = operation.operation === "add" ? undefined : before.get(operation.identity);
+  const beforeColumn = `<div class="wording before">
+<p class="label">Before: ${operation.operation === "add" ? "not in the text; this change adds it" : was === undefined ? "the Library does not hold this provision" : "the wording served now"}</p>
+${was === undefined ? "" : renderWording(was, undefined)}
+</div>
+`;
   return `<article class="operation" data-identity="${escapeHtml(operation.identity)}" data-fingerprint="${escapeHtml(fingerprint)}">
 ${heading}
 ${state}${tooLong}${drafts}
-<div class="wordings"${differing === 0 || second === undefined ? "" : " data-two"}>
-<div class="wording first">
-<p class="label">The record's draft, ${escapeHtml(operation.transcribedBy)}: what approving signs</p>
+<div class="wordings" data-two>
+${beforeColumn}<div class="wording first">
+<p class="label">After: the record's draft, ${escapeHtml(operation.transcribedBy)}, which approving signs</p>
 ${renderWording(operation.wording, marks?.first)}
 </div>${compared}
 </div>

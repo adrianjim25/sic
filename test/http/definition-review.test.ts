@@ -273,7 +273,7 @@ test("a newly signed base PDF under an unchanged definition, whose layout gives 
   const before = await filesIn(library);
 
   const list = await (await fetch(new URL("/review", tool.url))).text();
-  assert.match(list, /<a href="\/definition-review\/plazas">Reglamento de Plazas de Villa Inventada<\/a>/, "the list of things to review offers plazas");
+  assert.match(list, /<a class="button" href="\/definition-review\/plazas">/, "the Review inbox offers plazas");
   const html = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
 
   assert.match(visibleText(sectionOf(html, "trial")), /Its base text is new\. texto\.pdf is not the base text that the amendment register \(no\. 1/);
@@ -282,23 +282,25 @@ test("a newly signed base PDF under an unchanged definition, whose layout gives 
   assert.deepEqual(await filesIn(library), before);
 });
 
-/** The bodies of law /review lists, each as its visible title and chip. */
-function definitionsListed(html: string): string[] {
-  const group = /<h2>Bodies of law<\/h2>\s*<ul class="definitions">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
-  return [...group.matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => visibleText(m[1]));
+/** The heads of the bodies of law in a group of the Review inbox, each as its visible state and title, and the link it opens. */
+function bodiesListed(html: string, group: string): string[] {
+  const part = new RegExp(`<(?:section|details) class="${group}">([\\s\\S]*?)</(?:section|details)>`).exec(html)?.[1] ?? "";
+  return [...part.matchAll(/<li class="item"[^>]*>([\s\S]*?)<\/li>/g)]
+    .filter(([, item]) => item.includes("/definition-review/"))
+    .map(([, item]) => `${visibleText(/<div class="item-head">([\s\S]*?)<\/div>/.exec(item)?.[1] ?? "")} ${/href="(\/definition-review\/[^"]*)"/.exec(item)?.[1]}`);
 }
 
-test("/review lists a body of law with no register apart from those already turned on, and only its review page opens with the checklist", async (t) => {
+test("/review lists a body of law with no register as needing you, apart from those in force, and only its review page opens with the checklist", async (t) => {
   const tool = await startTool(await copyWithUnregisteredPlazas());
   t.after(() => tool.stop());
 
   const list = await (await fetch(new URL("/review", tool.url))).text();
-  assert.deepEqual(definitionsListed(list), [
-    "Reglamento de Plazas de Villa Inventada Not turned on",
-    "Ley de Huertos Comunitarios de Villa Inventada Served",
-    "Reglamento de Riego de los Huertos de Villa Inventada Served",
+  assert.deepEqual(bodiesListed(list, "needs-you"), ["Needs you Reglamento de Plazas de Villa Inventada /definition-review/plazas"]);
+  assert.deepEqual(bodiesListed(list, "done-fold"), [
+    "In force Ley de Huertos Comunitarios de Villa Inventada /definition-review/huertos",
+    "In force Reglamento de Riego de los Huertos de Villa Inventada /definition-review/riego",
   ]);
-  assert.match(list, /<a class="review-link button" href="\/review" aria-current="page">Review<\/a>/);
+  assert.match(list, /<a class="review-link button" href="\/review" aria-current="page">Review <span class="waiting-count">\d+<\/span><\/a>/);
 
   const checklist = visibleText(sectionOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text(), "checklist"));
   assert.match(checklist, /^To turn it on 2 of 5 /);
