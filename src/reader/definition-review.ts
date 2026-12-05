@@ -399,10 +399,17 @@ ${fold(
  * sends back the fingerprints the page showed, so a definition, base text or
  * register changed since is not signed.
  */
-function renderSigning({ shortName, trial, definitionSha256, baseText, register }: DefinitionUnderReview, pageCheck: PageCheckOnPage): string {
+function renderSigning({ shortName, trial, definitionSha256, baseText, register, registerSigned }: DefinitionUnderReview, pageCheck: PageCheckOnPage): string {
   // A base PDF not signed yet is signed here with the register, by one passphrase entry (issue #192).
   const unsigned = baseText !== undefined && baseText.signedOn === undefined;
   const heading = `<h2>${unsigned ? "Sign the base PDF and the amendment register" : "Sign the amendment register"}</h2>`;
+  // shortcut: a body of law in force whose base PDF was replaced waits for newer compilations (issue #192, slice 5).
+  if (unsigned && registerSigned) {
+    return `<section class="signing" id="signing">
+${heading}
+<p class="problem">This body of law is already turned on, and its base PDF is not signed yet: replacing its base PDF is not supported yet. Put back the PDF it was signed with.</p>
+</section>`;
+  }
   if (!trial.passed || definitionSha256 === undefined || baseText === undefined || register.kind === "problem" || register.problem !== undefined) {
     return `<section class="signing" id="signing">
 ${heading}

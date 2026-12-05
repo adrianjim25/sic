@@ -271,7 +271,13 @@ export async function readInbox(libraryDir: string, build: LibraryBuild): Promis
     const unsigned = preparedUnsigned.get(shortName);
     if (unsigned !== undefined) {
       const signOnce = "On its review page, compare the pages the page check flags, then type your passphrase once: it signs the PDF and its amendment register together. Compare the PDF's fingerprint, under Details, with the one your agent reported.";
-      const says = standing.says.startsWith("A new body of law") ? `A new body of law waiting to be turned on, from a PDF not signed yet. ${signOnce}` : `${standing.says} Its PDF is not signed yet. ${signOnce}`;
+      // shortcut: one whose signed register verifies is in force, and replacing its base PDF waits for newer compilations (issue #192, slice 5).
+      const inForce = (await checkRegister(await readVerificationKey(libraryDir), libraryDir, shortName)).kind === "verified";
+      const says = inForce
+        ? `${standing.says} Its PDF is not signed yet. Replacing the base PDF of a body of law in force is not supported yet: put back the PDF it was signed with.`
+        : standing.says.startsWith("A new body of law")
+          ? `A new body of law waiting to be turned on, from a PDF not signed yet. ${signOnce}`
+          : `${standing.says} Its PDF is not signed yet. ${signOnce}`;
       standing = { ...standing, says, details: [...unsigned, ...standing.details] };
     }
     const actions: NextAction[] = standing.says.startsWith("A new body of law") ? [{ kind: "open", href, label: "Check it and sign" }] : [{ kind: "open", href, label: "Open its review page" }];

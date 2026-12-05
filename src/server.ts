@@ -558,6 +558,8 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       // A base PDF not signed yet is signed first, by the fingerprint the page showed and the trial build read again (issue #192).
       let pdfSignature: string | undefined;
       if (read.unsignedPdf !== undefined) {
+        // The bytes are read once more just before signing, as "Sign as received" does, so a PDF changed since the trial build is not signed.
+        if (sha256Of(await readFile(read.unsignedPdf)) !== shown.baseText) return refuse(409, "The base PDF has changed since the review page showed it. Open the review page again and review it before signing.");
         const pdf = await signBaseText(libraryDir, read.unsignedPdf, shown.baseText, passphrase);
         if (pdf.kind === "refused") return refuse(403, pdf.reason);
         pdfSignature = relative(libraryDir, pdf.path);
