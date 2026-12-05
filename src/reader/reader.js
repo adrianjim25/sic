@@ -327,3 +327,32 @@ document.addEventListener("click", (event) => {
   const picker = document.querySelector("details.picker[open]");
   if (picker && !(event.target instanceof Node && picker.contains(event.target))) picker.open = false;
 });
+
+// The masthead's light/dark button. The choice is kept in this browser; until the lawyer makes one,
+// the page follows the system's setting (the page head sets it before the page paints).
+const THEME = "theme";
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+const themeButton = document.querySelector("button.theme-toggle");
+function showTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  if (!themeButton) return;
+  themeButton.textContent = theme === "dark" ? "Light mode" : "Dark mode";
+  themeButton.hidden = false;
+}
+// A browser that refuses storage still switches; it just forgets the choice on the next page.
+let chosenTheme;
+try {
+  chosenTheme = localStorage.getItem(THEME) ?? undefined;
+} catch {}
+systemDark.addEventListener("change", (event) => {
+  if (!chosenTheme) showTheme(event.matches ? "dark" : "light");
+});
+themeButton?.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  chosenTheme = next;
+  try {
+    localStorage.setItem(THEME, next);
+  } catch {}
+  showTheme(next);
+});
+showTheme(document.documentElement.dataset.theme ?? "light");

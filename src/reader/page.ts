@@ -601,6 +601,7 @@ export function renderPage(place: string, content: string, registers: RegisterLi
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escapeHtml(place)} · Sic</title>
 <link rel="stylesheet" href="/reader.css">
+<script>{ let chosen; try { chosen = localStorage.getItem("theme"); } catch {} document.documentElement.dataset.theme = chosen ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"); }</script>
 <script type="module" src="/reader.js"></script>
 </head>
 <body>
@@ -610,6 +611,7 @@ ${masthead ? renderPicker(masthead) : ""}
 <form class="jump" action="/jump" method="get" role="search"><label>Go to <input name="to" size="8" placeholder="52.2" autocomplete="off"></label>${reading}<button type="submit">Go</button></form>
 <form class="search" action="/search" method="get" role="search"><label>Search <input type="search" name="q" value="${escapeHtml(searched)}" placeholder="apelación" autocomplete="off"></label>${scope}<button type="submit">Search</button></form>
 <a class="review-link button" href="/review"${masthead?.review ? ` aria-current="page"` : ""}>Review</a>
+<button type="button" class="theme-toggle" hidden>Dark mode</button>
 ${renderRegisters(registers)}
 </header>
 <main>
