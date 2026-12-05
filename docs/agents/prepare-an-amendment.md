@@ -2,7 +2,7 @@
 
 This is the one recipe an agent (Claude Code or Codex) follows to prepare the **amendment record** of a law that amends a body of law the Library holds: the law's dates, a link to its PDF, the fingerprint of the scan, and for each provision it touches what it does and its new wording, as a draft for the lawyer to approve. Claude Code reaches it through the `prepare-an-amendment` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
 
-Read first: `GLOSSARY.md` (amendment record, approval, amendment register, provision identity, hand-applied text), ADR 0002 (no model writes primary-source text), ADR 0003 (additions follow provision identity), ADR 0004 (served text is rebuilt from signed sources) and ADR 0009 (what agents may write). The records in `library/amendments/rpc/` are the worked example; copy their shape, never their wording.
+Read first: `GLOSSARY.md` (amendment record, approval, amendment register, provision identity, hand-applied text), ADR 0002 (no model writes primary-source text), ADR 0003 (additions follow provision identity), ADR 0004 (served text is rebuilt from signed sources) and ADR 0009 (what agents may write). The invented record `test/fixtures/amendments/ley-3-2026.json` is the worked example, with the records of any body of law the Library already holds; copy their shape, never their wording.
 
 ## What you do, and what you never do
 
@@ -25,7 +25,8 @@ You never write or change the tool's code, an amendment register (`library/regis
 
 - The body of law is in the Library and its base PDF's signature verifies: it is listed as "In force" on the Review page.
 - No record for this law is in `library/amendments/<short name>/` yet.
-- Work on your own branch, cut from a fresh `origin/main`, and run `npm ci`.
+- Run `npm ci` if `node_modules/` is missing.
+- Record your work in the Library's own history, as `docs/library.md` says under "The Library's own history": at the start, anything left since the last run; at the end, your own work. Never commit a file of the Library to the tool's repository, never open a pull request for it, and never give the Library's history a remote (ADR 0010).
 
 ## The steps
 
@@ -47,7 +48,7 @@ Read every page. If the reading has no text, read the page images. Find the day 
 
 ### 3. Write the record
 
-Write `library/amendments/<short name>/<record name>.json`, in the shape of the records in `library/amendments/rpc/`:
+Write `library/amendments/<short name>/<record name>.json`, in the shape of the worked example:
 
 - `bodyOfLaw`: the short name; `law`: the law as it is cited (`"Ley 245-2026"`); `lawApprovedOn`: the day, written as `2026-11-28`; `effectiveDate`: the effective-date clause, word for word; `pdf`: the link to the law's PDF; `scan`: `{ "file": "<record name>.pdf", "sha256": "<its fingerprint>" }`.
 - `operations`: one for each provision the law touches, each with `"language": "es"` (or `"en"` for a law enacted in English) and `"transcribedBy": "model draft"`:
@@ -55,15 +56,15 @@ Write `library/amendments/<short name>/<record name>.json`, in the shape of the 
   - `"operation": "add"` with the new provision's `identity` (`"<short name> <number> from <record name>"`), the identity of the provision it follows in `after`, its `title` and its `wording`;
   - `"operation": "renumber"`, once for the whole law, with its `map`: each provision's `identity`, its `addressAtTheTime` and the address it `becomes`.
 - A provision is named by its **identity**, never by its number alone: the identities are in the body of law's register, `library/registers/<short name>.json`, under `identities`, and in the records of earlier laws.
-- `wording` is a list of paragraphs, each with its `words` and its `depth` (0 for the provision's own text, 1 for an inciso under it, and so on), and its `inciso` label where it has one, as the records in `library/amendments/rpc/` show.
+- `wording` is a list of paragraphs, each with its `words` and its `depth` (0 for the provision's own text, 1 for an inciso under it, and so on), and its `inciso` label where it has one, as the worked example shows.
 
 ### 4. Check that the tool reads the record
 
 Start the tool (`npm start`) and open the Review page. The law must be listed under "Needs you" with "Open the record", not under "Problem". Open the record: every change must show its wording before and after, and the law's scan beside it. A record listed under "Problem", or a change the page says it cannot approve, is mended in the record and checked again.
 
-### 5. Open a pull request, and report to the lawyer
+### 5. Record your work, and report to the lawyer
 
-Commit only the two files, on your own branch, and open a pull request. Say in it and to the lawyer:
+Record the two files in the Library's own history (see "Before you start"). Say to the lawyer:
 
 - the law, the bill it came from, and each provision it touches, by its number and title;
 - that it is not in the amendment register yet, and the entry the register needs (each provision it touches and how), for the lawyer to enter and sign: until then nothing in the record applies;

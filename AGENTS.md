@@ -12,6 +12,10 @@ The five default triage labels, unchanged. See `docs/agents/triage-labels.md`.
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
 
+### Ingesting a law
+
+When the lawyer hands you a PDF and says "Ingest this", follow [the recipe](docs/agents/ingest-a-law.md) from start to finish. It works out what the document is, names the only files you may write, runs the two recipes below as its steps, and ends with one link where the lawyer signs once. The Library (`library/`) is the lawyer's own: never commit it to this repository, open a pull request for it, or give its local history a remote.
+
 ### Adding a body of law
 
 To add a body of law to the Library, follow [the recipe](docs/agents/add-a-body-of-law.md). It names the only files you may write and when to stop and tell the lawyer.

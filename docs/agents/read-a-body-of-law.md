@@ -2,7 +2,9 @@
 
 This is the one recipe an agent (Claude Code or Codex) follows to write the **agent's reading** of a body of law the Library holds: what the text says beyond its words: its defined terms and governed terms, and the concepts and implied meanings an agent reads in it. Claude Code reaches it through the `read-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
 
-Read first: `GLOSSARY.md` (agent's reading, defined term, governed term, governing provision, mention, concept, implied meaning), ADR 0002 (no model writes primary-source text) and ADR 0008 (agents do everything around the text). `library/bodies/rpc/reading.json` is the worked example; copy its shape, never its terms.
+Read first: `GLOSSARY.md` (agent's reading, defined term, governed term, governing provision, mention, concept, implied meaning), ADR 0002 (no model writes primary-source text) and ADR 0008 (agents do everything around the text). The worked example is the invented `test/fixtures/library/bodies/huertos/reading.json`, and the reading of any body of law the Library already holds; copy their shape, never their terms.
+
+Record your work in the Library's own history, as `docs/library.md` says under "The Library's own history": at the start, anything left since the last run; at the end, your own work. Never commit a file of the Library to the tool's repository, never open a pull request for it, and never give the Library's history a remote (ADR 0010).
 
 Running it again on a body of law already read is this same recipe from its first step.
 
@@ -36,7 +38,7 @@ Then read the body of law from its first provision to its last, in order, in the
 pdftotext -layout -enc UTF-8 library/sources/<short name>/<base PDF> -
 ```
 
-Read every provision, not a sample. Keep the output out of the repository. For a long body of law you may split the work by chapter among sub-agents, each returning entries for the one file.
+Read every provision, not a sample. Keep the output out of the Library and the repository. For a long body of law you may split the work by chapter among sub-agents, each returning entries for the one file.
 
 ### 2. Write the defined terms
 
@@ -117,9 +119,9 @@ If the command prints `The agent's reading is not used:`, the file is refused; t
 
 Run it again until nothing is left out and the list of sentences says `None.` One case may stay listed: a real definition whose term you cannot declare, because the text prints the same word for other things too (the Reglamento del Tribunal Supremo defines “Tribunal”, and also prints "Tribunal de Apelaciones"). Never explain it away as not a definition. Leave it listed, say why in the file's `note`, and tell the lawyer.
 
-### 5. Open a pull request, and report to the lawyer
+### 5. Record your work, and report to the lawyer
 
-Commit only `reading.json`, on your own branch cut from a fresh `origin/main`, and open a pull request. Say in it and to the lawyer:
+Record `reading.json` in the Library's own history (see above). Say to the lawyer:
 
 - how many defined terms the reading declares, and each one's provision and scope;
 - each governed term, with its governing provision, and any phrase you left out because it names different things in different places;

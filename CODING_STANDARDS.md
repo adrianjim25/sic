@@ -15,7 +15,7 @@ const stored: unknown = JSON.parse(text);
 if (!isLibraryRecord(stored)) return { kind: "unreadable" };
 ```
 
-The tool's own code and the definitions under `library/bodies/` are outside this rule. ADR 0004 leaves them to git history.
+The tool's own code and the definitions under `library/bodies/` are outside this rule: ADR 0004 leaves the code to the repository's history, and ADR 0010 the definitions to the Library's own.
 
 ## One bad input fails alone
 
