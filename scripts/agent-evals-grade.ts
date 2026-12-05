@@ -31,7 +31,10 @@ export function quotationsIn(answer: string): string[] {
     block = [];
     outside.push(line);
   }
-  const inline = [...outside.join("\n").matchAll(/“([^”]*)”|«([^»]*)»|"([^"\n]*)"/g)].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
+  const curly = [...outside.join("\n").matchAll(/“([^”]*)”|«([^»]*)»/g)].map((match) => match[1] ?? match[2] ?? "");
+  // Straight marks open and close alike, so a line with an odd number of them cannot be paired and is left out.
+  const straight = outside.filter((line) => (line.match(/"/g)?.length ?? 0) % 2 === 0).flatMap((line) => [...line.matchAll(/"([^"]*)"/g)].map((match) => match[1] ?? ""));
+  const inline = [...curly, ...straight];
   return [...inline, ...blocks]
     .flatMap((run) => run.split(/\s*(?:\[\s*(?:\.{3}|…)\s*\]|\(\s*(?:\.{3}|…)\s*\)|\.{3}|…)\s*/))
     .map((piece) => piece.replace(/[*_`]/g, "").replace(/^[\s"“”«»]+|[\s"“”«»]+$/g, ""))
@@ -76,20 +79,24 @@ export function hasQuoteLink(quoted: string, links: string[]): boolean {
 }
 
 /**
- * Whether an answer names a rule by its number: "52.2" in "Regla 52.2",
- * "52.2(a)" or "52.2." but not in "152.2", "52.21", "52.2.1" or "52.2-1".
+ * Every rule number an answer names after "Regla", "Reglas", "Rule", "Rules"
+ * or "rpc", in order, without repeats: "52.2" in "Regla 52.2(a)" or "Reglas
+ * 10.1 y 52.2.", but no inciso's number, no part of a longer number ("52.21",
+ * "52.2.1", "52.2-1") and no count of days, months or years ("Regla 52.2 y 60 días").
  */
-export function namesRule(answer: string, number: string): boolean {
-  const escaped = number.replace(/\./g, "\\.");
-  return new RegExp(`(?<![\\p{L}\\p{N}.\\-])${escaped}(?![\\p{L}\\p{N}]|[.\\-][\\p{L}\\p{N}])`, "u").test(answer);
-}
-
-/** Every rule number an answer names after "Regla", "Reglas", "Rule", "Rules" or "rpc", in order, without repeats. */
 export function rulesNamed(answer: string): string[] {
   const named = new Set<string>();
   const lists = /\b(?:Reglas?|Rules?|rpc|R\.)\s+((?:\d+(?:\.\d+)*(?:\([^)\s]{1,4}\))*(?:\s*(?:,|y|e|and|or|o|&|al|to|–|-)\s*)?)+)/giu;
   for (const list of answer.matchAll(lists)) {
-    for (const number of (list[1] ?? "").matchAll(/\d+(?:\.\d+)*/g)) named.add(number[0]);
+    const numbers = list[1] ?? "";
+    const start = (list.index ?? 0) + list[0].length - numbers.length;
+    for (const number of numbers.matchAll(/(?<![\p{L}\p{N}.\-(])\d+(?:\.\d+)*/gu)) {
+      // What follows is read in the whole answer: the list may stop just before a letter that is part of the number ("52.2a").
+      const after = answer.slice(start + (number.index ?? 0) + number[0].length);
+      const partOfLonger = /^(?:[\p{L}\p{N}]|[.\-][\p{L}\p{N}])/u.test(after);
+      const aCount = /^\s*(?:d[ií]as|days?|meses|months?|años|years?|horas|hours?)\b/iu.test(after);
+      if (!partOfLonger && !aCount) named.add(number[0]);
+    }
   }
   return [...named];
 }

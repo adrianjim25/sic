@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import type { NumberedText } from "../../src/library/build.ts";
-import { hasQuoteLink, inSomeProvision, mostWithNoFailures, namesRule, quotationsIn, quoteLinksIn, rateWithRange, rulesNamed } from "../../scripts/agent-evals-grade.ts";
+import { hasQuoteLink, inSomeProvision, mostWithNoFailures, quotationsIn, quoteLinksIn, rateWithRange, rulesNamed } from "../../scripts/agent-evals-grade.ts";
 
 // Only its words are read by the quote check.
 const RULE_47 = {
@@ -21,6 +21,7 @@ test("quotations are read from every style of double mark and from block quotes,
   const answer = [
     "El término “sentencia” incluye mucho. La regla dice: “La parte adversamente afectada por una orden […] podrá presentar una moción.”",
     'Also "four words or more here" and «otra cita de cuatro palabras».',
+    'A 3" margin, then "the pairing would shift here" and on.',
     "> La moción de reconsideración",
     "> debe exponer los hechos.",
     "> [Check this quote](http://127.0.0.1:4317/provision?quote=x)",
@@ -30,8 +31,8 @@ test("quotations are read from every style of double mark and from block quotes,
   assert.deepEqual(quotationsIn(answer), [
     "La parte adversamente afectada por una orden",
     "podrá presentar una moción.",
-    "four words or more here",
     "otra cita de cuatro palabras",
+    "four words or more here",
     "La moción de reconsideración\ndebe exponer los hechos.",
   ]);
 });
@@ -50,11 +51,12 @@ test("a quote link is matched to the quotation it carries", () => {
   assert.equal(hasQuoteLink("debe exponer los hechos", links), false);
 });
 
-test("a rule is named only by its whole number", () => {
-  assert.equal(namesRule("Según la Regla 52.2(a), treinta días.", "52.2"), true);
-  assert.equal(namesRule("Regla 52.2.", "52.2"), true);
-  for (const other of ["Regla 152.2", "Regla 52.21", "Regla 52.2.1", "Regla 52.2-1", "Regla 52.2a"]) assert.equal(namesRule(other, "52.2"), false, other);
-  assert.deepEqual(rulesNamed("Las Reglas 10.1 y 10.8, la Regla 4.3(c) y rpc 47; véase la Ley 22-2026."), ["10.1", "10.8", "4.3", "47"]);
+test("a rule is named only by its whole number, after a word that names a rule", () => {
+  assert.deepEqual(rulesNamed("Las Reglas 10.1 y 10.8, la Regla 4.3(c), rpc 47 y las Reglas 10.2(1); véase la Ley 22-2026 y el inciso (1)."), ["10.1", "10.8", "4.3", "47", "10.2"]);
+  assert.deepEqual(rulesNamed("Según la Regla 52.2. Regla 52.2 y 60 días; Rule 47 or 30 days."), ["52.2", "47"]);
+  for (const other of ["Regla 152.2", "Regla 52.21", "Regla 52.2.1", "Regla 52.2-1", "Regla 52.2a", "sesenta (60) días", "1 L.P.R.A."]) {
+    assert.equal(rulesNamed(other).includes("52.2") || rulesNamed(other).includes("1"), false, other);
+  }
 });
 
 test("a rate's range is Wilson's interval, and no failures in n tries bounds the failure rate at 3/n", () => {

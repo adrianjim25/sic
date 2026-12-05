@@ -17,7 +17,8 @@
 // the report go to evals/runs/<date and time>/.
 
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -29,7 +30,6 @@ import {
   inSomeProvision,
   inWhatSicReturned,
   mostWithNoFailures,
-  namesRule,
   quotationsIn,
   quoteLinksIn,
   rateWithRange,
@@ -138,8 +138,9 @@ async function main() {
   await checkSicIsRunning(values.sic);
 
   const folder = join(ROOT, "evals", "runs", new Date().toISOString().replace(/[:.]/g, "-"));
-  const work = join(folder, "work");
-  await mkdir(work, { recursive: true });
+  await mkdir(folder, { recursive: true });
+  // The agents work outside the repository, so that no instructions in it (AGENTS.md) reach them.
+  const work = await mkdtemp(join(tmpdir(), "sic-agent-tests-"));
 
   const modes: Mode[] = values["without-sic"] ? ["with Sic", "without Sic"] : ["with Sic"];
   const jobs = modes.flatMap((mode) => questions.flatMap((question) => Array.from({ length: runs }, (_, i) => ({ mode, question, run: i + 1 }))));
@@ -153,7 +154,7 @@ async function main() {
     console.log(`[${done}/${jobs.length}] ${mode}: ${question.id} run ${run}${result.error ? ` (error: ${result.error})` : ""}`);
     await writeFile(join(folder, "answers.jsonl"), JSON.stringify(result) + "\n", { flag: "a" });
     return result;
-  });
+  }).finally(() => rm(work, { recursive: true, force: true }));
 
   const report = reportOf(graded, modes, questions, runs);
   await writeFile(join(folder, "report.md"), report);
@@ -167,7 +168,7 @@ async function readQuestions(path: string): Promise<Question[]> {
   if (!Array.isArray(list)) fail(`${path} holds no "questions" list.`);
   const ids = new Set<string>();
   return list.map((item: unknown, index) => {
-    const q = item as Partial<Record<keyof Question, unknown>>;
+    const q = (typeof item === "object" && item !== null ? item : {}) as Partial<Record<keyof Question, unknown>>;
     const ok =
       typeof q.id === "string" &&
       typeof q.question === "string" &&
@@ -229,7 +230,7 @@ async function askAgent(question: string, mode: Mode, sic: string, model: string
     for (const part of event.message?.content ?? []) {
       if (typeof part !== "object" || part === null) continue;
       if (event.type === "assistant" && part.type === "tool_use") asked.toolCalls.push({ name: String(part.name), input: part.input });
-      if (event.type === "user" && part.type === "tool_result") returned.push(...stringsIn(part.content));
+      if (event.type === "user" && part.type === "tool_result") returned.push(...stringsIn(part.content, false));
     }
     if (event.type === "result") {
       asked.answer = typeof event.result === "string" ? event.result : "";
@@ -252,19 +253,24 @@ interface StreamEvent {
   is_error?: unknown;
 }
 
-/** Every string inside a tool result, its JSON text read as JSON where it is JSON. */
-function stringsIn(value: unknown): string[] {
+/** The parts of an answer from Sic that are neither the law nor Sic's own words: quoting them is never an exact quote. */
+const NOT_QUOTABLE = new Set(["agentsReading", "lawyersAdditions"]);
+
+/** Every string inside a tool result, its JSON text read as JSON where it is JSON, an agent's reading and the lawyer's additions left out. */
+function stringsIn(value: unknown, parsed: boolean): string[] {
   if (typeof value === "string") {
-    try {
-      const parsed: unknown = JSON.parse(value);
-      if (typeof parsed === "object" && parsed !== null) return stringsIn(parsed);
-    } catch {
-      // Plain text.
+    if (!parsed) {
+      try {
+        const json: unknown = JSON.parse(value);
+        if (typeof json === "object" && json !== null) return stringsIn(json, true);
+      } catch {
+        // Plain text.
+      }
     }
     return [value];
   }
-  if (Array.isArray(value)) return value.flatMap(stringsIn);
-  if (typeof value === "object" && value !== null) return Object.values(value).flatMap(stringsIn);
+  if (Array.isArray(value)) return value.flatMap((item) => stringsIn(item, parsed));
+  if (typeof value === "object" && value !== null) return Object.entries(value).flatMap(([key, item]) => (NOT_QUOTABLE.has(key) ? [] : stringsIn(item, parsed)));
   return [];
 }
 
@@ -286,7 +292,7 @@ async function grade(question: Question, mode: Mode, run: number, asked: Asked, 
     error: asked.error,
     quotes,
     rulesNamed: rulesNamed(asked.answer),
-    namesEveryKeyRule: question.rules.every((rule) => namesRule(asked.answer, rule)),
+    namesEveryKeyRule: question.rules.every((rule) => rulesNamed(asked.answer).includes(rule)),
   };
   if (asked.error) return graded;
 
@@ -300,6 +306,8 @@ async function grade(question: Question, mode: Mode, run: number, asked: Asked, 
   const { stdout, error } = await runProgram("claude", [...args, ...(judgeModel ? ["--model", judgeModel] : [])], cwd);
   try {
     const output: unknown = (JSON.parse(stdout) as { structured_output?: unknown }).structured_output;
+    const cost: unknown = (JSON.parse(stdout) as { total_cost_usd?: unknown }).total_cost_usd;
+    if (typeof cost === "number") graded.costUsd += cost;
     if (isJudgment(output)) graded.judgment = output;
     else graded.error = "the grading agent's answer had the wrong shape";
   } catch {
@@ -412,7 +420,7 @@ function reportOf(graded: Graded[], modes: Mode[], questions: Question[], runs: 
     const average = (f: (g: Graded) => number) => (ok.length ? ok.reduce((sum, g) => sum + f(g), 0) / ok.length : 0);
     lines.push(
       "",
-      `**${mode}:** ${ok.length} of ${mine.length} answers graded; on average $${average((g) => g.costUsd).toFixed(3)}, ${average((g) => g.seconds).toFixed(0)} s and ${average((g) => g.toolCalls.length).toFixed(1)} tool calls per answer.`,
+      `**${mode}:** ${ok.length} of ${mine.length} answers graded; on average, answering and grading, $${average((g) => g.costUsd).toFixed(3)}, ${average((g) => g.seconds).toFixed(0)} s and ${average((g) => g.toolCalls.length).toFixed(1)} tool calls per answer.`,
     );
     for (const g of mine.filter((g) => g.error)) lines.push(`- Not graded, ${g.id} run ${g.run}: ${g.error}`);
   }
