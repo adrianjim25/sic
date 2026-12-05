@@ -2,7 +2,7 @@
 
 This is the one recipe an agent (Claude Code or Codex) follows to add a body of law to the Library: a law, a code of rules or a regulation, held in full. Claude Code reaches it through the `add-a-body-of-law` skill, Codex through `AGENTS.md`; both point here, and nothing else repeats these steps.
 
-Read first: `GLOSSARY.md` (the words used below), ADR 0002 (no model writes primary-source text), ADR 0004 (served text is rebuilt from signed sources), ADR 0006 (the Spanish governs) and ADR 0007 (an agent writes a definition and the lawyer signs it). `library/README.md` says what each folder of the Library holds. The Reglas de Procedimiento Civil (`rpc`) are the worked example: `library/bodies/rpc/definition.json` and `library/sources/rpc/README.md`. They are one body of law among many; copy their shape, never their wording or their assumptions.
+Read first: `GLOSSARY.md` (the words used below), ADR 0002 (no model writes primary-source text), ADR 0004 (served text is rebuilt from signed sources), ADR 0006 (the Spanish governs) and ADR 0007 (an agent writes a definition and the lawyer signs it). `docs/library.md` says what each folder of the Library holds. The Reglas de Procedimiento Civil (`rpc`) are the worked example: `library/bodies/rpc/definition.json` and `library/sources/rpc/README.md`. They are one body of law among many; copy their shape, never their wording or their assumptions.
 
 ## What you do, and what you never do
 

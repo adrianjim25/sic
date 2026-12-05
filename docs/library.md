@@ -1,6 +1,6 @@
 # The Library folder
 
-This folder holds what the tool builds the Library from, plus the record of the last build.
+The `library/` folder at the root of your copy holds what the tool builds the Library from, plus the record of the last build. It is yours: the repository's git ignores the whole folder, so nothing in it is committed or sent anywhere, and the tool creates it when it first needs it. Pulling a new version of the tool leaves it untouched. One git command does reach it: a "clean everything" command with the option that also deletes ignored files, `git clean -x` (as in `git clean -fdx`), deletes the whole Library. Never run it in your copy.
 
 ```
 library/
