@@ -93,6 +93,23 @@ test("a definition with a value of the wrong kind is refused, with the field nam
   assert.match(await withHuertosRefused((d) => (objectIn(d.baseText, "baseText").language = "fr")), /"baseText\.language" must be one of "es", "en", but it is the text "fr"\./u);
 });
 
+test("the heading forms' new fields and declarations are refused, with the field named, when unknown or of the wrong kind (issue #195)", async () => {
+  const level = (d: JsonObject) => objectIn(listIn(d.structure, "structure")[1], "a level");
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).spaceBeforeName = "sometimes")), /"provision\.spaceBeforeName" must be one of "required", "optional", but it is the text "sometimes"\./u);
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).word = [])), /"provision\.word" is an empty list/u);
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).word = 7)), /"provision\.word" must be text or a list of texts/u);
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).separator = ["", "."])), /"provision\.separator" lists an empty separator/u);
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).separator = [".", 1])), /"provision\.separator\[1\]" must be text/u);
+  assert.match(await withHuertosRefused((d) => (provisionOf(d).mayStandAlone = true)), /"provision\.mayStandAlone" is a field the schema does not know\./u);
+  assert.match(await withHuertosRefused((d) => (level(d).unnumbered = "TÍTULO PRELIMINAR")), /"structure\[1\]\.unnumbered" must be a list/u);
+  assert.match(await withHuertosRefused((d) => (level(d).mayStandAlone = "sí")), /"structure\[1\]\.mayStandAlone" must be true or false/u);
+  assert.match(await withHuertosRefused((d) => (level(d).nameRunsOn = { lines: 0 })), /"structure\[1\]\.nameRunsOn\.lines" must be at least 1\./u);
+  assert.match(await withHuertosRefused((d) => (level(d).nameRunsOn = { lines: 2, upTo: 3 })), /"structure\[1\]\.nameRunsOn\.upTo" is a field the schema does not know\./u);
+  assert.match(await withHuertosRefused((d) => (d.notHeadings = [{ page: 1 }])), /"notHeadings\[0\]\.printed" is missing\./u);
+  assert.match(await withHuertosRefused((d) => (d.notHeadings = [{ page: 1, printed: "x", line: 3 }])), /"notHeadings\[0\]\.line" is a field the schema does not know\./u);
+  assert.match(await withHuertosRefused((d) => (d.emptyUnits = [{ level: "Capítulo", number: 2 }])), /"emptyUnits\[0\]\.number" must be text/u);
+});
+
 test("a definition with a pattern that does not compile is refused, with the field named", async () => {
   assert.match(
     await withHuertosRefused((d) => (patternsOf(d)[0].pattern = "\\bArtículos?\\s+(?<numbers>\\d+")),

@@ -69,7 +69,7 @@ export function formatProvisionList(body: BuiltBodyOfLaw, file: string): string 
   let previous: StructureUnit[] = [];
   const shown = new Set<string>();
   const enter = (path: StructureUnit[]) => {
-    for (const { unit, depth } of unitsEntered(previous, path)) out.push(`${"  ".repeat(depth)}${unit.level} ${unit.number}. ${unit.name}`);
+    for (const { unit, depth } of unitsEntered(previous, path)) out.push(`${"  ".repeat(depth)}${unit.number === "" ? unit.name : `${unit.level} ${unit.number}. ${unit.name}`}`);
     previous = path;
   };
   for (const provision of body.provisions) {
@@ -92,7 +92,7 @@ function headingCounts(body: BuiltBodyOfLaw): string[] {
   const units = new Map<string, Set<string>>();
   for (const provision of body.provisions) {
     for (const [depth, unit] of provision.structure.entries()) {
-      const key = provision.structure.slice(0, depth + 1).map((u) => `${u.level} ${u.number}`).join(" / ");
+      const key = provision.structure.slice(0, depth + 1).map((u) => `${u.level} ${u.number || u.name}`).join(" / ");
       const seen = units.get(unit.level) ?? new Set<string>();
       seen.add(key);
       units.set(unit.level, seen);

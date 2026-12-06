@@ -14,20 +14,42 @@
 
 import type { Language } from "./register.ts";
 
-/** How a heading line is printed: a word, a number, a separator, then a name. */
+/**
+ * How a heading line is printed: a word, a number, a separator, then a name.
+ * In definition.json, `word` and `separator` are each one text or a list of
+ * them (issue #195).
+ */
 export interface HeadingForm {
-  /** The word that opens the heading, exactly as printed. */
-  word: string;
+  /** The words that may open the heading, exactly as printed: "SEC." and "SECTION". The first is the one the Reader shows. At least one. */
+  words: readonly string[];
   /** The form of the number that follows the word: 52.2, 3.2-A, IV. No anchors or groups. */
   number: RegExp;
-  /** What is printed between the number and the name: ".", ".-". */
-  separator: string;
+  /** What may be printed between the number and the name: ".", ".-". Tried longest first. At least one. */
+  separators: readonly string[];
+  /**
+   * Whether the name may follow the separator with no space, as in
+   * "TITLE I—ESTABLISHMENT". "required", the default, is what keeps
+   * "Regla 4.5" from reading as Regla 4 named "5"; with "optional", a number
+   * still never stops before a digit or before a "." or "-" joined to one.
+   */
+  spaceBeforeName: "required" | "optional";
 }
 
 /** A level of structure above a provision, such as a chapter. */
 export interface StructureLevel extends HeadingForm {
   /** The level's name as the Reader shows it. */
   name: string;
+  /** Whole lines that are headings of this level with no number, exactly as printed, as a preliminary title that has no number. The Reader shows them as printed. Left out, there are none. */
+  unnumbered?: readonly string[];
+  /** Whether a heading of this level may come with no unit of the levels above it open, as a preliminary title before the first book. Left out, it may not. */
+  mayStandAlone?: boolean;
+  /**
+   * After a heading of this level, up to this many further lines before the
+   * next heading are its name, wherever they stand and across blank lines,
+   * as a name centred over two lines. More fails the build, naming the
+   * heading. Left out, a name runs on as the paragraph rule says.
+   */
+  nameRunsOn?: { lines: number };
 }
 
 /**

@@ -13,6 +13,8 @@ import { cp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import type { TrialBuild } from "../../src/library/trial.ts";
+import { trialBuild } from "../../src/library/trial.ts";
 import { copyOfFixture } from "./copy.ts";
 import { signWithTestPassphrase } from "./passphrase.ts";
 import { textPdf } from "./text-pdf.ts";
@@ -74,6 +76,23 @@ export async function copyWithUnregisteredPlazas(
   await writeFile(baseText, Buffer.isBuffer(pages) ? pages : textPdf(pages));
   if (!unsigned) await signWithTestPassphrase(library, baseText);
   return library;
+}
+
+/**
+ * The trial build of plazas in a copy of the fixture library, its base text a
+ * text file of the lines given (a line "\f" starts a new page), with no
+ * signature file yet. `definition` may change its definition first.
+ */
+export async function trialOfPlazasText(lines: string[], definition?: (definition: Record<string, unknown>) => void): Promise<TrialBuild> {
+  const library = await copyOfFixture();
+  const folder = join(library, "bodies", "plazas");
+  await cp(PLAZAS, folder, { recursive: true });
+  await changeDefinition(join(folder, "definition.json"), (parsed) => {
+    (parsed.baseText as Record<string, unknown>).file = "texto.txt";
+    definition?.(parsed);
+  });
+  await writeFile(join(folder, "texto.txt"), `${lines.join("\n")}\n`);
+  return trialBuild(library, "plazas");
 }
 
 /** Rewrites a definition file with the change given made to it. */

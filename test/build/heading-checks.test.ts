@@ -10,30 +10,10 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cp, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-
-import { formatTrialReport, trialBuild } from "../../src/library/trial.ts";
-import { copyOfFixture } from "../fixtures/copy.ts";
-import { changeDefinition } from "../fixtures/trial.ts";
-
-const PLAZAS = fileURLToPath(new URL("../fixtures/trial/plazas", import.meta.url));
+import { formatTrialReport } from "../../src/library/trial.ts";
+import { trialOfPlazasText as plazas } from "../fixtures/trial.ts";
 
 const TITULO = { name: "Título", word: "TÍTULO", number: "[IVX]+", separator: "." };
-
-/** A copy of the fixture library with plazas in it, its base text the lines given, pages split by "\f". */
-async function plazas(text: string[], change?: (definition: Record<string, unknown>) => void) {
-  const library = await copyOfFixture();
-  const folder = join(library, "bodies", "plazas");
-  await cp(PLAZAS, folder, { recursive: true });
-  await changeDefinition(join(folder, "definition.json"), (definition) => {
-    (definition.baseText as Record<string, unknown>).file = "texto.txt";
-    change?.(definition);
-  });
-  await writeFile(join(folder, "texto.txt"), `${text.join("\n")}\n`);
-  return trialBuild(library, "plazas");
-}
 
 test("a heading printed with no space after its separator fails, naming its page, line and number", async () => {
   const trial = await plazas(["Artículo 1. Alcance.", "", "Este Reglamento rige las plazas.", "", "Artículo 2.Horario.", "", "Las plazas abren a las seis."]);

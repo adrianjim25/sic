@@ -430,9 +430,15 @@ function renderChapters(body: BuiltBodyOfLaw): string {
   }
   const items = outermost.map(
     (unit) =>
-      `<li><a href="#${escapeHtml(encodeURIComponent(structureAnchorOf(body, unit)))}"><span class="level">${escapeHtml(unit.level)} ${escapeHtml(unit.number)}</span> <span class="name">${escapeHtml(unit.name)}</span></a></li>`,
+      `<li><a href="#${escapeHtml(encodeURIComponent(structureAnchorOf(body, unit)))}">${structureHeadingWords(unit)}</a></li>`,
   );
   return `<ol>\n${items.join("\n")}\n</ol>`;
+}
+
+/** A structure unit's heading: its level and number, then its name; a unit with no number shows its line as printed. */
+function structureHeadingWords(unit: StructureUnit): string {
+  const name = `<span class="name">${escapeHtml(unit.name)}</span>`;
+  return unit.number === "" ? name : `<span class="level">${escapeHtml(unit.level)} ${escapeHtml(unit.number)}</span> ${name}`;
 }
 
 /** Where an outermost unit of structure's heading sits on the Reader page: "rpc-capitulo-IV". */
@@ -442,7 +448,7 @@ function structureAnchorOf(body: BuiltBodyOfLaw, unit: StructureUnit): string {
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-");
-  return `${body.shortName}-${level}-${unit.number}`;
+  return `${body.shortName}-${level}-${unit.number || unit.name}`;
 }
 
 /** Where a provision's or rule group's card sits on the Reader page: "rpc-52.2". */
@@ -800,7 +806,7 @@ function renderSummaryLine(body: BuiltBodyOfLaw, register: RegisterLine | undefi
 function renderStructureHeading(body: BuiltBodyOfLaw, unit: StructureUnit, depth: number): string {
   // Only the outermost units are on the rail, and only they are numbered uniquely within a body of law.
   const id = depth === 0 ? ` id="${escapeHtml(structureAnchorOf(body, unit))}"` : "";
-  return `<h2 class="structure depth-${depth}"${id}><span class="level">${escapeHtml(unit.level)} ${escapeHtml(unit.number)}</span> <span class="name">${escapeHtml(unit.name)}</span></h2>`;
+  return `<h2 class="structure depth-${depth}"${id}>${structureHeadingWords(unit)}</h2>`;
 }
 
 function renderAside(className: string, paragraphs: string[], label?: string): string {

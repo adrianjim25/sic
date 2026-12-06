@@ -118,10 +118,19 @@ export interface BuiltBodyOfLaw {
 export interface StructureUnit {
   /** The level's name, as its definition gives it. */
   level: string;
-  /** The unit's number as printed: "IV". */
+  /** The unit's number as printed: "IV"; empty for a unit whose heading has no number, whose name is then its whole line as printed. */
   number: string;
   /** The unit's name as printed. */
   name: string;
+  /** How its heading printed its word and separator, when not as its level's first word and first separator with a space before the name (issue #195). */
+  printedAs?: PrintedAs;
+}
+
+/** A heading's word and separator as printed, and whether its name followed with no space. */
+export interface PrintedAs {
+  word: string;
+  separator: string;
+  nameJoined?: true;
 }
 
 /** One paragraph of a provision's words. */
@@ -153,6 +162,8 @@ export interface NumberedText {
   identity: ProvisionIdentity;
   /** The title as printed after the heading's separator. */
   title: string;
+  /** How its heading printed its word and separator, when not as the definition's first word and first separator with a space before the title (issue #195). */
+  printedAs?: PrintedAs;
   /** Where it sits, outermost level first. */
   structure: StructureUnit[];
   /** The base text's pages it came from, counted from 1, in order. */
@@ -857,6 +868,7 @@ async function pdftotext(options: string[], pdf: Buffer): Promise<string> {
 interface Entry {
   number: string;
   title: string;
+  printedAs?: PrintedAs;
   structure: StructureUnit[];
   firstPage: number;
   lastPage: number;
@@ -905,6 +917,16 @@ function splitBodyOfLaw(
 ): { body: BuiltBodyOfLaw; report: Omit<BaseTextReport, "extraction"> } {
   const provisionHeading = headingPattern(definition.provision);
   const levelHeadings = definition.structure.map(headingPattern);
+  // The heading of a structure level a line is, unnumbered or numbered, with the level's index.
+  const readLevelHeading = (words: string): { index: number; heading: HeadingLine } | undefined => {
+    const whole = joinLines([words]);
+    for (const [index, level] of definition.structure.entries()) {
+      if (level.unnumbered?.includes(whole)) return { index, heading: { number: "", name: whole } };
+      const heading = readHeading(levelHeadings[index], level, words);
+      if (heading) return { index, heading };
+    }
+    return undefined;
+  };
   const layout = layoutOf(definition);
   const file = basename(definition.baseText.file);
 
@@ -930,6 +952,8 @@ function splitBodyOfLaw(
   let current: Entry | undefined;
   // Adds a line to the name of the heading just read, while that name may still run on.
   let runOn: ((words: string) => void) | undefined;
+  // The structure unit just headed whose level's name runs on by a count of lines, and how many it may still take.
+  let nameRun: { unit: StructureUnit; lines: number; left: number } | undefined;
   // The provision just headed, while its second cite may still be on the next line: until
   // the provision's text begins, or another heading. A title that runs on renews the wait.
   const citeAtEnd = definition.secondCite ? secondCitePattern(definition.shortName, definition.secondCite.pattern) : undefined;
@@ -1012,7 +1036,7 @@ function splitBodyOfLaw(
       // paragraph whose last line ends no sentence: it goes on at the top of the next page,
       // unless that page opens with an inciso's label or a heading.
       const opensWithLabel = definition.incisos !== false && labelOf(definition.incisos, line.words) !== undefined;
-      const opensWithHeading = [provisionHeading, ...levelHeadings].some((pattern) => readHeading(pattern, line.words) !== undefined);
+      const opensWithHeading = readLevelHeading(line.words) !== undefined || readHeading(provisionHeading, definition.provision, line.words) !== undefined;
       const goesOnOverPage =
         previous !== undefined && line.page !== previousPage && !endsSentence(definition, previous) && !opensWithLabel && !opensWithHeading;
       if (!goesOnOverPage) {
@@ -1038,15 +1062,19 @@ function splitBodyOfLaw(
 
     // A line the definition declares is text is never read as a heading.
     const mayBeRead = !declaredText.has(placeKey(line));
-    const levelIndex = mayBeRead ? levelHeadings.findIndex((pattern) => readHeading(pattern, line.words) !== undefined) : -1;
-    const levelHeading = levelIndex === -1 ? undefined : readHeading(levelHeadings[levelIndex], line.words);
-    const heading = levelHeading || !mayBeRead ? undefined : readHeading(provisionHeading, line.words);
+    const levelRead = mayBeRead ? readLevelHeading(line.words) : undefined;
+    const levelIndex = levelRead?.index ?? -1;
+    const levelHeading = levelRead?.heading;
+    const heading = levelHeading || !mayBeRead ? undefined : readHeading(provisionHeading, definition.provision, line.words);
     const demoted = (levelHeading !== undefined || heading !== undefined) && !mayBeHeading;
     if (demoted) {
       // Read as text, as the sentence it continues; the checks below list it or fail on it.
     } else if (levelHeading) {
       current = undefined;
-      for (let outer = 0; outer < levelIndex; outer++) {
+      const level = definition.structure[levelIndex];
+      // Every outer level must be open, but none above a level that may stand alone, this one or one it is in.
+      const from = definition.structure.slice(0, levelIndex + 1).findLastIndex((l) => l.mayStandAlone === true);
+      for (let outer = Math.max(0, from); outer < levelIndex; outer++) {
         if (!path[outer]) {
           throw new BuildError(
             `${where(line)}: a ${definition.structure[levelIndex].name} heading comes before any ${definition.structure[outer].name}.`,
@@ -1055,18 +1083,21 @@ function splitBodyOfLaw(
         }
       }
       path.length = levelIndex;
-      const unit = { level: definition.structure[levelIndex].name, number: levelHeading.number, name: levelHeading.name };
+      const unit: StructureUnit = { level: level.name, number: levelHeading.number, name: levelHeading.name, ...(levelHeading.printedAs ? { printedAs: levelHeading.printedAs } : {}) };
       path[levelIndex] = unit;
       headingsRead.push({ unit, depth: levelIndex, page: line.page, at: placeOf(line), structure: path.filter((u): u is StructureUnit => u !== undefined) });
       runOn = (words) => (unit.name = joinLines([unit.name, words]));
+      nameRun = level.nameRunsOn ? { unit, lines: level.nameRunsOn.lines, left: level.nameRunsOn.lines } : undefined;
       headingRunningOn = undefined;
       previous = line.words;
       previousWasHeading = true;
       continue;
     } else if (heading) {
+      nameRun = undefined;
       const entry: Entry = {
         number: heading.number,
         title: heading.name,
+        ...(heading.printedAs ? { printedAs: heading.printedAs } : {}),
         structure: path.filter((unit): unit is StructureUnit => unit !== undefined),
         firstPage: line.page,
         lastPage: line.page,
@@ -1087,6 +1118,21 @@ function splitBodyOfLaw(
       continue;
     }
     notedIfOpensLikeHeading(line, demoted);
+
+    // A level's name that runs on by a count of lines takes every line until the next heading, up to that count.
+    if (nameRun) {
+      const { unit, lines } = nameRun;
+      if (nameRun.left === 0) {
+        throw new BuildError(
+          `${where(line)}: the name of ${unit.level} ${unit.number || unit.name} runs on past the ${lines === 1 ? "1 line" : `${lines} lines`} its level's nameRunsOn allows, to "${line.words}".`,
+          placeOf(line),
+        );
+      }
+      nameRun.left--;
+      unit.name = joinLines([unit.name, line.words]);
+      previous = line.words;
+      continue;
+    }
 
     // Where incisos may hang, a line that opens with a label opens one wherever a sentence may begin.
     // Elsewhere a line's label plays no part in where a paragraph begins.
@@ -1177,6 +1223,7 @@ function splitBodyOfLaw(
       // gives each one its identity from the register's history (ADR 0003).
       identity: { bodyOfLaw: definition.shortName, numberOnEntry: entry.number, source: definition.baseText.source },
       title,
+      ...(entry.printedAs ? { printedAs: entry.printedAs } : {}),
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
       text: paragraphsOf(entry, definition, skippedLabels, labelsInsideLines),
@@ -1214,7 +1261,7 @@ function splitBodyOfLaw(
     return {
       kind: groupNumbers.has(entry.number) ? "rule group" : "provision",
       depth: entry.structure.length + (memberNumbers.has(entry.number) ? 1 : 0),
-      level: definition.provision.word,
+      level: definition.provision.words[0],
       number: entry.number,
       title: builtByNumber.get(entry.number)?.title ?? entry.title,
       page: entry.firstPage,
@@ -1229,7 +1276,7 @@ function splitBodyOfLaw(
     body: {
       shortName: definition.shortName,
       title: definition.title,
-      provisionWord: definition.provision.word,
+      provisionWord: definition.provision.words[0],
       ...(definition.secondCite ? { secondCiteName: definition.secondCite.name, secondCiteStyles: [...definition.secondCite.styles] } : {}),
       baseText: { language: definition.baseText.language, ...sourceOf(definition.baseText) },
       frontMatter: frontMatter.paragraphs,
@@ -1335,8 +1382,8 @@ function withoutAccents(text: string): string {
  * form after it, the number ending there.
  */
 function openingTest(definition: BodyOfLawDefinition): (words: string) => Opening | undefined {
-  const levels = definition.structure.map((level) => ({ name: level.name, words: [level.word].map(withoutAccents) }));
-  const provisionWords = [definition.provision.word].map((word) => withoutAccents(word).toLowerCase());
+  const levels = definition.structure.map((level) => ({ name: level.name, words: level.words.map(withoutAccents) }));
+  const provisionWords = definition.provision.words.map((word) => withoutAccents(word).toLowerCase());
   const number = new RegExp(`^\\s+(?<number>${definition.provision.number.source})${NUMBER_ENDS}`, "u");
   return (words) => {
     const folded = withoutAccents(words);
@@ -1379,14 +1426,16 @@ function headingChecks(
     } else if (numbers.has(opening.number)) {
       (demoted ? readAsText : wrappedReferences).push({ page: line.page, line: line.lineOnPage, words: line.words });
     } else {
-      failures.push({ problem: `This line opens like the heading of ${definition.provision.word} ${opening.number}, which is not among the provisions found: "${line.words}". ${ifText}`, at });
+      failures.push({ problem: `This line opens like the heading of ${definition.provision.words[0]} ${opening.number}, which is not among the provisions found: "${line.words}". ${ifText}`, at });
     }
   }
   for (const [i, read] of headingsRead.entries()) {
     if (!("unit" in read)) continue;
     const next = headingsRead.slice(i + 1).find((later) => !("unit" in later) || later.depth <= read.depth);
     if (next !== undefined && !("unit" in next)) continue;
-    const { level, number } = read.unit;
+    // A unit with no number is named by its line as printed.
+    const { level } = read.unit;
+    const number = read.unit.number || read.unit.name;
     if ((definition.emptyUnits ?? []).some((declared) => declared.level === level && declared.number === number)) {
       const next = headingsRead.slice(i + 1).find((later) => !("unit" in later));
       empty.push({ structure: read.structure, next: next && "entry" in next ? next.entry : undefined });
@@ -1668,22 +1717,40 @@ function takeCite(citeAtEnd: RegExp, name: string): { title: string; cite: Secon
   return { title: name.slice(0, match.index).trimEnd(), cite: { printed: joinLines([match[0]]), title, section } };
 }
 
-/** The number and name of a heading line, or undefined when the line is not one. */
-function readHeading(pattern: RegExp, line: string): { number: string; name: string } | undefined {
-  const groups = pattern.exec(line)?.groups;
-  if (groups?.number === undefined) return undefined;
-  return { number: groups.number, name: groups.name ?? "" };
+/** A heading line read: its number and name, and how it printed its word and separator when not as the form's first ones with a space before the name. */
+interface HeadingLine {
+  number: string;
+  name: string;
+  printedAs?: PrintedAs;
 }
 
-/** A whole heading line: word, number, separator, then an optional name. */
+/** The heading a line is, or undefined when the line is not one. */
+function readHeading(pattern: RegExp, form: HeadingForm, line: string): HeadingLine | undefined {
+  const groups = pattern.exec(line)?.groups;
+  if (groups?.number === undefined) return undefined;
+  const name = groups.name ?? "";
+  const word = groups.word ?? "";
+  const separator = groups.separator ?? "";
+  const nameJoined = name !== "" && groups.space === "";
+  const plain = word === form.words[0] && separator === form.separators[0] && !nameJoined;
+  return { number: groups.number, name, ...(plain ? {} : { printedAs: { word, separator, ...(nameJoined ? { nameJoined: true as const } : {}) } }) };
+}
+
 /** A rule group member's whole number, in the form the definition gives. */
 function memberPattern(member: RegExp): RegExp {
   return new RegExp(`^(?:${member.source})$`, "u");
 }
 
+// After a heading's number, no letter or digit, and no "." or "-" joined to a digit: "Regla 4.5" is never Regla 4.
+const HEADING_NUMBER_ENDS = "(?![\\p{L}\\p{N}]|[.\\-]\\p{N})";
+
+/** A whole heading line: one of the form's words, a number, one of its separators, longest first, then an optional name. */
 function headingPattern(form: HeadingForm): RegExp {
+  const words = form.words.map(escapeRegExp).join("|");
+  const separators = [...form.separators].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
+  const space = form.spaceBeforeName === "optional" ? "\\s*" : "\\s+";
   return new RegExp(
-    `^${escapeRegExp(form.word)}\\s+(?<number>${form.number.source})${escapeRegExp(form.separator)}(?:\\s+(?<name>.*\\S))?\\s*$`,
+    `^(?<word>${words})\\s+(?<number>${form.number.source})${HEADING_NUMBER_ENDS}(?<separator>${separators})(?:(?<space>${space})(?<name>.*\\S))?\\s*$`,
     "u",
   );
 }

@@ -246,22 +246,48 @@ function officialOf(value: unknown, path: string): BaseTextSource["official"] {
   return { says, words: textField(o, "words", path) };
 }
 
-function headingFormOf(value: unknown, path: string, pieces: Pieces): HeadingForm {
-  const h = objectOf(value, path, ["word", "number", "separator"]);
+function headingFormOf(value: unknown, path: string, pieces: Pieces, more: readonly string[] = []): HeadingForm {
+  const h = objectOf(value, path, ["word", "number", "separator", "spaceBeforeName", ...more]);
   return {
-    word: textField(h, "word", path),
+    words: oneOrMoreField(h, "word", path),
     number: patternField(h, "number", path, pieces),
-    separator: textField(h, "separator", path),
+    separators: oneOrMoreField(h, "separator", path, true),
+    spaceBeforeName: h.spaceBeforeName === undefined ? "required" : choiceOf(h.spaceBeforeName, fieldPath(path, "spaceBeforeName"), ["required", "optional"] as const),
   };
 }
 
+/**
+ * One text or a list of them. A list holds at least one, and, when
+ * `notEmpty`, none that is empty: a heading with no separator beside one
+ * with a separator would let a number's tail read as a name.
+ */
+function oneOrMoreField(record: Record<string, unknown>, field: string, path: string, notEmpty = false): string[] {
+  const value = required(record, field, path);
+  const at = fieldPath(path, field);
+  if (typeof value === "string") return [value];
+  if (!Array.isArray(value)) wrongKind(at, "text or a list of texts", value);
+  const list = listOf(value, at, textOf);
+  if (list.length === 0) throw new Refusal(`"${at}" is an empty list; give at least one.`);
+  if (list.some((text) => text === "")) {
+    if (notEmpty) throw new Refusal(`"${at}" lists an empty separator; a list gives none.`);
+    throw new Refusal(`"${at}" lists an empty word; a list gives none.`);
+  }
+  return list;
+}
+
 function structureLevelOf(value: unknown, path: string, pieces: Pieces): StructureLevel {
-  const s = objectOf(value, path, ["name", "word", "number", "separator"]);
+  const s = objectOf(value, path, ["name", "word", "number", "separator", "spaceBeforeName", "unnumbered", "mayStandAlone", "nameRunsOn"]);
   return {
     name: textField(s, "name", path),
-    word: textField(s, "word", path),
-    number: patternField(s, "number", path, pieces),
-    separator: textField(s, "separator", path),
+    ...headingFormOf(value, path, pieces, ["name", "unnumbered", "mayStandAlone", "nameRunsOn"]),
+    ...optional(s, "unnumbered", path, (v, at) => listOf(v, at, textOf)),
+    ...optional(s, "mayStandAlone", path, booleanOf),
+    ...optional(s, "nameRunsOn", path, (v, at) => {
+      const n = objectOf(v, at, ["lines"]);
+      const lines = wholeField(n, "lines", at);
+      if (lines < 1) throw new Refusal(`"${fieldPath(at, "lines")}" must be at least 1.`);
+      return { lines };
+    }),
   };
 }
 

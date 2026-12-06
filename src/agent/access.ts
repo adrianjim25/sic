@@ -971,7 +971,8 @@ function isRuleGroup(numbered: NumberedText): numbered is RuleGroup {
 
 /** How an outermost unit of structure is named to agents: its level and number, as the body of law prints them. */
 function chapterOf(unit: StructureUnit): string {
-  return `${unit.level} ${unit.number}`;
+  // A unit with no number is named by its line as printed.
+  return unit.number === "" ? unit.name : `${unit.level} ${unit.number}`;
 }
 
 /** A register as one sentence, as every page shows it. */
