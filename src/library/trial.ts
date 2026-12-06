@@ -135,6 +135,7 @@ export function formatTrialReport(trial: TrialBuild): string {
       ["Units the definition declares have no provision", (report.emptyUnits ?? []).map(({ level, number }) => `- ${level} ${number}`)],
       ["Provision numbers that skip a whole number or go down, as a heading misprinted or missing would leave them", (report.numberSkips ?? []).map(({ after, number, goesDown }) => `- ${number} follows ${after}${goesDown ? ", going down" : ""}`)],
       ["Inciso labels printed inside a line right after a sentence's end, next in their sequence, read as text", (report.labelsInsideLines ?? []).map(({ number, label }) => `- ${number}: ${label}`)],
+      ["Lines printed at none of the positions the definition gives, such as a centred line, a table, or a heading with no heading word", (report.offPositions ?? []).map(({ page, line, words, fromLeftEdge }) => `- page ${page}, line ${line}, ${fromLeftEdge} points from the left edge: ${words}`)],
     ];
     const listed = lists.filter(([, items]) => items.length > 0).flatMap(([heading, items]) => ["", `${heading}:`, "", ...items]);
     if (listed.length > 0) out.push("", "## To check against the PDF", ...listed);

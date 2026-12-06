@@ -73,7 +73,7 @@ import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./registe
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
-import { CompilersNoteCutter, linesOf, rangeNeverClosed, type RulesTaking, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
+import { CompilersNoteCutter, linesOf, rangeNeverClosed, type RulesTaking, setAsideRules, takes, withFootnoteMarkersDropped, withPositions } from "./lines.ts";
 import { recordingReads, type FilesRead } from "./files-read.ts";
 
 export interface Library {
@@ -263,6 +263,12 @@ export interface BaseTextReport {
   numberSkips?: { after: string; number: string; goesDown: boolean }[];
   /** Each inciso label printed inside a paragraph after a sentence's end, next in its open sequence, and so not read as opening an inciso. Absent when there is none. */
   labelsInsideLines?: { number: string; label: string }[];
+  /**
+   * Where lines are read at their printed positions: each kept line of text that stands at none of the positions
+   * the definition's numbers give, as a centred line, a table or an unnumbered heading with no heading word, with
+   * how far right of the left edge it stands, in points (issue #195). Listed, never a failure. Absent when none.
+   */
+  offPositions?: { page: number; line: number; words: string; fromLeftEdge: number }[];
   /** Every structure heading, rule group and provision heading the split found, in the order of the text, when it split the base text (issue #88). */
   headings?: HeadingFound[];
   /** Each inciso label that skips ahead in its sequence. */
@@ -428,7 +434,7 @@ export async function buildLibrary(
     const file = basename(definition.baseText.file);
     try {
       // A trial build reads a base text the lawyer has not signed yet, and vouches for nothing (issue #192).
-      const baseText = await readBaseText(join(dir, definition.baseText.file), key, folder === trial);
+      const baseText = await readBaseText(join(dir, definition.baseText.file), key, folder === trial, definition.paragraphs.startsAt === "position");
       // The register is checked before anything is read from the base text: it must verify, and name exactly these bytes.
       // A trial build reads the signed base text without one.
       let register: RegisterContents | undefined;
@@ -441,7 +447,7 @@ export async function buildLibrary(
         // The definition is not checked against the register: the lawyer signs the PDF only (ADR 0009).
       }
       const { body, report, outcome } = inTime(timeLimitMs, "splitting its base text", () => {
-        const split = splitBodyOfLaw(definition, baseText.text);
+        const split = splitBodyOfLaw(definition, baseText.text, baseText.boxes);
         return { ...split, outcome: checkWords(definition, split.body, baseText.secondReading) };
       });
       const check = { passed: outcome.passed, on: calendarDate(now), reading: baseText.secondExtraction };
@@ -642,9 +648,9 @@ export async function readBodyOfLawForRegister(
   const definition = read.definition;
   const file = basename(definition.baseText.file);
   try {
-    const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
+    const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir), false, definition.paragraphs.startsAt === "position");
     // The mechanical check is left to the build, which runs it at every start.
-    const { body, report } = inTime(DEFAULT_TIME_LIMIT_MS, "splitting its base text", () => splitBodyOfLaw(definition, baseText.text));
+    const { body, report } = inTime(DEFAULT_TIME_LIMIT_MS, "splitting its base text", () => splitBodyOfLaw(definition, baseText.text, baseText.boxes));
     // A split the heading checks fail may have lost a provision: its addresses are no register's (issue #195).
     if (report.headingFailures) return { kind: "problem", problem: headingFailuresProblem(report.headingFailures) };
     return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.sha256, source: definition.baseText.source, addresses: addressesOf(body), definitionSha256: read.sha256 };
@@ -805,7 +811,8 @@ async function readBaseText(
   path: string,
   key: VerificationKeyOutcome,
   unsignedAllowed = false,
-): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; sha256: string; signed: SignedOn | undefined; pdf?: ServedPdf; pagesWithoutWords: number[] }> {
+  positions = false,
+): Promise<{ text: string; extraction: string; secondReading: string; secondExtraction: string; sha256: string; signed: SignedOn | undefined; pdf?: ServedPdf; pagesWithoutWords: number[]; boxes?: string }> {
   const file = basename(path);
   let bytes: Buffer;
   try {
@@ -822,6 +829,7 @@ async function readBaseText(
   }
 
   if (!path.toLowerCase().endsWith(".pdf")) {
+    if (positions) throw new BuildError(`${file} is a text file, which has no printed positions: paragraphs that start at a "position" need a PDF.`);
     // A text file needs no extraction, so its second reading checks the split alone.
     const [text, secondReading] = [bytes.toString("utf8"), bytes.toString("utf8")];
     return { text, extraction: "plain text", secondReading, secondExtraction: "the text file, read a second time", sha256, signed, pagesWithoutWords: [] };
@@ -838,7 +846,12 @@ async function readBaseText(
     const { stdout: helpOut, stderr: help } = await run("pdftotext", ["-h"]);
     const keepHyphens = (help + helpOut).includes("-remove-hyphens") ? ["-remove-hyphens", "none"] : [];
     const secondOptions = ["-raw", ...keepHyphens, "-enc", "UTF-8"];
-    const [first, second] = await Promise.all([pdftotext(options, bytes), pdftotext(secondOptions, bytes)]);
+    // A third reading, only where the definition reads where lines are printed. It measures, and no word is taken from it.
+    const boxOptions = ["-bbox-layout", "-enc", "UTF-8"];
+    if (positions && !(help + helpOut).includes("-bbox-layout")) {
+      throw new BuildError(`Reading where ${file}'s lines are printed needs pdftotext's -bbox-layout option, which this poppler does not have. Install a newer poppler.`);
+    }
+    const [first, second, boxes] = await Promise.all([pdftotext(options, bytes), pdftotext(secondOptions, bytes), positions ? pdftotext(boxOptions, bytes) : undefined]);
     // pdftotext prints its version on standard error.
     const { stdout: out, stderr } = await run("pdftotext", ["-v"]);
     const version = /version\s+(\S+)/.exec(stderr + out)?.[1] ?? "of unknown version";
@@ -849,13 +862,14 @@ async function readBaseText(
     if (pagesWithoutWords.length === pages.length) throw new BuildError(`${file}: ${NO_TEXT}`);
     return {
       text: first,
-      extraction: `poppler pdftotext ${version}, ${options.join(" ")}`,
+      extraction: `poppler pdftotext ${version}, ${options.join(" ")}${boxes === undefined ? "" : `; where lines are printed from ${boxOptions.join(" ")}`}`,
       secondReading: second,
       secondExtraction: `poppler pdftotext ${version}, ${secondOptions.join(" ")}`,
       sha256,
       signed,
       pdf: { path, pages: pages.length },
       pagesWithoutWords,
+      ...(boxes === undefined ? {} : { boxes }),
     };
   } catch (error) {
     if (error instanceof BuildError) throw error;
@@ -886,7 +900,7 @@ interface Entry {
    * Its paragraphs' lines, each paragraph with its first line's indent, and the indent its lines continue at when it is
    * an inciso that hangs; and, once it has a line, where its first line is.
    */
-  paragraphs: { indent: number; lines: string[]; hangsAt?: number; first?: { where: string; at: PlaceInText } }[];
+  paragraphs: { indent: number; lines: string[]; hangsAt?: number; laterAt?: number; first?: { where: string; at: PlaceInText } }[];
   /** The compiler's notes found by their marks inside it, in order. */
   compilersNotes: MarkedCompilersNote[];
   where: string;
@@ -895,11 +909,40 @@ interface Entry {
   members: Entry[];
 }
 
-type Layout = Extract<ParagraphRule, { startsAt: "indent" }>;
+/**
+ * The layout rules, in columns, or in points from the left edge where lines are read at their printed positions.
+ * `cutIn` is how far left of a paragraph's first line its later lines stand, in the cut-in layout.
+ */
+type Layout = Omit<Extract<ParagraphRule, { startsAt: "indent" }>, "startsAt"> & { cutIn?: number };
 
 /** The layout rules, when the base text keeps a PDF's layout. */
 function layoutOf(definition: BodyOfLawDefinition): Layout | undefined {
-  return definition.paragraphs.startsAt === "indent" ? definition.paragraphs : undefined;
+  const rule = definition.paragraphs;
+  if (rule.startsAt === "indent") return rule;
+  if (rule.startsAt !== "position") return undefined;
+  const { headingNameIndent, paragraphIndent, indentStep, tolerance, hangingIncisos, laterLines } = rule;
+  return {
+    headingNameIndent,
+    paragraphIndent,
+    indentStep,
+    indentTolerance: tolerance,
+    ...(hangingIncisos ? { hangingIncisos } : {}),
+    ...(laterLines === "at the left edge" ? {} : { cutIn: laterLines.leftOfFirstLineBy }),
+  };
+}
+
+/** Whether a position, in points from the left edge, is one the layout's numbers give a line: the edge, a heading's name, a paragraph's first line at any depth, its later lines in the cut-in layout, or a hanging inciso's. */
+function onDeclaredPosition(layout: Layout, at: number): boolean {
+  const tolerance = layout.indentTolerance;
+  const onSteps = (from: number) => at >= from - tolerance && Math.abs(at - from - Math.round((at - from) / layout.indentStep) * layout.indentStep) <= tolerance;
+  const hang = layout.hangingIncisos?.hang;
+  return (
+    Math.abs(at) <= tolerance ||
+    Math.abs(at - layout.headingNameIndent) <= tolerance ||
+    onSteps(layout.paragraphIndent) ||
+    (layout.cutIn !== undefined && onSteps(layout.paragraphIndent - layout.cutIn)) ||
+    (hang !== undefined && (Math.abs(at - hang) <= tolerance || onSteps(layout.paragraphIndent + hang)))
+  );
 }
 
 /** Paragraphs of set-aside lines. A blank line or a new page ends one. */
@@ -924,6 +967,7 @@ class SetAsideParagraphs {
 function splitBodyOfLaw(
   definition: BodyOfLawDefinition,
   rawText: string,
+  boxes?: string,
 ): { body: BuiltBodyOfLaw; report: Omit<BaseTextReport, "extraction"> } {
   const provisionHeading = headingPattern(definition.provision);
   const levelHeadings = definition.structure.map(headingPattern);
@@ -999,7 +1043,35 @@ function splitBodyOfLaw(
     notePage = undefined;
   };
 
-  const lines = withSpacingFixed(linesOf(rawText), definition);
+  const position = definition.paragraphs.startsAt === "position" ? definition.paragraphs : undefined;
+  const lines = withSpacingFixed(position && boxes !== undefined ? withPositions(linesOf(rawText), boxes) : linesOf(rawText), definition);
+  // Where lines are read at their printed positions, every kept line must have one, at or right of the left edge.
+  if (position) {
+    const taking = new Map<SetAsideRule, number>();
+    // Words inside a marked compiler's note are kept with the note, and the split never reads where they stand.
+    const notes = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
+    const astray: string[] = [];
+    let first: Line | undefined;
+    for (const read of lines) {
+      if (read.words === "" || setAside.some(({ rule }) => takes(rule, read, taking))) continue;
+      const line = notes.cut(read).line;
+      if (line === undefined || line.words === "") continue;
+      const fault =
+        line.x === undefined
+          ? "its printed position could not be measured"
+          : line.x < position.leftEdge - position.tolerance
+            ? `it is printed at ${line.x} points, left of the left edge at ${position.leftEdge}: page furniture to set aside, or the left edge is wrong`
+            : undefined;
+      if (fault === undefined) continue;
+      first ??= line;
+      astray.push(`Page ${line.page}, line ${line.lineOnPage}: ${fault}: "${line.words}"`);
+    }
+    if (first) {
+      throw new BuildError(`${astray.length === 1 ? "A kept line stands" : `${astray.length} kept lines stand`} where the split cannot read it, all listed here. ${astray.join(" ")}`, placeOf(first));
+    }
+  }
+  // Each kept line of text at none of the positions the definition's numbers give, as a centred line.
+  const offPositions: NonNullable<BaseTextReport["offPositions"]> = [];
   const declaredText = declaredNotHeadings(lines, definition);
   const opensLike = openingTest(definition);
   // Each kept line that opens like a heading and was not read as one, for the checks once every heading is known.
@@ -1032,7 +1104,8 @@ function splitBodyOfLaw(
     opened = cut.opened;
     notePage = cut.lastPage;
     if (!cut.line) continue;
-    const line = cut.line;
+    // shortcut: a line that opens with a marked compiler's note keeps the row's x, which is the note's; measure each word's x if a definition ever needs it.
+    const line = position && cut.line.words !== "" ? { ...cut.line, indent: (cut.line.x ?? position.leftEdge) - position.leftEdge } : cut.line;
 
     if (line.words === "") {
       runOn = undefined;
@@ -1134,6 +1207,7 @@ function splitBodyOfLaw(
       demoted,
       !demoted ? undefined : levelHeading ? { level: definition.structure[levelIndex].name } : heading ? { number: heading.number } : undefined,
     );
+    if (position && layout && !onDeclaredPosition(layout, line.indent)) offPositions.push({ page: line.page, line: line.lineOnPage, words: line.words, fromLeftEdge: line.indent });
 
     // A level's name that runs on by a count of lines takes every line until the next heading, up to that count.
     if (nameRun) {
@@ -1200,11 +1274,23 @@ function splitBodyOfLaw(
     // definition declares the abbreviation, and "Incluye:" followed by "(1)"
     // opens a nested one.
     const continuesHanging = layout !== undefined && last?.hangsAt !== undefined && Math.abs(line.indent - last.hangsAt) <= layout.indentTolerance;
-    const starts = opensInciso || opensNextInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
+    // The cut-in layout: a line continues the open paragraph where its later lines stand, unless its label opens
+    // a paragraph where a sentence may begin. A reference wrapped to a line's start, "(c) of this section", stands
+    // where later lines stand and follows no sentence's end.
+    const cutIn = layout?.cutIn;
+    const atLaterLines =
+      cutIn !== undefined && last !== undefined && last.lines.length > 0 && layout !== undefined && standsAtLaterLines(definition, last, cutIn, layout.indentTolerance, line.indent);
+    const opensByLabel = cutIn !== undefined && definition.incisos !== false && labelOf(definition.incisos, line.words) !== undefined && (mayBeHeading || !atLaterLines);
+    const starts =
+      cutIn !== undefined
+        ? opensByLabel || !atLaterLines
+        : opensInciso || opensNextInciso || (!continuesHanging && (layout ? line.indent > layout.indentTolerance : last?.lines.length === 0));
     if (starts || !last) {
       const first = { where: where(line), at: placeOf(line) };
       current.paragraphs.push({ indent: line.indent, lines: [line.words], ...(hanging && hangingLabel ? { hangsAt: line.indent + hanging.hang } : {}), first });
     } else {
+      // Once a paragraph has a second line, its later lines stand where that line stands.
+      if (cutIn !== undefined) last.laterAt ??= line.indent;
       // A paragraph a blank line opened has its first line now.
       if (last.lines.length === 0) {
         last.first = { where: where(line), at: placeOf(line) };
@@ -1335,6 +1421,7 @@ function splitBodyOfLaw(
       ...(definition.emptyUnits ? { emptyUnits: definition.emptyUnits.map(({ level, number }) => ({ level, number })) } : {}),
       ...(numberSkips.length > 0 ? { numberSkips } : {}),
       ...(labelsInsideLines.length > 0 ? { labelsInsideLines } : {}),
+      ...(offPositions.length > 0 ? { offPositions } : {}),
       headings,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
@@ -1343,6 +1430,17 @@ function splitBodyOfLaw(
       ...(withoutSecondCite ? { withoutSecondCite } : {}),
     },
   };
+}
+
+/**
+ * Whether a line, at `at` points from the left edge, stands where the open paragraph's later lines stand in the
+ * cut-in layout: `cutIn` left of its first line, or where its second line stands once it has one; or, while it
+ * has one line that ends no sentence, at that line's own position, as flush text printed with no first-line indent.
+ */
+function standsAtLaterLines(definition: BodyOfLawDefinition, paragraph: Entry["paragraphs"][number], cutIn: number, tolerance: number, at: number): boolean {
+  const near = (position: number) => Math.abs(at - position) <= tolerance;
+  if (paragraph.laterAt !== undefined) return near(paragraph.laterAt);
+  return near(paragraph.indent - cutIn) || (paragraph.lines.length === 1 && !endsSentence(definition, paragraph.lines[0]) && near(paragraph.indent));
 }
 
 /** The lines with each declared spacing fix made, then each declared footnote marker dropped. Each must find its words once on its page. */
@@ -1558,9 +1656,9 @@ function paragraphsOf(
 
   const read = entry.paragraphs
     .filter(({ lines }) => lines.length > 0)
-    .map(({ indent, lines, first }) => {
+    .map(({ indent, lines, first, laterAt }) => {
       const words = joinLines(lines);
-      return { indent, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined, first: first ?? entry };
+      return { indent, laterAt, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined, first: first ?? entry };
     });
   // Whether a label after paragraph `index` is the next in this inciso's sequence.
   const goesOn = (index: number, inciso: (typeof open)[number]) =>
@@ -1582,13 +1680,14 @@ function paragraphsOf(
   };
 
   const paragraphs: Paragraph[] = [];
-  for (const [index, { indent, words, label, first }] of read.entries()) {
+  for (const [index, { indent, laterAt, words, label, first }] of read.entries()) {
 
-    // How far the original indents the paragraph, in steps beyond a paragraph's first line.
-    // Without layout rules there are no steps: a paragraph without a label stands as deep as
-    // the innermost open inciso it is indented as far as (an inciso, as deep as it is nested).
+    // How far the original indents the paragraph, in steps beyond a paragraph's first line; in the cut-in
+    // layout, where its later lines stand, in steps. Without layout rules there are no steps: a paragraph
+    // without a label stands as deep as the innermost open inciso it is indented as far as (an inciso, as
+    // deep as it is nested).
     const indentDepth = layout
-      ? Math.max(0, Math.round((indent - layout.paragraphIndent) / layout.indentStep))
+      ? Math.max(0, Math.round(((layout.cutIn !== undefined ? (laterAt ?? indent - layout.cutIn) : indent - layout.paragraphIndent)) / layout.indentStep))
       : Math.max(0, open.findLastIndex((inciso) => inciso.indent <= indent));
     if (!label) {
       // A paragraph without a label, printed no deeper than an inciso, closes
