@@ -60,6 +60,7 @@ export class LineEndJoins {
   /** Whether the pair keeps its hyphen, or undefined when nothing settles it. */
   private settle(before: string, after: string, where: Where): boolean | undefined {
     const key = `${before}-${after}`.toLowerCase();
+    // shortcut: a word with a hyphen of its own gives one key for a break at either hyphen ("sub-ject-matter"); key on the break's place if a text ever needs both.
     const declared = this.declared.get(key);
     const withHyphen = this.printed.has(key);
     const without = this.printed.has(`${before}${after}`.toLowerCase());
@@ -76,7 +77,7 @@ export class LineEndJoins {
   problem(): { message: string; at?: PlaceInText } | undefined {
     const unsettled = [...this.unsettled.values()].map(
       ({ before, after, both, where }) =>
-        `"${before}-" / "${after}" (${where}): ${both ? `both "${before}${after}" and "${before}-${after}" are` : `neither "${before}${after}" nor "${before}-${after}" is`} printed whole elsewhere.`,
+        `"${before}-" / "${after}" (in the paragraph or heading name from ${where}): ${both ? `both "${before}${after}" and "${before}-${after}" are` : `neither "${before}${after}" nor "${before}-${after}" is`} printed whole elsewhere.`,
     );
     const unused = [...this.declared.keys()].filter((key) => !this.joined.has(key)).map((key) => `"${key}" is declared under lineEndHyphens, and no line of a paragraph or a heading's name breaks there.`);
     if (unsettled.length + unused.length === 0) return undefined;

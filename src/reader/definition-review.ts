@@ -450,7 +450,11 @@ function renderToCheck(report: BaseTextReport | undefined): string {
   return `<section class="to-check" id="to-check">
 ${fold(
   "To check against the PDF",
-  total === 0 ? "none" : `${counted(total, "place", "places")} where the tool changed or doubted what it read`,
+  total > 0
+    ? `${counted(total, "place", "places")} where the tool changed or doubted what it read`
+    : hyphens && hyphens.settled.length > 0
+      ? `${counted(hyphens.settled.length, "word", "words")} joined across a line's end, as the text prints them whole elsewhere`
+      : "none",
   lists.map(([heading, items]) => list(heading, items)).join("\n") + settled,
 )}
 </section>`;

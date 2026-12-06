@@ -72,8 +72,8 @@ test("a break whose two forms are both printed, or neither, is not settled: the 
   assert.equal(trial.failures.length, 1);
   const problem = trial.failures[0].problem;
   assert.match(problem, /2 words broken at a line's end are not settled by the text, all listed here/);
-  assert.match(problem, /"co-" \/ "propiedad" \(plazas, texto\.pdf page 1 line 2\): both "copropiedad" and "co-propiedad" are printed whole elsewhere\./);
-  assert.match(problem, /"auto-" \/ "gestión" \(plazas, texto\.pdf page 1 line 2\): neither "autogestión" nor "auto-gestión" is printed whole elsewhere\./);
+  assert.match(problem, /"co-" \/ "propiedad" \(in the paragraph or heading name from plazas, texto\.pdf page 1 line 2\): both "copropiedad" and "co-propiedad" are printed whole elsewhere\./);
+  assert.match(problem, /"auto-" \/ "gestión" \(in the paragraph or heading name from plazas, texto\.pdf page 1 line 2\): neither "autogestión" nor "auto-gestión" is printed whole elsewhere\./);
 });
 
 test("declared pairs join as declared, over what the text prints, and a declared pair the text never breaks fails the build", async () => {
