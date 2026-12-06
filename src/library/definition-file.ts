@@ -380,7 +380,7 @@ function spacingFixOf(value: unknown, path: string): SpacingFix {
   const f = objectOf(value, path, ["page", "printed", "reads"]);
   return {
     page: wholeField(f, "page", path),
-    printed: textField(f, "printed", path),
+    printed: printedField(f, path),
     reads: textField(f, "reads", path),
   };
 }
@@ -389,17 +389,21 @@ function footnoteMarkerOf(value: unknown, path: string): FootnoteMarker {
   const f = objectOf(value, path, ["page", "printed", "marker"]);
   return {
     page: wholeField(f, "page", path),
-    printed: textField(f, "printed", path),
+    printed: printedField(f, path),
     marker: textField(f, "marker", path),
   };
 }
 
 function notAHeadingOf(value: unknown, path: string): NotAHeading {
   const n = objectOf(value, path, ["page", "printed"]);
-  const printed = textField(n, "printed", path);
-  // Empty words would be found everywhere on the page, and the search for them would never end.
-  if (printed === "") throw new Refusal(`"${fieldPath(path, "printed")}" is empty; give the words of the line as printed.`);
-  return { page: wholeField(n, "page", path), printed };
+  return { page: wholeField(n, "page", path), printed: printedField(n, path) };
+}
+
+/** The words a declaration finds on its page. Empty words would be found everywhere, and the search for them would never end. */
+function printedField(record: Record<string, unknown>, path: string): string {
+  const printed = textField(record, "printed", path);
+  if (printed === "") throw new Refusal(`"${fieldPath(path, "printed")}" is empty; give the words as printed.`);
+  return printed;
 }
 
 function emptyUnitOf(value: unknown, path: string): EmptyUnit {
