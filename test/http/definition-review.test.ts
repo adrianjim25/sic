@@ -11,7 +11,7 @@ import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
 import { signRegisterWithTestPassphrase, signWithTestPassphrase } from "../fixtures/passphrase.ts";
-import { textPdf } from "../fixtures/text-pdf.ts";
+import { positionedPdf, textPdf } from "../fixtures/text-pdf.ts";
 import { copyWithPlazasText, copyWithUnregisteredMercados, copyWithUnregisteredPlazas, PLAZAS_PAGES } from "../fixtures/trial.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { visibleText } from "./cards.ts";
@@ -346,4 +346,22 @@ test("a heading with no number is listed as printed, with no level or number bef
 
   assert.match(visibleText(sectionOf(html, "headings")), /TÍTULO PRELIMINAR page 1/);
   assert.doesNotMatch(visibleText(sectionOf(html, "headings")), /Título \./);
+});
+
+test("lines printed away from the declared positions are listed only where the definition reads positions (issue #195)", async (t) => {
+  const byPosition = await copyWithUnregisteredPlazas(
+    positionedPdf([[{ x: 150, text: "Artículo 1. Alcance." }, { x: 160, text: "Este Reglamento rige las plazas." }, { x: 255, text: "UNA LÍNEA CENTRADA" }]]),
+    {
+      definition: (d) => (d.paragraphs = { startsAt: "position", leftEdge: 150, tolerance: 2, headingNameIndent: 100, paragraphIndent: 10, indentStep: 20, laterLines: "at the left edge" }),
+    },
+  );
+  const tool = await startTool(byPosition);
+  t.after(() => tool.stop());
+  const listed = visibleText(sectionOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text(), "to-check"));
+  assert.match(listed, /Lines printed away from the usual positions[\s\S]*Page 1, line 3, 105 points from the left edge: UNA LÍNEA CENTRADA/);
+
+  const byColumns = await startTool(await copyWithUnregisteredPlazas());
+  t.after(() => byColumns.stop());
+  const notRead = visibleText(sectionOf(await (await fetch(new URL(REVIEW("plazas"), byColumns.url))).text(), "to-check"));
+  assert.doesNotMatch(notRead, /usual positions/, "no line was measured, so no list says none was off");
 });

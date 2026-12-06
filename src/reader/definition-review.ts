@@ -433,7 +433,10 @@ function renderToCheck(report: BaseTextReport | undefined): string {
     ["Provision numbers that skip or go down", (report?.numberSkips ?? []).map(({ after, number, goesDown }) => `${number} follows ${after}${goesDown ? ", going down" : ""}`)],
     ["Inciso labels that skip ahead", (report?.skippedLabels ?? []).map(({ number, label, follows }) => `${number} ${label} follows ${follows}`)],
     ["Inciso labels printed inside a line, read as text", (report?.labelsInsideLines ?? []).map(({ number, label }) => `${number}: ${label}`)],
-    ["Lines printed away from the usual positions, such as a centred line or a heading with no heading word", (report?.offPositions ?? []).map(({ page, line, words, fromLeftEdge }) => `Page ${page}, line ${line}, ${fromLeftEdge} points from the left edge: ${words}`)],
+    // Only where the definition reads where lines are printed: otherwise no line was measured.
+    ...(report?.extraction?.includes("-bbox-layout")
+      ? [["Lines printed away from the usual positions, such as a centred line or a heading with no heading word", (report.offPositions ?? []).map(({ page, line, words, fromLeftEdge }) => `Page ${page}, line ${line}, ${fromLeftEdge} points from the left edge: ${words}`)] as [string, string[]]]
+      : []),
   ];
   const total = lists.reduce((sum, [, items]) => sum + items.length, 0);
   return `<section class="to-check" id="to-check">
