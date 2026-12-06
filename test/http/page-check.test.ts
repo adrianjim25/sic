@@ -658,3 +658,19 @@ test("a saved \"does not match\" mark on a page OCR does not flag this time stil
   assert.equal((await pressOnPage(tool, "withdraw-mismatch", { pdf: sha256, page: "1" })).status, 303);
   assert.doesNotMatch((await reopenedPageCheck(tool)).section, /data-mismatched/);
 });
+
+test("a \"does not match\" press and an \"I have compared\" press sent together never leave a page both: the mark that blocks stands", async (t) => {
+  const tool = await startTool(await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule }));
+  t.after(() => tool.stop());
+  const pdf = shownPdf((await reopenedPageCheck(tool)).section);
+
+  const [mismatched, compared] = await Promise.all([pressOnPage(tool, "mismatched", { pdf, page: "2", note: "" }), pressOnPage(tool, "compared", { pdf, page: "2" })]);
+
+  assert.equal(mismatched.status, 303);
+  // Written first, the comparison is undone by the mark; written second, it is refused.
+  assert.ok([303, 409].includes(compared.status), String(compared.status));
+  const section = (await reopenedPageCheck(tool)).section;
+  assert.match(section, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
+  assert.doesNotMatch(section, /data-compared/);
+  assert.match(section, /Withdraw the mark on page 2/);
+});

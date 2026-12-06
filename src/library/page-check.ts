@@ -189,11 +189,16 @@ export class PageChecks {
     }
   }
 
-  /** Writes the marks as `change` leaves them, then holds them; each write waits for the one before, so the last to land holds every mark. */
-  async #saveMarks(check: Check, change: (marks: Pick<Check, "compared" | "earlier" | "mismatched">) => void): Promise<void> {
+  /**
+   * Writes the marks as `change` leaves them, then holds them; each write waits for the one before, so the last to land
+   * holds every mark. `change` sees the marks as the writes before it left them, and may refuse with why, writing nothing.
+   */
+  async #saveMarks(check: Check, change: (marks: Pick<Check, "compared" | "earlier" | "mismatched">) => string | void): Promise<{ kind: "marked" } | { kind: "refused"; why: string }> {
+    let refused: string | undefined;
     const save = async () => {
       const next = { compared: new Set(check.compared), earlier: new Set(check.earlier), mismatched: new Map(check.mismatched) };
-      change(next);
+      refused = change(next) ?? undefined;
+      if (refused !== undefined) return;
       // The earlier marks stay in the file, still to be kept.
       const compared = [...new Set([...next.compared, ...next.earlier])].sort((a, b) => a - b);
       const mismatched = [...next.mismatched].sort(([a], [b]) => a - b).map(([page, note]) => ({ page, note }));
@@ -204,6 +209,7 @@ export class PageChecks {
     };
     check.saving = check.saving.catch(() => undefined).then(save);
     await check.saving;
+    return refused === undefined ? { kind: "marked" } : { kind: "refused", why: refused };
   }
 
   /** The finished check of the base PDF with that fingerprint, or why a mark cannot be made on it. */
@@ -274,9 +280,11 @@ export class PageChecks {
   async markCompared(shortName: string, sha256: string, page: number): Promise<{ kind: "marked" } | { kind: "refused"; why: string }> {
     const finished = this.#finished(shortName, sha256, page);
     if ("kind" in finished) return finished;
-    if (finished.check.mismatched.has(page)) return { kind: "refused", why: `Page ${page} is marked as not matching. Withdraw that mark first.` };
-    await this.#saveMarks(finished.check, ({ compared }) => compared.add(page));
-    return { kind: "marked" };
+    // Asked inside the write, so a "does not match" saved just before is seen: a page is never both.
+    return this.#saveMarks(finished.check, ({ compared, mismatched }) => {
+      if (mismatched.has(page)) return `Page ${page} is marked as not matching. Withdraw that mark first.`;
+      compared.add(page);
+    });
   }
 
   /** Marks a flagged page as not matching, with the lawyer's note, and saves the mark, or says why it is not. The mark blocks signing until it is withdrawn. */
@@ -284,21 +292,20 @@ export class PageChecks {
     if ([...note].length > MISMATCH_NOTE_LIMIT) return { kind: "refused", why: `The note is longer than ${MISMATCH_NOTE_LIMIT} characters. Shorten it.` };
     const finished = this.#finished(shortName, sha256, page);
     if ("kind" in finished) return finished;
-    await this.#saveMarks(finished.check, ({ compared, earlier, mismatched }) => {
+    return this.#saveMarks(finished.check, ({ compared, earlier, mismatched }) => {
       compared.delete(page);
       earlier.delete(page);
       mismatched.set(page, note);
     });
-    return { kind: "marked" };
   }
 
   /** Withdraws the mark that a flagged page does not match, and saves that; the page is then to compare again. */
   async withdrawMismatch(shortName: string, sha256: string, page: number): Promise<{ kind: "marked" } | { kind: "refused"; why: string }> {
     const finished = this.#finished(shortName, sha256, page);
     if ("kind" in finished) return finished;
-    if (!finished.check.mismatched.has(page)) return { kind: "refused", why: `Page ${page} is not marked as not matching.` };
-    await this.#saveMarks(finished.check, ({ mismatched }) => mismatched.delete(page));
-    return { kind: "marked" };
+    return this.#saveMarks(finished.check, ({ mismatched }) => {
+      if (!mismatched.delete(page)) return `Page ${page} is not marked as not matching.`;
+    });
   }
 
   /** Counts the pages the saved marks say were compared, at the lawyer's press in this run of the tool, or says why it does not. */
