@@ -368,6 +368,7 @@ function formatCrossReferences(report: NonNullable<BaseTextReport["crossReferenc
 
 function linesTaken(rule: SetAsideRule): string {
   if (rule.line) return `\`${shown(rule.line)}\``;
+  if (rule.until) return `${rule.from ? `from \`${shown(rule.from)}\`` : "from the first line of its pages"} through \`${shown(rule.until)}\``;
   if (rule.from) return `from \`${shown(rule.from)}\` to the end of the page`;
   return "every line";
 }

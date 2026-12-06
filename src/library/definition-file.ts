@@ -371,9 +371,12 @@ function sequenceOf(value: unknown, path: string): IncisoSequence {
 
 function setAsideRulesOf(value: unknown, path: string, pieces: Pieces): SetAsideRule[] {
   return listOf(value, path, (v, at) => {
-    const r = objectOf(v, at, ["name", "pages", "line", "from"]);
+    const r = objectOf(v, at, ["name", "pages", "line", "from", "until"]);
     if (r.line !== undefined && r.from !== undefined) {
       throw new Refusal(`"${at}" gives both "line" and "from"; a rule gives at most one.`);
+    }
+    if (r.until !== undefined && (r.line !== undefined || (r.from === undefined && r.pages === undefined))) {
+      throw new Refusal(`"${fieldPath(at, "until")}" ends a range, which starts at "from" or at the first line of "pages"; give it with one of those and never with "line".`);
     }
     return {
       name: textField(r, "name", at),
@@ -386,6 +389,7 @@ function setAsideRulesOf(value: unknown, path: string, pieces: Pieces): SetAside
       }),
       ...optional(r, "line", at, (p, lineAt) => patternOf(p, lineAt, pieces)),
       ...optional(r, "from", at, (p, fromAt) => patternOf(p, fromAt, pieces)),
+      ...optional(r, "until", at, (p, untilAt) => patternOf(p, untilAt, pieces)),
     };
   });
 }

@@ -36,7 +36,7 @@
 //
 // Only pages whose words can be in the Library are asked of the lawyer (issue
 // #195, slice A). A page an exclusion rule sets aside whole (it names the page
-// and neither a line nor a "from") serves nothing, so a flag on it is shown
+// and none of a line, a "from" or an "until") serves nothing, so a flag on it is shown
 // apart and neither needs a mark nor blocks signing. OCR still reads it, and
 // the flags still depend only on the bytes; which pages are set aside whole is
 // asked of the definition each time the state is read, because the check is
@@ -94,9 +94,9 @@ export interface PagesSetAsideWhole {
   last: number;
 }
 
-/** The pages each exclusion rule with pages and neither `line` nor `from` sets aside whole, from a build's report of its rules. */
+/** The pages each exclusion rule with pages and none of `line`, `from` or `until` sets aside whole, from a build's report of its rules. */
 export function pagesSetAsideWhole(setAside: readonly { kind: SetAsideKind; rule: SetAsideRule }[]): PagesSetAsideWhole[] {
-  return setAside.flatMap(({ kind, rule }) => (kind === "exclusion" && rule.pages && !rule.line && !rule.from ? [{ rule: rule.name, ...rule.pages }] : []));
+  return setAside.flatMap(({ kind, rule }) => (kind === "exclusion" && rule.pages && !rule.line && !rule.from && !rule.until ? [{ rule: rule.name, ...rule.pages }] : []));
 }
 
 /** The longest note the lawyer may give with a page marked as not matching, in characters. */

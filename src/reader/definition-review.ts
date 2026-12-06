@@ -241,7 +241,7 @@ function renderSetAside(report: BaseTextReport | undefined): string {
   const groups = rules.map(
     ({ kind, rule, taken }) => `<article class="rule" data-rule="${escapeHtml(rule.name)}">
 <h3>${escapeHtml(rule.name)}</h3>
-<p class="label">${escapeHtml(kind)}, ${rule.pages ? `pages ${rule.pages.first}–${rule.pages.last}` : "every page"}; ${taken.length === 1 ? "1 line" : `${taken.length} lines`} with words taken</p>
+<p class="label">${escapeHtml(kind)}, ${rule.pages ? `pages ${rule.pages.first}–${rule.pages.last}` : "every page"}${rule.until ? `, ${rule.from ? `from the line matching <code>${escapeHtml(rule.from.source)}</code>` : "from the first line of its pages"} through the line matching <code>${escapeHtml(rule.until.source)}</code>` : ""}; ${taken.length === 1 ? "1 line" : `${taken.length} lines`} with words taken</p>
 ${taken.length === 0 ? "" : `<ul class="lines">\n${taken.map(({ page, line, words }) => `<li>Page ${page}, line ${line}: <q>${escapeHtml(words)}</q></li>`).join("\n")}\n</ul>`}
 </article>`,
   );
