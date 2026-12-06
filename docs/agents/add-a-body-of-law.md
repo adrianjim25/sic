@@ -58,6 +58,8 @@ pdftotext -layout -enc UTF-8 library/sources/<short name>/<base PDF> -
 
 This is the reading the split works from: each page ends with a form feed, and the lines and their indentation are as the build will see them. Read every page, not a sample: the table of contents, the running headers and page numbers, the footnotes, the compiler's notes, the front matter, and how headings, provisions and incisos are printed. Keep the output out of the Library and the repository.
 
+Then find every heading in it, before you write anything. For each heading word (the provision's, such as "Artículo" or "SEC.", and each level of structure's, such as "LIBRO", "TÍTULO", "CAPÍTULO"), search the whole reading **with and without accents and in any case**: "TITULO" and "SECCION" are printed for "TÍTULO" and "SECCIÓN" in real PDFs. Note every way a heading is printed: each word, each separator (". —", " —", "—"), whether a name ever follows its separator with no space ("Artículo 1298. —Términos."), headings with no number ("TÍTULO PRELIMINAR", "DISPOSICIONES FINALES"), names printed over several lines or after a blank line, and units that come before the levels above them. Count the headings of each level; step 4 compares your counts with the trial build's.
+
 If the reading has no text (blank pages, or only page numbers), the PDF is a scan. Stop and tell the lawyer: scanned PDFs are not supported, and the trial build refuses them.
 
 ### 3. Write the definition
@@ -68,6 +70,9 @@ Write `library/bodies/<short name>/definition.json`. It is data, never a program
 - Patterns are strings. The build compiles them with its own flags; give none. A piece used in several patterns goes once in `patternPieces` and is used as `{{NAME}}`.
 - Any object may carry a `note` for the people who read the file. Use notes to say why a rule is there and which page it comes from.
 - Set-aside rules (`exclusions`, `compilersNotes`, `frontMatter`) each have a `name` that says exactly what the rule takes ("Running header", "Table of contents"), and the narrowest `pages`, `line` or `from` that takes it.
+- Headings (`provision`, `structure`): describe every way step 2 found them printed. `word` and `separator` may each be a list ("SEC." and "SECTION"; ". —" and " —"); separators are tried longest first, and a list never holds an empty one. `spaceBeforeName: "optional"` lets a name follow its separator with no space; leave it out unless the PDF needs it. On a level of structure, `unnumbered` lists whole lines that are its headings with no number, exactly as printed; `mayStandAlone: true` lets its headings come before any unit of the levels above (a preliminary title before the first book); `nameRunsOn: { "lines": N }` takes up to N lines after its heading, before the next heading, as its name, wherever they stand and across blank lines.
+- `notHeadings` lists lines that open like a heading and are text, each by its `page` and words `printed` on it, found once on the page, as a reference to another law's provision wrapped to a line's start. A declared line is never read as a heading. Never declare a real heading there to make the trial pass: describe it in the heading form instead.
+- `emptyUnits` lists the units of structure the law prints with no provision under them, as a reserved or repealed chapter, by `level` and `number` (for a unit with no number, its line as printed). Declare one only after reading that page.
 - `crossReferences`: every pattern has at least one example. **Copy every example phrase from the text, exactly as printed, with the provision it is in as the example's `note`** ("Regla 42.3"). Never invent or tidy an example. `names` gives what the phrase names, as written. A phrase that names another body of law gives that name in `body`, exactly as printed ("Procedimiento Civil de 1979").
 - `measureTitles` may give the words a measure's title on the legislature's site names the body of law by, for the amendment watch, where titles name it more loosely than `title` and `citedAs`.
 
@@ -78,6 +83,8 @@ npm run trial -- <short name>
 ```
 
 It runs the Library build's own split and checks for that one body of law, without its amendment register, and serves nothing. It ends with `Trial build of <short name>: passed.` or with each failure and, where it is at one place, its page and line. Its full report is in `library/trial/<short name>.md`: the build's report (how the text was read, each rule that set lines aside and how many lines it took), the cross-references found and every heading found with its pages.
+
+The trial build fails on every line that opens like a heading and was not read as one, and on every unit of structure with no provision under it, all at once, each with its page and line: a passing trial build means no heading went missing. Correct every one of them in the definition before you run it again. Then compare the counts under "Headings found" in its report with your counts from step 2; they must be the same. Read the report's "To check against the PDF" list too: references wrapped to a line's start, numbers that skip or go down, and inciso labels printed inside a line.
 
 Correct the definition and run it again until it passes. Fix a failure only by changing the definition. If the only way to pass would be to change any other file, stop and tell the lawyer (see below).
 
@@ -98,8 +105,9 @@ Write `library/sources/<short name>/README.md` beside the base PDF, saying what 
 Record the two files in the Library's own history (see "Before you start"). In your report to the lawyer, say:
 
 - the trial build's result, with the number of headings found and the counts of lines each set-aside rule took;
-- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Needs you" on `/review` while it is waiting to be turned on, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it, and runs the page check, which reads every page with OCR and flags each one the lawyer must compare by eye (it needs Tesseract and its data in the base text's language, Spanish or English; see the README). Name the rules and pages you are least sure of;
-- any feature of the PDF the definition could not describe, with its page.
+- what to look at on the review page: it is at `/definition-review/<short name>` in the Reader (`npm start`, then open the address it prints), listed under "Needs you" on `/review` while it is waiting to be turned on, as for every new body of law. It shows every heading beside its PDF page and every line set aside, in full, under the rule that took it, and runs the page check, which reads every page with OCR and flags each one the lawyer must compare by eye (it needs Tesseract and its data in the base text's language, Spanish or English; see the README). Name the rules you are least sure of;
+- whether you reused a definition, or part of one, from anywhere (an earlier definition of the same PDF, another body of law, the tool's history), and from where;
+- each limit of the tool you met, put as a decision (see "When to stop and tell the lawyer").
 
 The lawyer reviews the definition there and signs, once: a base PDF not signed yet is signed with the register, by the same passphrase entry. You sign nothing.
 
@@ -109,7 +117,7 @@ Stop, change nothing more, and tell the lawyer when:
 
 - the base PDF's signature does not verify (step 1);
 - the PDF has no text (step 2);
-- the PDF has a feature a definition cannot describe: name the feature and its page;
+- the PDF has a feature a definition cannot describe. Do not stop at the first one: go through the whole PDF and find every such feature, then report them all at once, each with its page. Put each to the lawyer as a decision, never as a page to look at: what the tool cannot do; what the lawyer would be signing if they sign anyway (for example, "Article 1819's text is served as part of its title"); and the choices, which are to sign knowing it, not to sign, or to ask for a change to the tool;
 - passing the trial build, or anything else in this recipe, would need a change to any file other than the body of law's `definition.json` and the source's README.
 
 ## What comes next
