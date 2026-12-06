@@ -125,7 +125,11 @@ test('"Regla 4.5" never reads as Regla 4, even with a short separator and the na
   const trial = await code(
     ["Regla 4. Alcance.", "", "Texto uno.", "", "Regla 4.5 dispone otra cosa.", "", "Regla 5. Horario.", "", "Texto dos."],
     [],
-    (definition) => (definition.provision = { word: "Regla", number: "\\d+", separator: [". —", "."], spaceBeforeName: "optional" }),
+    (definition) => {
+      definition.provision = { word: "Regla", number: "\\d+", separator: [". —", "."], spaceBeforeName: "optional" };
+      // Undeclared, it fails as a heading of a Regla 4.5 that is not found, never as one of Regla 4.
+      definition.notHeadings = [{ page: 1, printed: "Regla 4.5" }];
+    },
   );
 
   assert.deepEqual(trial.failures, []);
@@ -133,7 +137,12 @@ test('"Regla 4.5" never reads as Regla 4, even with a short separator and the na
     ["4", "Alcance."],
     ["5", "Horario."],
   ]);
-  assert.deepEqual(trial.report?.wrappedReferences, [{ page: 1, line: 5, words: "Regla 4.5 dispone otra cosa." }]);
+  assert.deepEqual(trial.report?.notHeadings, [{ page: 1, line: 5, words: "Regla 4.5 dispone otra cosa." }]);
+
+  const undeclared = await code(["Regla 4. Alcance.", "", "Texto uno.", "", "Regla 4.5 dispone otra cosa.", "", "Regla 5. Horario.", "", "Texto dos."], [], (definition) => {
+    definition.provision = { word: "Regla", number: "\\d+", separator: [". —", "."], spaceBeforeName: "optional" };
+  });
+  assert.match(undeclared.failures[0]?.problem ?? "", /heading of Regla 4\.5, which is not among the provisions found/);
 });
 
 test("a separator that begins with a letter, as an ordinal's ending, still follows the number", async () => {

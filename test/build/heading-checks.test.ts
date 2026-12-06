@@ -146,3 +146,13 @@ test("a heading in an ordinal form, read as text because the line before it ends
   });
   assert.deepEqual(glued.failures.map((f) => f.at), [{ page: 1, line: 5 }]);
 });
+
+test("a heading whose number goes on past the number form, as \"1.1\" or \"1-A\" where the form reads \"1\", fails though provision 1 is found", async () => {
+  for (const missing of ["Artículo 1.1. Horario.", "Artículo 1-A. Horario.", "Artículo 1A. Horario."]) {
+    const trial = await plazas(["Artículo 1. Alcance.", "", "Texto uno.", "", missing, "", "Texto uno uno.", "", "Artículo 2. Fiestas.", "", "Texto dos."]);
+
+    assert.equal(trial.passed, false, missing);
+    assert.deepEqual(trial.failures.map((f) => f.at), [{ page: 1, line: 5 }], missing);
+    assert.match(trial.failures[0].problem, /which is not among the provisions found/, missing);
+  }
+});

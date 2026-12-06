@@ -1393,9 +1393,10 @@ type HeadingRead = { unit: StructureUnit; depth: number; page: number; at: Place
 /** How a line opens like a heading: with a structure level's word, or with the provision's word and a number. */
 type Opening = { level: string } | { number: string };
 
-// After a number in a line that opens like a heading, no letter or digit: "103A" is not 103. A letter may follow
-// where it begins one of the form's separators, as "ro." in "1ro.".
-const NUMBER_ENDS = "(?![\\p{L}\\p{N}])";
+// What a line that opens like a heading prints after the part of its number the form reads: letters or digits joined
+// to it, a "." joined to a digit, or a "-" joined to a letter or digit. "103A", "103.1" and "103-1" are not 103 but
+// numbers of their own; in "2.Horario" the "." is a separator.
+const NUMBER_GOES_ON = "[\\p{L}\\p{N}]*(?:\\.\\p{N}[\\p{L}\\p{N}]*|-[\\p{L}\\p{N}]+)*";
 
 /** Text with its accents taken off: "e" for "é". */
 function withoutAccents(text: string): string {
@@ -1413,8 +1414,9 @@ function openingTest(definition: BodyOfLawDefinition): (words: string) => Openin
   const levels = definition.structure.map((level) => ({ name: level.name, words: level.words.map(withoutAccents) }));
   const provisionWords = definition.provision.words.map((word) => withoutAccents(word).toLowerCase());
   const ordinal = definition.provision.separators.filter((separator) => /^\p{L}/u.test(separator)).map(escapeRegExp);
-  const ends = ordinal.length === 0 ? NUMBER_ENDS : `(?:(?=${ordinal.join("|")})|${NUMBER_ENDS})`;
-  const number = new RegExp(`^\\s+(?<number>${definition.provision.number.source})${ends}`, "u");
+  // A letter that begins one of the form's separators, as "ro." in "1ro.", ends the number.
+  const rest = ordinal.length === 0 ? NUMBER_GOES_ON : `(?:(?=${ordinal.join("|")})|${NUMBER_GOES_ON})`;
+  const number = new RegExp(`^\\s+(?<number>${definition.provision.number.source})(?<rest>${rest})`, "u");
   return (words) => {
     const folded = withoutAccents(words);
     for (const level of levels) {
@@ -1422,8 +1424,9 @@ function openingTest(definition: BodyOfLawDefinition): (words: string) => Openin
     }
     for (const word of provisionWords) {
       if (folded.slice(0, word.length).toLowerCase() !== word) continue;
-      const found = number.exec(folded.slice(word.length))?.groups?.number;
-      if (found !== undefined) return { number: found };
+      // The whole number as printed, so "1.1" is never taken for a provision 1 that is found.
+      const groups = number.exec(folded.slice(word.length))?.groups;
+      if (groups?.number !== undefined) return { number: groups.number + (groups.rest ?? "") };
     }
     return undefined;
   };
