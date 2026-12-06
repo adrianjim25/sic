@@ -635,3 +635,26 @@ test("a saved \"does not match\" mark blocks signing at once after a restart, wi
   assert.doesNotMatch(fresh, /data-mismatched/);
   assert.match(visibleText(fresh), /1 flagged page is still to be compared\./);
 });
+
+test("a saved \"does not match\" mark on a page OCR does not flag this time still blocks, is shown with its mark, and can be withdrawn; one on a page the PDF does not have names nothing", async (t) => {
+  // Page 1 is not flagged; the file says the lawyer marked it as not matching, as after a run where OCR timed out on it.
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const sha256 = createHash("sha256").update(await readFile(join(library, "bodies", "plazas", "texto.pdf"))).digest("hex");
+  await mkdir(join(library, ".page-marks"));
+  await writeFile(join(library, ".page-marks", `${sha256}.json`), JSON.stringify({ sha256, compared: [], mismatched: [{ page: 1, note: "falta una línea" }, { page: 9, note: "" }] }));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const { section } = await reopenedPageCheck(tool);
+
+  assert.match(section, /<article\b[^>]*data-page="1"[^>]*data-mismatched/);
+  assert.match(visibleText(section), /The page check did not flag this page this time\. It is shown because you marked it as not matching\./);
+  assert.match(visibleText(section), /You marked page 1 as not matching\. The register cannot be signed/);
+  assert.doesNotMatch(section, /data-page="9"/);
+  const refused = await signOnPage(tool);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /You marked page 1 as not matching\. The register cannot be signed while a page is marked so\./);
+
+  assert.equal((await pressOnPage(tool, "withdraw-mismatch", { pdf: sha256, page: "1" })).status, 303);
+  assert.doesNotMatch((await reopenedPageCheck(tool)).section, /data-mismatched/);
+});

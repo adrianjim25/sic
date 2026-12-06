@@ -383,9 +383,16 @@ export class PageChecks {
     void Promise.all(Array.from({ length: workers }, worker)).then(
       () => {
         if (!stillHeld()) return;
+        // A page the lawyer marked as not matching stays so though OCR does not flag it this time (a page that timed out
+        // before, or another Tesseract): it is shown with its mark, to be withdrawn by the lawyer. A page these bytes do
+        // not have names nothing.
+        for (const page of check.mismatched.keys()) {
+          if (page > pages) check.mismatched.delete(page);
+          else if (!flagged.some((flaggedPage) => flaggedPage.page === page)) {
+            flagged.push({ page, reading: readings[page - 1] ?? "", machineRead: [], whole: "The page check did not flag this page this time. It is shown because you marked it as not matching." });
+          }
+        }
         check.state = { kind: "finished", pages, flagged: flagged.sort((a, b) => a.page - b.page) };
-        // A saved mark on a page that is not flagged names nothing on these bytes.
-        for (const page of check.mismatched.keys()) if (!flagged.some((flaggedPage) => flaggedPage.page === page)) check.mismatched.delete(page);
       },
       (error: unknown) => {
         if (stillHeld()) check.state = { kind: "cannot run", problem: `OCR could not read a page of the base PDF: ${error instanceof Error ? error.message : error}` };
