@@ -28,6 +28,7 @@ import { DEFINITION_FILE, readDefinition } from "./definition-file.ts";
 import { readVerificationKey } from "./keys.ts";
 import type { Language, RegisterContents } from "./register.ts";
 import { checkBaseTextNamed, checkRegister, readRegisterDraft, registerFileHeld, readThroughHistory, registerToSign, shownFingerprintOf } from "./register.ts";
+import { pagesSetAsideWhole, type PagesSetAsideWhole } from "./page-check.ts";
 import { pagesOf } from "./review.ts";
 import { checkSignedBaseText, hasSignatureFile, sha256Of } from "./signed-base-text.ts";
 import type { TrialBuild } from "./trial.ts";
@@ -167,13 +168,14 @@ export interface ShownForSigning {
  * signed names the fingerprints of exactly the bytes that trial build read,
  * whatever is on disk by the time the signature is written. Whether the page
  * check has finished, and every flagged page is compared, is the caller's to
- * check: it holds the page checks.
+ * check: it holds the page checks. It is given the pages that trial build sets
+ * aside whole, which the page check asks nothing of (issue #195).
  */
 export async function registerToSignFromReview(
   libraryDir: string,
   shortName: string,
   shown: ShownForSigning,
-): Promise<{ kind: "to sign"; register: RegisterContents; isPdf: boolean; unsignedPdf?: string } | { kind: "not offered" } | { kind: "refused"; why: string }> {
+): Promise<{ kind: "to sign"; register: RegisterContents; isPdf: boolean; setAsideWhole: PagesSetAsideWhole[]; unsignedPdf?: string } | { kind: "not offered" } | { kind: "refused"; why: string }> {
   const read = await readForDefinitionReview(libraryDir, shortName);
   if (read.kind === "not offered") return read;
   const { review } = read;
@@ -192,11 +194,13 @@ export async function registerToSignFromReview(
     return { kind: "refused", why: "The amendment register has changed since the review page showed it. Open the review page again and read it before signing." };
   }
   const register = { ...toSign.register, definition: { file: DEFINITION_FILE, sha256: review.definitionSha256 } };
-  if (review.baseText.signedOn !== undefined) return { kind: "to sign", register, isPdf: review.baseText.isPdf };
+  // The pages this very trial build sets aside whole, which the page check asks nothing of (issue #195).
+  const setAsideWhole = pagesSetAsideWhole(review.trial.report?.setAside ?? []);
+  if (review.baseText.signedOn !== undefined) return { kind: "to sign", register, isPdf: review.baseText.isPdf, setAsideWhole };
   // A base PDF with no signature yet is signed first, by the fingerprint the page showed (issue #192).
   const unsignedPdf = review.trial.report?.pdf?.path;
   if (unsignedPdf === undefined) return { kind: "refused", why: "The base text is not a PDF and is not signed. Sign it at the terminal with npm run passphrase -- sign, then open the review page again." };
-  return { kind: "to sign", register, isPdf: true, unsignedPdf };
+  return { kind: "to sign", register, isPdf: true, setAsideWhole, unsignedPdf };
 }
 
 /**

@@ -474,3 +474,65 @@ test("a body of law turned on whose register was edited since it was signed is n
   assert.doesNotMatch(inbox, /type your passphrase once/);
   assert.match(inbox, /Its PDF is not signed yet\. Replacing the base PDF of a body of law in force is not supported yet: put back the PDF it was signed with\./);
 });
+
+test("the pages set aside whole are those of the trial build run for signing: a page the definition stops setting aside after the page was shown must be compared first (issue #195)", async (t) => {
+  // Page 2 is a table of contents drawn as a picture, which the page check flags, set aside whole by the definition.
+  const pages: DrawnLine[][] = [
+    ["Artículo 1. Alcance.", "Este Reglamento rige las plazas de Villa Inventada."],
+    [{ image: "Índice. Artículo 1, Alcance. Artículo 2, Horario." }],
+    ["Artículo 2. Horario.", "Las plazas abren a las seis de la mañana."],
+  ];
+  const contents = (definition: Record<string, unknown>) => {
+    definition.exclusions = [{ name: "Table of contents", pages: { first: 2, last: 2 } }];
+  };
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(pages), { definition: contents });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  await openUntilChecked(tool);
+  // Opened again once the check has finished, as the page's script does.
+  const shown = await (await fetch(new URL(REVIEW, tool.url))).text();
+  assert.match(visibleText(pageCheckOf(shown)), /Page check: finished\. 3 pages read; 1 flagged, none to compare\./);
+
+  // The definition stops setting page 2 aside after the page was shown.
+  const definitionFile = join(library, "bodies", "plazas", "definition.json");
+  await changeDefinition(definitionFile, (definition) => {
+    definition.exclusions = [];
+  });
+  const refused = await sign(tool, signingForm(shown), TEST_PASSPHRASE);
+
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /Flagged page 2 is still to be compared\..* Nothing was signed\./);
+  assert.equal(await registerOf(library), undefined);
+
+  // Set aside whole again, it asks nothing, and the same form signs.
+  await changeDefinition(definitionFile, contents);
+  assert.equal((await sign(tool, signingForm(shown), TEST_PASSPHRASE)).status, 200);
+  assert.equal((await registerOf(library))?.number, 1);
+});
+
+test("a \"does not match\" mark pressed while a signing is under way waits for it to end: no mark is answered as saved while the register is still being signed (issue #195)", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWithScan()));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { section } = await openUntilChecked(tool);
+  const pdf = /name="pdf" value="([0-9a-f]{64})"/.exec(section)?.[1] ?? "";
+  const press = (action: string, body: string) => fetch(new URL(`${REVIEW}/page-check/${action}`, tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body, redirect: "manual" });
+  assert.equal((await press("compared", `pdf=${pdf}&page=2`)).status, 303);
+  const form = signingForm(await (await fetch(new URL(REVIEW, tool.url))).text());
+
+  const answered: string[] = [];
+  const signing = sign(tool, form, TEST_PASSPHRASE).then((answer) => (answered.push("signing"), answer));
+  // A press every tenth of a second over the first second, so some land while the passphrase is being checked.
+  const marking = Array.from({ length: 10 }, (_, i) =>
+    new Promise((resolve) => setTimeout(resolve, 100 * (i + 1))).then(() => press("mismatched", `pdf=${pdf}&page=2&note=`)).then((answer) => (answered.push("mark"), answer)),
+  );
+  const [signed, ...marked] = await Promise.all([signing, ...marking]);
+
+  assert.deepEqual(marked.map(({ status }) => status), Array(10).fill(303));
+  if (signed.status === 200) {
+    assert.equal(answered[0], "signing", "every mark was saved only once the signing had ended");
+  } else {
+    assert.match(visibleText(await signed.text()), /You marked page 2 as not matching\./);
+    assert.equal(await registerOf(library), undefined);
+  }
+});

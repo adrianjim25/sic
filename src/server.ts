@@ -57,7 +57,7 @@ import { checkSignedBaseText, sha256Of, signatureFileOf, signBaseText } from "./
 import { basePdfPage, readForDefinitionReview, registerToSignFromReview, verifiedBasePdf } from "./library/definition-review.ts";
 import { signRegister } from "./library/register.ts";
 import { access } from "node:fs/promises";
-import { PageChecks, passageMatching, ScanReadings } from "./library/page-check.ts";
+import { PageChecks, pagesSetAsideWhole, passageMatching, ScanReadings } from "./library/page-check.ts";
 import { definitionReviewPathOf, flaggedPageAnchorOf, renderDefinitionReviewPage, renderPageCheck, renderSigningAnswer, type PageCheckOnPage } from "./reader/definition-review.ts";
 import type { AmendmentWatch } from "./library/amendment-watch.ts";
 import { heldAt, heldWithIdentity, numberingFingerprintOf, openedBy, registersOf, statusOf, type Held, type ProvisionLink } from "./library/served.ts";
@@ -121,6 +121,9 @@ interface Shared {
   /** Builds the Library again and serves the result; resolves to the new build, or undefined when none could be made. */
   rebuild: () => Promise<LibraryBuild | undefined>;
 }
+
+/** What a press on a flagged page of the page check does (issues #89, #195). */
+type PageMark = "compared" | "keep-earlier" | "mismatched" | "withdraw-mismatch";
 
 type Answer = (request: IncomingMessage, response: ServerResponse) => void;
 
@@ -248,8 +251,8 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
     const target = targetOf(request.url);
     const approving = target === undefined ? undefined : /^\/review\/([^/]+)\/([^/]+)\/approve$/.exec(target.pathname);
     if (approving) return onlyByPost(request, response, () => approve(request, response, { shortName: approving[1], name: approving[2] }));
-    const markingPage = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/page-check\/(compared|keep-earlier)$/.exec(target.pathname);
-    if (markingPage) return onlyByPost(request, response, () => markPageCompared(request, response, markingPage[1], markingPage[2] === "keep-earlier"));
+    const markingPage = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/page-check\/(compared|keep-earlier|mismatched|withdraw-mismatch)$/.exec(target.pathname);
+    if (markingPage) return onlyByPost(request, response, () => markPage(request, response, markingPage[1], markingPage[2] as PageMark));
     const signing = target === undefined ? undefined : /^\/definition-review\/([^/]+)\/sign$/.exec(target.pathname);
     if (signing) return onlyByPost(request, response, () => signOnReviewPage(request, response, signing[1]));
     const adding = target === undefined ? undefined : /^\/additions\/(also-read\/add|also-read\/edit|also-read\/remove|note\/add|note\/edit|note\/remove|compared|pinned\/add|reading\/dismiss)$/.exec(target.pathname);
@@ -444,7 +447,8 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       if (pdf.kind === "none") pageCheck = { kind: "none", why: `The page check cannot read the base PDF. ${pdf.why}` };
       else {
         await pageChecks.open(shortName, { file: baseText.file, sha256: baseText.sha256, bytes: pdf.bytes, language: baseText.language });
-        const state = pageChecks.stateOf(shortName, baseText.sha256);
+        // Which pages are set aside whole is asked of the definition the trial build read now: the check outlives a change to it (issue #195).
+        const state = pageChecks.stateOf(shortName, baseText.sha256, pagesSetAsideWhole(read.review.trial.report?.setAside ?? []));
         // Another opening of the page may have started the check of a newer base PDF meanwhile.
         pageCheck = state ? { kind: "state", state } : { kind: "none", why: "The base PDF changed while this page was being opened. Open the review page again." };
       }
@@ -452,9 +456,10 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
     send(response, 200, "text/html; charset=utf-8", renderDefinitionReviewPage(read.review, pageCheck, registers, masthead, bodyStanding(await bodyAsServed(libraryDir, build, shortName))));
   };
 
-  // The page check's section alone, for the review page's script to follow it while it runs. It starts nothing.
+  // The page check's section alone, for the review page's script to follow it while it runs. It starts nothing, and runs no
+  // trial build, so a finished check is shown with no page set aside whole: the script opens the whole page again then.
   const showPageCheckProgress = async (response: ServerResponse, shortName: string, sha256: string) => {
-    const state = pageChecks.stateOf(shortName, sha256);
+    const state = pageChecks.stateOf(shortName, sha256, []);
     if (!state) return send(response, 404, "text/plain; charset=utf-8", "No page check of that base PDF is held. Open the review page again.\n");
     send(response, 200, "text/html; charset=utf-8", renderPageCheck(shortName, { sha256, isPdf: true }, { kind: "state", state }));
   };
@@ -499,26 +504,34 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
   };
 
   /**
-   * Marks a page the page check flagged as compared, for the base PDF the
-   * review page showed (issue #89). The mark is held in memory only, and
-   * returns the lawyer to that page on the review page.
+   * Marks a page the page check flagged as compared, or as not matching with
+   * the lawyer's note, or withdraws that, for the base PDF the review page
+   * showed (issues #89, #195); or keeps the marks made before the tool last
+   * started. Returns the lawyer to that page on the review page.
    */
-  const markPageCompared = async (request: IncomingMessage, response: ServerResponse, shortName: string, keepEarlier: boolean) => {
+  const markPage = async (request: IncomingMessage, response: ServerResponse, shortName: string, mark: PageMark) => {
     try {
       const form = await readerFormOf(request, response, { what: "mark", from: "the review page's form", nothing: "No page was marked." }, (status, message) => send(response, status, "text/plain; charset=utf-8", `${message}\n`));
       if (form === undefined) return;
-      if (keepEarlier) {
+      if (mark === "keep-earlier") {
         // The marks read back from the file count only from this press, made by the lawyer in this run of the tool.
         const kept = pageChecks.keepEarlier(shortName, form.get("pdf") ?? "");
         if (kept.kind === "refused") return send(response, 409, "text/plain; charset=utf-8", `${kept.why} No page was marked.\n`);
         return response.writeHead(303, { location: `${definitionReviewPathOf(shortName)}#page-check`, "cache-control": "no-store" }).end();
       }
       const page = Number(form.get("page") ?? "");
-      const outcome = Number.isInteger(page) ? await pageChecks.markCompared(shortName, form.get("pdf") ?? "", page) : { kind: "refused" as const, why: "The form named no page." };
+      const pdf = form.get("pdf") ?? "";
+      const outcome = !Number.isInteger(page)
+        ? { kind: "refused" as const, why: "The form named no page." }
+        : mark === "compared"
+          ? await pageChecks.markCompared(shortName, pdf, page)
+          : mark === "mismatched"
+            ? await pageChecks.markMismatched(shortName, pdf, page, (form.get("note") ?? "").trim())
+            : await pageChecks.withdrawMismatch(shortName, pdf, page);
       if (outcome.kind === "refused") return send(response, 409, "text/plain; charset=utf-8", `${outcome.why} No page was marked.\n`);
       response.writeHead(303, { location: `${definitionReviewPathOf(shortName)}#${flaggedPageAnchorOf(page)}`, "cache-control": "no-store" }).end();
     } catch (error) {
-      console.error(`Marking a page of ${shortName} as compared failed: ${error instanceof Error ? error.message : error}`);
+      console.error(`Marking a page of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
       if (!response.headersSent) send(response, 500, "text/plain; charset=utf-8", "The page could not be marked.\n");
       else response.destroy();
     }
@@ -543,52 +556,59 @@ async function answererOf(libraryDir: string, { build, additions, suggestions }:
       const form = await readerFormOf(request, response, { what: "signing", from: "the review page's form", nothing: "Nothing was signed." }, (status, message) => send(response, status, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message }, registers, masthead)));
       if (form === undefined) return;
       const shown = { baseText: form.get("pdf") ?? "", register: form.get("register") ?? "" };
-      // A page check held for the base PDF shown is asked first, as it answers at once; the trial build takes longer.
-      const checkHeld = pageChecks.stateOf(shortName, shown.baseText) !== undefined;
-      const early = checkHeld ? pageChecks.refusalToSign(shortName, shown.baseText) : undefined;
+      // A page check held for the base PDF shown is asked first, as it answers at once; the trial build takes longer. Until
+      // that build says which pages are set aside whole, every page is taken as one, so only what no definition changes refuses here.
+      const checkHeld = pageChecks.stateOf(shortName, shown.baseText, []) !== undefined;
+      const early = checkHeld ? pageChecks.refusalToSign(shortName, shown.baseText, [{ rule: "", first: 1, last: Number.MAX_SAFE_INTEGER }]) : undefined;
       if (early !== undefined) return refuse(409, early);
       const read = await registerToSignFromReview(libraryDir, shortName, shown);
       if (read.kind === "not offered") return send(response, 404, "text/plain; charset=utf-8", "No definition of that body of law is offered for review. Nothing was signed.\n");
       if (read.kind === "refused") return refuse(409, read.why);
       // A base text that is not a PDF has no pages to check.
-      const notChecked = read.isPdf ? pageChecks.refusalToSign(shortName, shown.baseText) : undefined;
-      if (notChecked !== undefined) return refuse(409, notChecked);
-      const passphrase = form.get("passphrase") ?? "";
-      if (passphrase === "") return refuse(400, "No passphrase was typed.");
-      // A base PDF not signed yet is signed first, by the fingerprint the page showed and the trial build read again (issue #192).
-      let pdfSignature: string | undefined;
-      if (read.unsignedPdf !== undefined) {
-        // The bytes are read once more just before signing, as "Sign as received" does, so a PDF changed since the trial build is not signed.
-        if (sha256Of(await readFile(read.unsignedPdf)) !== shown.baseText) return refuse(409, "The base PDF has changed since the review page showed it. Open the review page again and review it before signing.");
-        const pdf = await signBaseText(libraryDir, read.unsignedPdf, shown.baseText, passphrase);
-        if (pdf.kind === "refused") return refuse(403, pdf.reason);
-        pdfSignature = relative(libraryDir, pdf.path);
-      }
-      let outcome: Awaited<ReturnType<typeof signRegister>>;
-      try {
-        outcome = await signRegister(libraryDir, read.register, passphrase);
-      } catch (error) {
-        if (pdfSignature === undefined) throw error;
-        console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
-        outcome = { kind: "refused", reason: "Its file could not be written." };
-      }
-      if (outcome.kind === "refused") {
-        if (pdfSignature === undefined) return refuse(403, outcome.reason);
-        // The PDF's signature stays, and the review page then offers the register's signing alone.
+      // The pages set aside whole are those of the trial build run for this signing, never of the page as it was shown.
+      // The last check of the page check, and the signing, take their turn with the marks of that PDF: a "does not match"
+      // pressed meanwhile waits for the signing to end, and one pressed before it is seen here (issue #195).
+      const signNow = async () => {
+        const passphrase = form.get("passphrase") ?? "";
+        if (passphrase === "") return refuse(400, "No passphrase was typed.");
+        // A base PDF not signed yet is signed first, by the fingerprint the page showed and the trial build read again (issue #192).
+        let pdfSignature: string | undefined;
+        if (read.unsignedPdf !== undefined) {
+          // The bytes are read once more just before signing, as "Sign as received" does, so a PDF changed since the trial build is not signed.
+          if (sha256Of(await readFile(read.unsignedPdf)) !== shown.baseText) return refuse(409, "The base PDF has changed since the review page showed it. Open the review page again and review it before signing.");
+          const pdf = await signBaseText(libraryDir, read.unsignedPdf, shown.baseText, passphrase);
+          if (pdf.kind === "refused") return refuse(403, pdf.reason);
+          pdfSignature = relative(libraryDir, pdf.path);
+        }
+        let outcome: Awaited<ReturnType<typeof signRegister>>;
+        try {
+          outcome = await signRegister(libraryDir, read.register, passphrase);
+        } catch (error) {
+          if (pdfSignature === undefined) throw error;
+          console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);
+          outcome = { kind: "refused", reason: "Its file could not be written." };
+        }
+        if (outcome.kind === "refused") {
+          if (pdfSignature === undefined) return refuse(403, outcome.reason);
+          // The PDF's signature stays, and the review page then offers the register's signing alone.
+          const rebuilt = await rebuild();
+          const message = `The base PDF is signed, but the amendment register could not be signed, so nothing of it is served yet. ${outcome.reason} The PDF's signature stays: open the review page again to sign the register alone.`;
+          return send(response, 500, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message, details: [pdfSignature] }, rebuilt ? registersOf(rebuilt) : registers, rebuilt ? mastheadOf(rebuilt, undefined, "all") : masthead));
+        }
+        const title = masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName;
+        const signed = pdfSignature === undefined
+          ? `Signed amendment register no. ${read.register.number} of ${title}.`
+          : `Signed the base PDF and amendment register no. ${read.register.number} of ${title}.`;
+        const files = [...(pdfSignature === undefined ? [] : [pdfSignature]), relative(libraryDir, outcome.path)];
         const rebuilt = await rebuild();
-        const message = `The base PDF is signed, but the amendment register could not be signed, so nothing of it is served yet. ${outcome.reason} The PDF's signature stays: open the review page again to sign the register alone.`;
-        return send(response, 500, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: false, message, details: [pdfSignature] }, rebuilt ? registersOf(rebuilt) : registers, rebuilt ? mastheadOf(rebuilt, undefined, "all") : masthead));
-      }
-      const title = masthead.bodies.find((b) => b.shortName === shortName)?.title ?? shortName;
-      const signed = pdfSignature === undefined
-        ? `Signed amendment register no. ${read.register.number} of ${title}.`
-        : `Signed the base PDF and amendment register no. ${read.register.number} of ${title}.`;
-      const files = [...(pdfSignature === undefined ? [] : [pdfSignature]), relative(libraryDir, outcome.path)];
-      const rebuilt = await rebuild();
-      if (!rebuilt) return send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message: `${signed} ${NOT_BUILT}`, details: files }, registers, masthead));
-      const standing = bodyStanding(await bodyAsServed(libraryDir, rebuilt, shortName));
-      const message = `${signed} The Library was built again: ${standing.state}. ${standing.says}`;
-      send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message, details: [...files, ...standing.details] }, registersOf(rebuilt), mastheadOf(rebuilt, undefined, "all")));
+        if (!rebuilt) return send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message: `${signed} ${NOT_BUILT}`, details: files }, registers, masthead));
+        const standing = bodyStanding(await bodyAsServed(libraryDir, rebuilt, shortName));
+        const message = `${signed} The Library was built again: ${standing.state}. ${standing.says}`;
+        send(response, 200, "text/html; charset=utf-8", renderSigningAnswer(shortName, { signed: true, message, details: [...files, ...standing.details] }, registersOf(rebuilt), mastheadOf(rebuilt, undefined, "all")));
+      };
+      if (!read.isPdf) return await signNow();
+      const blocked = await pageChecks.signWhenClear(shortName, shown.baseText, read.setAsideWhole, signNow);
+      if (blocked !== undefined) return refuse(409, blocked);
     } catch (error) {
       // The message names what failed, never what was sent.
       console.error(`Signing the register of ${shortName} failed: ${error instanceof Error ? error.message : error}`);

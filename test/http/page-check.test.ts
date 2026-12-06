@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { createHash } from "node:crypto";
-import { access, chmod, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, cp, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -19,7 +19,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { drawnPdf, type DrawnLine } from "../fixtures/drawn-pdf.ts";
 import { signRegisterWithTestPassphrase, signWithTestPassphrase, TEST_PASSPHRASE } from "../fixtures/passphrase.ts";
 import { temporaryFolder } from "../fixtures/temporary-folder.ts";
-import { copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
+import { changeDefinition, copyWithUnregisteredPlazas } from "../fixtures/trial.ts";
 import { visibleText } from "./cards.ts";
 import { startTool, type RunningTool } from "./tool.ts";
 
@@ -448,3 +448,278 @@ for (const { missing, tesseract, says, english } of [
     assert.match(await reader.text(), /class="provision/);
   });
 }
+
+// Issue #195, slice A: the page check asks the lawyer to compare only pages whose words can be in the Library, and a
+// flagged page can be marked as not matching.
+
+/** Plazas over four pages: the scanned paragraph at the foot of Artículo 1's page, and page 2 a table of contents drawn as a picture. */
+function plazasWithContents(): DrawnLine[][] {
+  return [
+    [HEADER, "Artículo 1. Alcance.", "Este Reglamento rige las plazas de Villa Inventada.", "", SCANNED],
+    [HEADER, { image: "Índice. Artículo 1, Alcance. Artículo 2, Horario. Artículo 3, Fiestas." }],
+    [HEADER, "Artículo 2. Horario.", "Las plazas abren a las seis de la mañana."],
+    [HEADER, "Artículo 3. Fiestas.", "En días de fiesta las plazas cierran a la medianoche."],
+  ];
+}
+
+/** The contents page, set aside whole: an exclusion with pages and neither a line nor a "from". */
+const CONTENTS = { name: "Table of contents", pages: { first: 2, last: 2 } };
+
+/** The running header, and the rules given, set aside. */
+const headerAnd =
+  (exclusions: Record<string, unknown>[], frontMatter: Record<string, unknown>[] = []) =>
+  (definition: Record<string, unknown>) => {
+    definition.exclusions = [{ name: "Running header", line: "^Reglamento de Plazas$" }, ...exclusions];
+    definition.frontMatter = frontMatter;
+  };
+
+/** The fold of flagged pages set aside whole, or "" when the page check shows none. */
+function setAsideWholeOf(section: string): string {
+  return /<details class="set-aside-whole">[\s\S]*?<\/details>\s*<\/details>/.exec(section)?.[0] ?? "";
+}
+
+/** The page check once finished, as the review page shows it when opened again, as its script does: only that page's trial build says which pages are set aside whole. */
+async function reopenedPageCheck(tool: RunningTool): Promise<{ first: string; section: string }> {
+  const { first } = await finishedPageCheck(tool, "plazas");
+  return { first, section: pageCheckOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text()) };
+}
+
+/** Sends a form of the page check to `action`, as its button does, and gives the answer. */
+async function pressOnPage(tool: RunningTool, action: string, fields: Record<string, string>): Promise<Response> {
+  return fetch(new URL(`${REVIEW("plazas")}/page-check/${action}`, tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body: new URLSearchParams(fields).toString(), redirect: "manual" });
+}
+
+/** The base PDF's fingerprint, as the page check's forms send it. */
+function shownPdf(section: string): string {
+  const pdf = /name="pdf" value="([0-9a-f]{64})"/.exec(section)?.[1];
+  assert.ok(pdf, "the page check's forms name the base PDF");
+  return pdf;
+}
+
+test("a flagged page an exclusion rule sets aside whole is shown apart with its image, is not to compare, and signing is accepted once the other flagged pages are marked", async (t) => {
+  const tool = await startTool(await copyWithUnregisteredPlazas(await drawnPdf(plazasWithContents()), { definition: headerAnd([CONTENTS]) }));
+  t.after(() => tool.stop());
+
+  const { first, section } = await reopenedPageCheck(tool);
+
+  assert.match(visibleText(first), /Trial build Passed/);
+  assert.match(visibleText(section), /Page check: finished\. 4 pages read; 2 flagged, 1 to compare\./);
+  assert.deepEqual(flaggedPages(section).map(({ page }) => page), [1]);
+  assert.match(visibleText(section), /1 flagged page is still to be compared\./);
+  const apart = setAsideWholeOf(section);
+  assert.match(visibleText(apart), /1 flagged page is set aside whole by the definition, and not compared/);
+  assert.match(visibleText(apart), /Page 2 is set aside whole by “Table of contents”\. Nothing on it is served, so it is not compared\./);
+  assert.doesNotMatch(apart, /<form\b/, "a page set aside whole asks nothing of the lawyer");
+  const image = /<details class="set-aside-page" data-page="2">[\s\S]*?<img\b[^>]*src="([^"]*)"/.exec(apart)?.[1];
+  assert.ok(image, "the page set aside whole is shown");
+  assert.equal((await fetch(new URL(image.replace(/&amp;/g, "&"), tool.url))).headers.get("content-type"), "image/png");
+  const checklist = checklistOf(await (await fetch(new URL(REVIEW("plazas"), tool.url))).text());
+  assert.match(visibleText(checklist), /○ Pages to compare: 0 of 1 done\.\s+Page 1\s+○/);
+
+  const refused = await signOnPage(tool);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /Flagged page 1 is still to be compared\./);
+  assert.equal((await markCompared(tool, section, 1)).status, 303);
+  assert.equal((await signOnPage(tool)).status, 200, "the page set aside whole does not block signing");
+});
+
+for (const { setAside, definition } of [
+  { setAside: "by a rule that names a line", definition: headerAnd([{ ...CONTENTS, line: "Índice" }]) },
+  { setAside: "as front matter", definition: headerAnd([], [CONTENTS]) },
+]) {
+  test(`the same page set aside ${setAside} is still flagged, still to compare, and still blocks signing`, async (t) => {
+    const tool = await startTool(await copyWithUnregisteredPlazas(await drawnPdf(plazasWithContents()), { definition }));
+    t.after(() => tool.stop());
+
+    const { first, section } = await reopenedPageCheck(tool);
+
+    assert.match(visibleText(first), /Trial build Passed/);
+    assert.match(visibleText(section), /Page check: finished\. 4 pages read; 2 flagged\./);
+    assert.deepEqual(flaggedPages(section).map(({ page }) => page), [1, 2]);
+    assert.equal(setAsideWholeOf(section), "");
+    assert.equal((await markCompared(tool, section, 1)).status, 303);
+    const refused = await signOnPage(tool);
+    assert.equal(refused.status, 409);
+    assert.match(visibleText(await refused.text()), /Flagged page 2 is still to be compared\./);
+  });
+}
+
+test("a definition changed between two openings of the review page so that a page is no longer set aside whole: the page must then be compared, with no restart", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWithContents()), { definition: headerAnd([CONTENTS]) });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  assert.deepEqual(flaggedPages((await reopenedPageCheck(tool)).section).map(({ page }) => page), [1]);
+
+  await changeDefinition(join(library, "bodies", "plazas", "definition.json"), headerAnd([]));
+  const page = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
+  const section = pageCheckOf(page);
+
+  assert.doesNotMatch(section, /data-running/, "the check of these bytes is held, not run again");
+  assert.deepEqual(flaggedPages(section).map(({ page }) => page), [1, 2]);
+  assert.equal(setAsideWholeOf(section), "");
+  assert.match(visibleText(section), /2 flagged pages are still to be compared\./);
+});
+
+test("\"This page does not match\" blocks signing, offers the choices and a request naming the body of law, the page and the note, shown escaped; withdrawing it restores the page to compare; a note over the limit is refused", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const { section } = await reopenedPageCheck(tool);
+  const pdf = shownPdf(section);
+  assert.match(section, /<button type="submit">This page does not match<\/button>/);
+
+  const tooLong = await pressOnPage(tool, "mismatched", { pdf, page: "2", note: "x".repeat(501) });
+  assert.equal(tooLong.status, 409);
+  assert.match(await tooLong.text(), /The note is longer than 500 characters\. Shorten it\. No page was marked\./);
+
+  const note = `<b>falta</b> el "no" & la fecha`;
+  const marked = await pressOnPage(tool, "mismatched", { pdf, page: "2", note });
+  assert.equal(marked.status, 303);
+  assert.equal(marked.headers.get("location"), "/definition-review/plazas#page-check-2");
+  const after = (await reopenedPageCheck(tool)).section;
+  assert.match(after, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
+  assert.doesNotMatch(after, /<b>falta<\/b>/, "the note is never markup");
+  assert.match(after, /&lt;b&gt;falta&lt;\/b&gt; el &quot;no&quot; &amp; la fecha/);
+  assert.match(visibleText(after), /Page 2 Does not match/);
+  assert.match(visibleText(after), /You marked page 2 as not matching\. The register cannot be signed while a page is marked so\./);
+  assert.match(visibleText(after), /Give your agent a different PDF of this law/);
+  const request = visibleText(/<textarea readonly[^>]*>([\s\S]*?)<\/textarea>/.exec(after)?.[1] ?? "");
+  assert.equal(
+    request,
+    `In the Library, the body of law "plazas": I marked page 2 of its base PDF texto.pdf as not matching what the tool read from it. My note: ${note} Find out why, and tell me what you found and what you would change. Do not sign anything.`,
+  );
+  assert.equal((await pressOnPage(tool, "compared", { pdf, page: "2" })).status, 409, "a page marked as not matching is not also compared");
+  const review = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
+  assert.match(visibleText(review), /Next: settle page 2, marked as not matching\./);
+
+  const refused = await signOnPage(tool);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /You marked page 2 as not matching\. The register cannot be signed while a page is marked so\. Nothing was signed\./);
+  assert.equal(await readFile(join(library, "registers", "plazas.json"), "utf8").catch(() => undefined), undefined, "nothing was signed");
+
+  assert.equal((await pressOnPage(tool, "withdraw-mismatch", { pdf, page: "2" })).status, 303);
+  const withdrawn = (await reopenedPageCheck(tool)).section;
+  assert.doesNotMatch(withdrawn, /data-mismatched/);
+  assert.deepEqual(flaggedPages(withdrawn).map(({ page, compared }) => [page, compared]), [[2, false]]);
+  assert.match(visibleText(withdrawn), /1 flagged page is still to be compared\./);
+  assert.equal((await pressOnPage(tool, "withdraw-mismatch", { pdf, page: "2" })).status, 409, "there is no mark left to withdraw");
+});
+
+test("a saved \"does not match\" mark blocks signing at once after a restart, with no press; one saved for other bytes does not count", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const first = await startTool(library);
+  t.after(() => first.stop());
+  const { section } = await finishedPageCheck(first, "plazas");
+  const pdf = shownPdf(section);
+  assert.equal((await pressOnPage(first, "mismatched", { pdf, page: "2", note: "" })).status, 303);
+  await first.stop();
+
+  const second = await startTool(library);
+  t.after(() => second.stop());
+  const restored = (await finishedPageCheck(second, "plazas")).section;
+  assert.match(restored, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
+  assert.doesNotMatch(restored, /Your note/, "an empty note is not shown");
+  const refused = await signOnPage(second);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /You marked page 2 as not matching\./);
+  await second.stop();
+
+  // The same file, saying it was saved for other bytes.
+  const file = join(library, ".page-marks", `${pdf}.json`);
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  assert.deepEqual(saved.mismatched, [{ page: 2, note: "" }]);
+  await writeFile(file, JSON.stringify({ ...saved, sha256: "0".repeat(64) }));
+  const third = await startTool(library);
+  t.after(() => third.stop());
+  const fresh = (await finishedPageCheck(third, "plazas")).section;
+  assert.doesNotMatch(fresh, /data-mismatched/);
+  assert.match(visibleText(fresh), /1 flagged page is still to be compared\./);
+});
+
+test("a saved \"does not match\" mark on a page OCR does not flag this time still blocks, is shown with its mark, and can be withdrawn; one on a page the PDF does not have names nothing", async (t) => {
+  // Page 1 is not flagged; the file says the lawyer marked it as not matching, as after a run where OCR timed out on it.
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const sha256 = createHash("sha256").update(await readFile(join(library, "bodies", "plazas", "texto.pdf"))).digest("hex");
+  await mkdir(join(library, ".page-marks"));
+  await writeFile(join(library, ".page-marks", `${sha256}.json`), JSON.stringify({ sha256, compared: [], mismatched: [{ page: 1, note: "falta una línea" }, { page: 9, note: "" }] }));
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const { section } = await reopenedPageCheck(tool);
+
+  assert.match(section, /<article\b[^>]*data-page="1"[^>]*data-mismatched/);
+  assert.match(visibleText(section), /The page check did not flag this page this time\. It is shown because you marked it as not matching\./);
+  assert.match(visibleText(section), /You marked page 1 as not matching\. The register cannot be signed/);
+  assert.doesNotMatch(section, /data-page="9"/);
+  const refused = await signOnPage(tool);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /You marked page 1 as not matching\. The register cannot be signed while a page is marked so\./);
+
+  assert.equal((await pressOnPage(tool, "withdraw-mismatch", { pdf: sha256, page: "1" })).status, 303);
+  assert.doesNotMatch((await reopenedPageCheck(tool)).section, /data-mismatched/);
+});
+
+test("a \"does not match\" press and an \"I have compared\" press sent together never leave a page both: the mark that blocks stands", async (t) => {
+  const tool = await startTool(await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule }));
+  t.after(() => tool.stop());
+  const pdf = shownPdf((await reopenedPageCheck(tool)).section);
+
+  const [mismatched, compared] = await Promise.all([pressOnPage(tool, "mismatched", { pdf, page: "2", note: "" }), pressOnPage(tool, "compared", { pdf, page: "2" })]);
+
+  assert.equal(mismatched.status, 303);
+  // Written first, the comparison is undone by the mark; written second, it is refused.
+  assert.ok([303, 409].includes(compared.status), String(compared.status));
+  const section = (await reopenedPageCheck(tool)).section;
+  assert.match(section, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
+  assert.doesNotMatch(section, /data-compared/);
+  assert.match(section, /Withdraw the mark on page 2/);
+});
+
+test("two bodies of law over the same PDF share its marks: a \"does not match\" pressed through one blocks the other, and a mark made through the other keeps it, after a restart too", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  // A second body of law resting on the very same bytes, as when one PDF holds two series of rules.
+  const second = join(library, "bodies", "plazas-dos");
+  await cp(join(library, "bodies", "plazas"), second, { recursive: true });
+  await changeDefinition(join(second, "definition.json"), (definition) => {
+    definition.shortName = "plazas-dos";
+    definition.title = "Reglamento Segundo de Plazas de Villa Inventada";
+    definition.citedAs = ["Reglamento Segundo de Plazas"];
+  });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const pdf = shownPdf((await reopenedPageCheck(tool)).section);
+  await finishedPageCheck(tool, "plazas-dos");
+  const pressIn = (shortName: string, action: string, fields: Record<string, string>) =>
+    fetch(new URL(`${REVIEW(shortName)}/page-check/${action}`, tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body: new URLSearchParams(fields).toString(), redirect: "manual" });
+
+  assert.equal((await pressIn("plazas", "mismatched", { pdf, page: "2", note: "falta" })).status, 303);
+  // The other body's press on the same page is refused, rather than writing over the mark.
+  assert.equal((await pressIn("plazas-dos", "compared", { pdf, page: "2" })).status, 409);
+  assert.match(pageCheckOf(await (await fetch(new URL(REVIEW("plazas-dos"), tool.url))).text()), /data-mismatched/);
+  await tool.stop();
+
+  const again = await startTool(library);
+  t.after(() => again.stop());
+  assert.match((await reopenedPageCheck(again)).section, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
+});
+
+test("a \"does not match\" saved by another copy of the tool on the same Library is taken before each write and each signing: a stale copy neither writes over it nor signs past it", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const first = await startTool(library);
+  t.after(() => first.stop());
+  const second = await startTool(library);
+  t.after(() => second.stop());
+  // Both copies hold the finished check, with no mark, before either is pressed.
+  const pdf = shownPdf((await reopenedPageCheck(first)).section);
+  await reopenedPageCheck(second);
+  const pressIn = (tool: RunningTool, action: string) =>
+    fetch(new URL(`${REVIEW("plazas")}/page-check/${action}`, tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body: `pdf=${pdf}&page=2&note=`, redirect: "manual" });
+
+  assert.equal((await pressIn(first, "mismatched")).status, 303);
+
+  assert.equal((await pressIn(second, "compared")).status, 409, "the stale copy sees the mark before it writes");
+  const refused = await signOnPage(second);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /You marked page 2 as not matching\./);
+  assert.deepEqual(JSON.parse(await readFile(join(library, ".page-marks", `${pdf}.json`), "utf8")).mismatched, [{ page: 2, note: "" }]);
+});

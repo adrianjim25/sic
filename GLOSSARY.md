@@ -148,7 +148,7 @@ A run of the build for one body of law that is not yet served, before its amendm
 _Avoid_: dry run, preview, test build
 
 **Page check**:
-A comparison, in order, of what OCR sees on each page of a base PDF with the words read from it, which flags the pages the lawyer must compare by eye. The OCR's words are never the Library's text.
+A comparison, in order, of what OCR sees on each page of a base PDF with the words read from it, which flags the pages the lawyer must compare by eye. A flagged page that an exclusion sets aside whole serves nothing, so it is shown apart and not compared. The lawyer marks each other flagged page as compared, or as not matching, which blocks signing until the mark is withdrawn. The OCR's words are never the Library's text.
 _Avoid_: OCR check, coverage check, visual check
 
 ### Where it is read
