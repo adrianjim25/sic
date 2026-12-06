@@ -10,7 +10,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { createHash } from "node:crypto";
-import { access, chmod, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, cp, mkdir, readdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -673,4 +673,32 @@ test("a \"does not match\" press and an \"I have compared\" press sent together 
   assert.match(section, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
   assert.doesNotMatch(section, /data-compared/);
   assert.match(section, /Withdraw the mark on page 2/);
+});
+
+test("two bodies of law over the same PDF share its marks: a \"does not match\" pressed through one blocks the other, and a mark made through the other keeps it, after a restart too", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  // A second body of law resting on the very same bytes, as when one PDF holds two series of rules.
+  const second = join(library, "bodies", "plazas-dos");
+  await cp(join(library, "bodies", "plazas"), second, { recursive: true });
+  await changeDefinition(join(second, "definition.json"), (definition) => {
+    definition.shortName = "plazas-dos";
+    definition.title = "Reglamento Segundo de Plazas de Villa Inventada";
+    definition.citedAs = ["Reglamento Segundo de Plazas"];
+  });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+  const pdf = shownPdf((await reopenedPageCheck(tool)).section);
+  await finishedPageCheck(tool, "plazas-dos");
+  const pressIn = (shortName: string, action: string, fields: Record<string, string>) =>
+    fetch(new URL(`${REVIEW(shortName)}/page-check/${action}`, tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body: new URLSearchParams(fields).toString(), redirect: "manual" });
+
+  assert.equal((await pressIn("plazas", "mismatched", { pdf, page: "2", note: "falta" })).status, 303);
+  // The other body's press on the same page is refused, rather than writing over the mark.
+  assert.equal((await pressIn("plazas-dos", "compared", { pdf, page: "2" })).status, 409);
+  assert.match(pageCheckOf(await (await fetch(new URL(REVIEW("plazas-dos"), tool.url))).text()), /data-mismatched/);
+  await tool.stop();
+
+  const again = await startTool(library);
+  t.after(() => again.stop());
+  assert.match((await reopenedPageCheck(again)).section, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
 });

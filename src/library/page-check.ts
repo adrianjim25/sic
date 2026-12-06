@@ -139,20 +139,30 @@ export function noLanguageData(language: Language): string {
 /** Why a mark or a signing names a page check that is not held. */
 const NOT_HELD = "The page check of that base PDF is not held: the base PDF has changed, or the tool was started again. Open the review page again.";
 
+/**
+ * The lawyer's marks on one base PDF, by its fingerprint, as its one marks file holds them: shared by every check of
+ * those bytes, as when two bodies of law rest on the same PDF, so no check writes another's marks from a stale copy.
+ */
+interface Marks {
+  compared: Set<number>;
+  /** Pages the saved marks say were compared, which this run has not confirmed. */
+  earlier: Set<number>;
+  /** Pages marked as not matching, with the lawyer's note, from this run or the saved marks. */
+  mismatched: Map<number, string>;
+  /** The reading of the saved marks. */
+  read: Promise<void>;
+  /** The last write of the marks, or signing, which the next one waits for, so the last to land holds every mark. */
+  saving: Promise<void>;
+}
+
 /** One body of law's check, for one base PDF. */
 interface Check {
   sha256: string;
   /** The base PDF's file name, as the review page names it. */
   file: string;
   state: PageCheckProgress;
-  compared: Set<number>;
-  /** Pages the saved marks say were compared, which this run has not confirmed. */
-  earlier: Set<number>;
-  /** Pages marked as not matching, with the lawyer's note, from this run or the saved marks. */
-  mismatched: Map<number, string>;
+  marks: Marks;
   ready: Promise<void>;
-  /** The last write of the marks, which the next one waits for, so the last to land holds every mark. */
-  saving: Promise<void>;
 }
 
 /** The page checks of the running tool, one per body of law, for the base PDF last opened for review, with the lawyer's saved marks. */
@@ -193,10 +203,11 @@ export class PageChecks {
    * Writes the marks as `change` leaves them, then holds them; each write waits for the one before, so the last to land
    * holds every mark. `change` sees the marks as the writes before it left them, and may refuse with why, writing nothing.
    */
-  async #saveMarks(check: Check, change: (marks: Pick<Check, "compared" | "earlier" | "mismatched">) => string | void): Promise<{ kind: "marked" } | { kind: "refused"; why: string }> {
+  async #saveMarks(check: Check, change: (marks: Pick<Marks, "compared" | "earlier" | "mismatched">) => string | void): Promise<{ kind: "marked" } | { kind: "refused"; why: string }> {
     let refused: string | undefined;
     const save = async () => {
-      const next = { compared: new Set(check.compared), earlier: new Set(check.earlier), mismatched: new Map(check.mismatched) };
+      const { marks } = check;
+      const next = { compared: new Set(marks.compared), earlier: new Set(marks.earlier), mismatched: new Map(marks.mismatched) };
       refused = change(next) ?? undefined;
       if (refused !== undefined) return;
       // The earlier marks stay in the file, still to be kept.
@@ -205,10 +216,10 @@ export class PageChecks {
       await mkdir(join(this.#libraryDir, PAGE_MARKS_FOLDER), { recursive: true });
       await writeInPlace(this.#marksFile(check.sha256), `${JSON.stringify({ sha256: check.sha256, compared, mismatched }, null, 2)}\n`);
       // Held once it is saved, so a mark the lawyer is told was made is never lost to a restart.
-      Object.assign(check, next);
+      Object.assign(marks, next);
     };
-    check.saving = check.saving.catch(() => undefined).then(save);
-    await check.saving;
+    check.marks.saving = check.marks.saving.catch(() => undefined).then(save);
+    await check.marks.saving;
     return refused === undefined ? { kind: "marked" } : { kind: "refused", why: refused };
   }
 
@@ -232,16 +243,24 @@ export class PageChecks {
     const { file, sha256, bytes, language } = pdf;
     const held = this.#checks.get(shortName);
     if (held && held.sha256 === sha256 && held.state.kind !== "cannot run") return held.ready;
-    const check: Check = { sha256, file, state: { kind: "running", pages: 0, read: 0 }, compared: new Set(), earlier: new Set(), mismatched: new Map(), ready: Promise.resolve(), saving: Promise.resolve() };
+    // The marks of these bytes, as held for another check of them, or read from their file.
+    const marks = [...this.#checks.values()].find((other) => other.sha256 === sha256)?.marks ?? this.#marksOf(sha256);
+    const check: Check = { sha256, file, state: { kind: "running", pages: 0, read: 0 }, marks, ready: Promise.resolve() };
     // A check of an earlier base PDF is dropped; its marks count only for that PDF, and stay in its own file.
     this.#checks.set(shortName, check);
-    check.ready = (/^[0-9a-f]{64}$/.test(sha256) ? this.#savedMarks(sha256) : Promise.resolve({ compared: [], mismatched: [] })).then(({ compared, mismatched }) => {
-      // A page marked as not matching is not also marked compared.
-      for (const [page, note] of mismatched) check.mismatched.set(page, note);
-      for (const page of compared) if (!check.mismatched.has(page)) check.earlier.add(page);
-      return this.#begin(shortName, check, bytes, language);
-    });
+    check.ready = marks.read.then(() => this.#begin(shortName, check, bytes, language));
     return check.ready;
+  }
+
+  /** The marks saved for the base PDF with that fingerprint, being read. */
+  #marksOf(sha256: string): Marks {
+    const marks: Marks = { compared: new Set(), earlier: new Set(), mismatched: new Map(), read: Promise.resolve(), saving: Promise.resolve() };
+    marks.read = (/^[0-9a-f]{64}$/.test(sha256) ? this.#savedMarks(sha256) : Promise.resolve({ compared: [], mismatched: [] })).then(({ compared, mismatched }) => {
+      // A page marked as not matching is not also marked compared.
+      for (const [page, note] of mismatched) marks.mismatched.set(page, note);
+      for (const page of compared) if (!marks.mismatched.has(page)) marks.earlier.add(page);
+    });
+    return marks;
   }
 
   /**
@@ -257,16 +276,16 @@ export class PageChecks {
       ...check.state,
       flagged,
       setAsideWhole,
-      compared: new Set(check.compared),
-      earlier: new Set([...check.earlier].filter((page) => !check.compared.has(page))),
-      mismatched: new Map(check.mismatched),
+      compared: new Set(check.marks.compared),
+      earlier: new Set([...check.marks.earlier].filter((page) => !check.marks.compared.has(page))),
+      mismatched: new Map(check.marks.mismatched),
       file: check.file,
     };
   }
 
   /** The flagged pages to compare, and apart those set aside whole; a page marked as not matching is always to compare, as it blocks. */
   #sorted(check: Check, flagged: FlaggedPage[], wholePages: readonly PagesSetAsideWhole[]): { flagged: FlaggedPage[]; setAsideWhole: (FlaggedPage & { rule: PagesSetAsideWhole })[] } {
-    const ruleOf = (page: number) => (check.mismatched.has(page) ? undefined : wholePages.find(({ first, last }) => first <= page && page <= last));
+    const ruleOf = (page: number) => (check.marks.mismatched.has(page) ? undefined : wholePages.find(({ first, last }) => first <= page && page <= last));
     return {
       flagged: flagged.filter(({ page }) => ruleOf(page) === undefined),
       setAsideWhole: flagged.flatMap((flaggedPage) => {
@@ -320,9 +339,9 @@ export class PageChecks {
       refused = this.refusalToSign(shortName, sha256, wholePages);
       if (refused === undefined) await sign();
     };
-    const signing = check.saving.catch(() => undefined).then(turn);
+    const signing = check.marks.saving.catch(() => undefined).then(turn);
     // The marks after it wait for it, whether it signed or failed.
-    check.saving = signing.catch(() => undefined);
+    check.marks.saving = signing.catch(() => undefined);
     await signing;
     return refused;
   }
@@ -333,9 +352,9 @@ export class PageChecks {
     if (!check || check.sha256 !== sha256) return { kind: "refused", why: NOT_HELD };
     if (check.state.kind !== "finished") return { kind: "refused", why: "The page check has not finished, so no page can be kept yet." };
     const flagged = new Set(check.state.flagged.map(({ page }) => page));
-    const kept = [...check.earlier].filter((page) => flagged.has(page));
+    const kept = [...check.marks.earlier].filter((page) => flagged.has(page));
     if (kept.length === 0) return { kind: "refused", why: "No page of this PDF was marked earlier." };
-    for (const page of kept) check.compared.add(page);
+    for (const page of kept) check.marks.compared.add(page);
     return { kind: "marked" };
   }
 
@@ -353,11 +372,11 @@ export class PageChecks {
     const { state } = check;
     if (state.kind === "running") return "The page check is still running. Sign once it has finished and every flagged page is compared.";
     if (state.kind === "cannot run") return `The page check could not run, so the register cannot be signed. ${state.problem}`;
-    const mismatched = [...check.mismatched.keys()].sort((a, b) => a - b);
+    const mismatched = [...check.marks.mismatched.keys()].sort((a, b) => a - b);
     if (mismatched.length > 0) return `${mismatchedSaying(mismatched)} The register cannot be signed while a page is marked so.`;
-    const left = this.#sorted(check, state.flagged, wholePages).flagged.filter(({ page }) => !check.compared.has(page)).map(({ page }) => page);
+    const left = this.#sorted(check, state.flagged, wholePages).flagged.filter(({ page }) => !check.marks.compared.has(page)).map(({ page }) => page);
     if (left.length === 0) return undefined;
-    const earlier = left.filter((page) => check.earlier.has(page));
+    const earlier = left.filter((page) => check.marks.earlier.has(page));
     if (earlier.length > 0) {
       return `${earlier.length === 1 ? `Flagged page ${earlier[0]} was` : `Flagged pages ${earlier.join(", ")} were`} marked as compared before the tool last started, and ${earlier.length === 1 ? "is" : "are"} not counted until you keep ${earlier.length === 1 ? "it" : "them"} on the page check. ${left.length > earlier.length ? "Compare and mark the others too, then sign." : "Then sign."}`;
     }
@@ -412,8 +431,8 @@ export class PageChecks {
         // A page the lawyer marked as not matching stays so though OCR does not flag it this time (a page that timed out
         // before, or another Tesseract): it is shown with its mark, to be withdrawn by the lawyer. A page these bytes do
         // not have names nothing.
-        for (const page of check.mismatched.keys()) {
-          if (page > pages) check.mismatched.delete(page);
+        for (const page of check.marks.mismatched.keys()) {
+          if (page > pages) check.marks.mismatched.delete(page);
           else if (!flagged.some((flaggedPage) => flaggedPage.page === page)) {
             flagged.push({ page, reading: readings[page - 1] ?? "", machineRead: [], whole: "The page check did not flag this page this time. It is shown because you marked it as not matching." });
           }
