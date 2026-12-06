@@ -107,11 +107,14 @@ test("the heading word, its separator and the levels of structure come from the 
 test("the number form comes from the definition alone", async () => {
   // Told that numbers are digits only, the build does not take "Artículo 4-A.-" as a heading.
   // The cross-reference example that names "4-A" no longer reads as it says, so it goes too.
+  // A line that opens like the heading of a provision not found must be declared as text, or the build
+  // fails rather than lose a provision in silence (issue #195).
   const library = await copyOfFixture();
   await rewrite(library, "definition.json", (definition) =>
     definition
       .replace('"number": "\\\\d+(?:-[A-Z])?"', '"number": "\\\\d+"')
-      .replace('{ "phrase": "Artículos 4, 4-A y 5", "names": ["4", "4-A", "5"] },', ""),
+      .replace('{ "phrase": "Artículos 4, 4-A y 5", "names": ["4", "4-A", "5"] },', "")
+      .replace('"spacingFixes": [],', '"spacingFixes": [],\n  "notHeadings": [{ "page": 1, "printed": "Artículo 4-A.-" }],'),
   );
   // Its provisions are no longer the register's identity history, so it needs a new register.
   await signChangedBaseText(library, "huertos", join(library, "bodies", "huertos", "texto.txt"));
