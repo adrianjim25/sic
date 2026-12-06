@@ -146,8 +146,19 @@ export interface SetAsideRule {
    * on its pages.
    */
   line?: RegExp;
-  /** The first line on a page that this matches, without its indentation, and every line after it on that page, as for a footnote. */
+  /**
+   * The first line on a page that this matches, without its indentation, and
+   * every line after it on that page, as for a footnote. With `until`, the
+   * first line it matches and every line after it, across page breaks.
+   */
   from?: RegExp;
+  /**
+   * The last line of a range: the rule takes from its `from` line, or from
+   * the first line of its pages when it has no `from`, through the first later
+   * line this matches, and nothing after it. A range that never meets this
+   * line fails the build. Given with `from` or `pages`, never with `line`.
+   */
+  until?: RegExp;
 }
 
 /** How a provision's heading prints a second cite. */

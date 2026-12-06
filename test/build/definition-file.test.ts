@@ -114,6 +114,13 @@ test("the heading forms' new fields and declarations are refused, with the field
   assert.match(await withHuertosRefused((d) => (d.footnoteMarkers = [{ page: 1, printed: "", marker: "1" }])), /"footnoteMarkers\[0\]\.printed" is empty/u);
 });
 
+test("a set-aside rule's \"until\" is refused, with the field named, when of the wrong kind, with \"line\", or with neither \"from\" nor \"pages\" (issue #195)", async () => {
+  assert.match(await withHuertosRefused((d) => (d.exclusions = [{ name: "Notas", from: "^Nota$", until: 7 }])), /"exclusions\[0\]\.until" must be text, but it is the number 7\./u);
+  assert.match(await withHuertosRefused((d) => (d.exclusions = [{ name: "Notas", line: "^Nota$", until: "^Fin$" }])), /"exclusions\[0\]\.until" ends a range, which starts at "from" or at the first line of "pages"; give it with one of those and never with "line"\./u);
+  assert.match(await withHuertosRefused((d) => (d.compilersNotes = [{ name: "Notas", until: "^Fin$" }])), /"compilersNotes\[0\]\.until" ends a range/u);
+  assert.match(await withHuertosRefused((d) => (d.frontMatter = [{ name: "Notas", from: "^Nota$", untill: "^Fin$" }])), /"frontMatter\[0\]\.untill" is a field the schema does not know\./u);
+});
+
 test("a definition with a pattern that does not compile is refused, with the field named", async () => {
   assert.match(
     await withHuertosRefused((d) => (patternsOf(d)[0].pattern = "\\bArtículos?\\s+(?<numbers>\\d+")),

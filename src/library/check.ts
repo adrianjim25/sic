@@ -22,7 +22,7 @@ import { pathsBefore, unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
-import { linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
+import { linesOf, type RulesTaking, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
 
 /** The check's verdict; a failure says where the two first part, and, when the second reading has words there, their page and line in it. */
 export type CheckOutcome = { passed: true } | { passed: false; difference: string; at?: PlaceInText };
@@ -65,7 +65,7 @@ function wordsOfReading(definition: BodyOfLawDefinition, lines: Line[]): Record<
     "front matter": "front matter",
   };
   const rules = setAsideRules(definition);
-  const takingFrom = new Map<SetAsideRule, number>();
+  const takingFrom: RulesTaking = new Map();
   // The lines no rule takes, which hold the provisions and the notes marked inside them.
   const provisionLines: Pick<Line, "page" | "lineOnPage" | "words">[] = [];
   for (const line of lines) {

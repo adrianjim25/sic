@@ -73,7 +73,7 @@ import { checkBaseTextNamed, checkRegister, readThroughHistory } from "./registe
 import { flagReferencesLeftBehind, parseIdentity } from "./history.ts";
 import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
-import { CompilersNoteCutter, linesOf, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
+import { CompilersNoteCutter, linesOf, rangeNeverClosed, type RulesTaking, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
 import { recordingReads, type FilesRead } from "./files-read.ts";
 
 export interface Library {
@@ -951,8 +951,7 @@ function splitBodyOfLaw(
     "front matter": frontMatter,
   };
   const setAside = setAsideRules(definition).map(({ kind, rule }) => ({ kind, rule, lines: 0, taken: [] as LineSetAside[], into: into[kind] }));
-  // The page on which each rule with a "from" line has begun to take lines.
-  const takingFrom = new Map<SetAsideRule, number>();
+  const takingFrom: RulesTaking = new Map();
   const readAsText: BaseTextReport["readAsText"] = [];
 
   const entries: Entry[] = [];
@@ -1217,6 +1216,12 @@ function splitBodyOfLaw(
   keepOpenedNotes();
   frontMatter.close();
   compilersNotes.close();
+  const neverClosed = setAside.find((r) => r.rule === rangeNeverClosed(setAside.map((s) => s.rule), takingFrom));
+  if (neverClosed) {
+    const opened = neverClosed.taken[0] && { page: neverClosed.taken[0].page, lineOnPage: neverClosed.taken[0].line };
+    const message = `the ${neverClosed.kind} rule "${neverClosed.rule.name}" opens a range here that never meets its "until" line, /${neverClosed.rule.until?.source}/`;
+    throw new BuildError(opened ? `${where(opened)}: ${message}` : `${definition.shortName}: ${message}`, opened && placeOf(opened));
+  }
   const unclosed = cutter.unclosed;
   if (unclosed) throw new BuildError(`${where(unclosed)}: a compiler's note opens here and never closes: "${unclosed.words}"`, placeOf(unclosed));
 

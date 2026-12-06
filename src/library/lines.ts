@@ -73,19 +73,44 @@ export function setAsideRules(definition: BodyOfLawDefinition): { kind: SetAside
 }
 
 /**
- * Whether a declared rule takes a line. `takingFrom` remembers the page on
- * which each rule with a "from" line has begun to take lines; give each
- * reading of a text a map of its own.
+ * Where each rule that takes a run of lines stands in one reading of a text:
+ * for a rule with `from` and no `until`, the page on which it has begun to
+ * take lines; for a rule with `until`, whether its range is open or closed.
+ * Give each reading of a text a map of its own.
  */
-export function takes(rule: SetAsideRule, line: Line, takingFrom: Map<SetAsideRule, number>): boolean {
+export type RulesTaking = Map<SetAsideRule, number | "open" | "closed">;
+
+/** Whether a declared rule takes a line. */
+export function takes(rule: SetAsideRule, line: Line, taking: RulesTaking): boolean {
   if (rule.pages && (line.page < rule.pages.first || line.page > rule.pages.last)) return false;
-  if (rule.line) return line.words !== "" && new RegExp(rule.line.source, rule.line.flags).test(line.words);
+  if (rule.line) return matches(rule.line, line);
+  if (rule.until) {
+    // One range: from the `from` line, or the first line of its pages, through the first later `until` line.
+    const state = taking.get(rule);
+    if (state === "closed") return false;
+    if (state === "open") {
+      if (matches(rule.until, line)) taking.set(rule, "closed");
+      return true;
+    }
+    if (rule.from && !matches(rule.from, line)) return false;
+    taking.set(rule, "open");
+    return true;
+  }
   if (rule.from) {
-    if (takingFrom.get(rule) === line.page) return true;
-    if (line.words === "" || !new RegExp(rule.from.source, rule.from.flags).test(line.words)) return false;
-    takingFrom.set(rule, line.page);
+    if (taking.get(rule) === line.page) return true;
+    if (!matches(rule.from, line)) return false;
+    taking.set(rule, line.page);
   }
   return true;
+}
+
+/** The first rule whose range opened in a reading and never met its `until` line. */
+export function rangeNeverClosed(rules: readonly SetAsideRule[], taking: RulesTaking): SetAsideRule | undefined {
+  return rules.find((rule) => rule.until && taking.get(rule) === "open");
+}
+
+function matches(pattern: RegExp, line: Line): boolean {
+  return line.words !== "" && new RegExp(pattern.source, pattern.flags).test(line.words);
 }
 
 /** A compiler's note found by its marks: its words, marks included, and the line it opens on. */
