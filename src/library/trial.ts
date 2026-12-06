@@ -75,7 +75,9 @@ export async function trialBuild(libraryDir: string, shortName: string, { now = 
     return { shortName, passed: false, failures: [{ problem: `The library holds no body of law ${shortName}: there is no folder ${BODIES_FOLDER}/${shortName}.` }] };
   }
   if (report.problem !== undefined) {
-    return { shortName, passed: false, failures: [{ problem: report.problem, ...(report.problemAt ? { at: report.problemAt } : {}) }], report };
+    // Heading checks fail together, each at its own place, so the agent corrects the definition in one round (issue #195).
+    const failures = report.headingFailures ?? [{ problem: report.problem, ...(report.problemAt ? { at: report.problemAt } : {}) }];
+    return { shortName, passed: false, failures, report };
   }
   const body = build.library.bodiesOfLaw.find((b) => b.shortName === shortName);
   if (!body) throw new Error(`The build served no text of ${shortName}, and gave no reason.`);
@@ -125,6 +127,17 @@ export function formatTrialReport(trial: TrialBuild): string {
       "",
       ...(titles.length > 0 ? titles.map(({ address, title, provisions }) => `- ${address} "${title}": ${provisions}`) : ["None."]),
     );
+  }
+  if (report) {
+    const lists: [string, string[]][] = [
+      ["Lines that open like the heading of a provision found elsewhere, read as text, such as a reference wrapped to a line's start", (report.wrappedReferences ?? []).map(({ page, line, words }) => `- page ${page}, line ${line}: ${words}`)],
+      ["Lines the definition declares are not headings", (report.notHeadings ?? []).map(({ page, line, words }) => `- page ${page}, line ${line}: ${words}`)],
+      ["Units the definition declares have no provision", (report.emptyUnits ?? []).map(({ level, number }) => `- ${level} ${number}`)],
+      ["Provision numbers that skip a whole number or go down, as a heading misprinted or missing would leave them", (report.numberSkips ?? []).map(({ after, number, goesDown }) => `- ${number} follows ${after}${goesDown ? ", going down" : ""}`)],
+      ["Inciso labels printed inside a line right after a sentence's end, next in their sequence, read as text", (report.labelsInsideLines ?? []).map(({ number, label }) => `- ${number}: ${label}`)],
+    ];
+    const listed = lists.filter(([, items]) => items.length > 0).flatMap(([heading, items]) => ["", `${heading}:`, "", ...items]);
+    if (listed.length > 0) out.push("", "## To check against the PDF", ...listed);
   }
   if (report) out.push("", "## The build's report", "", ...formatBaseTextReport(report).map((line) => (line.startsWith("#") ? `#${line}` : line)));
   if (body && report) out.push("", "## Headings found", "", formatProvisionList(body, report.file).trimEnd());

@@ -44,9 +44,11 @@ import type {
   CrossReferenceExample,
   CrossReferencePattern,
   CrossReferenceRules,
+  EmptyUnit,
   HeadingForm,
   IncisoForm,
   IncisoSequence,
+  NotAHeading,
   ParagraphRule,
   SecondCiteForm,
   SetAsideRule,
@@ -188,6 +190,8 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     "frontMatter",
     "spacingFixes",
     "footnoteMarkers",
+    "notHeadings",
+    "emptyUnits",
     "crossReferences",
     "measureTitles",
   ];
@@ -212,6 +216,8 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     frontMatter: setAsideRulesOf(required(d, "frontMatter", ""), "frontMatter", pieces),
     spacingFixes: listField(d, "spacingFixes", "", spacingFixOf),
     ...optional(d, "footnoteMarkers", "", (v, path) => listOf(v, path, footnoteMarkerOf)),
+    ...optional(d, "notHeadings", "", (v, path) => listOf(v, path, notAHeadingOf)),
+    ...optional(d, "emptyUnits", "", (v, path) => listOf(v, path, emptyUnitOf)),
     crossReferences: crossReferencesOf(required(d, "crossReferences", ""), "crossReferences", pieces),
     ...optional(d, "measureTitles", "", (v, path) => listOf(v, path, textOf)),
   };
@@ -360,6 +366,16 @@ function footnoteMarkerOf(value: unknown, path: string): FootnoteMarker {
     printed: textField(f, "printed", path),
     marker: textField(f, "marker", path),
   };
+}
+
+function notAHeadingOf(value: unknown, path: string): NotAHeading {
+  const n = objectOf(value, path, ["page", "printed"]);
+  return { page: wholeField(n, "page", path), printed: textField(n, "printed", path) };
+}
+
+function emptyUnitOf(value: unknown, path: string): EmptyUnit {
+  const e = objectOf(value, path, ["level", "number"]);
+  return { level: textField(e, "level", path), number: textField(e, "number", path) };
 }
 
 function crossReferencesOf(value: unknown, path: string, pieces: Pieces): CrossReferenceRules {

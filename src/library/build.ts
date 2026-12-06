@@ -106,6 +106,13 @@ export interface BuiltBodyOfLaw {
   ruleGroups: RuleGroup[];
   /** Every provision, in the order of the text. */
   provisions: Provision[];
+  /**
+   * Each structure unit the definition declares has no provision under it,
+   * with the units it is in, outermost first and itself last, and the number
+   * of the provision the text prints next; with none, it comes after the last
+   * (issue #195). Absent when there is none.
+   */
+  emptyUnits?: { structure: StructureUnit[]; before?: string }[];
 }
 
 export interface StructureUnit {
@@ -214,8 +221,29 @@ export interface BaseTextReport {
    * (issue #88). The check report gives only the count.
    */
   setAside: { kind: SetAsideKind; rule: SetAsideRule; lines: number; taken: LineSetAside[] }[];
-  /** Each line printed in a heading's form that was read as text, because the line before it does not end a sentence. */
+  /** Each line printed in a heading's form that was read as text, because the line before it does not end a sentence, and whose number a provision found elsewhere carries. */
   readAsText: { page: number; line: number; words: string }[];
+  /**
+   * Each other line that opens like a provision's heading and was read as
+   * text, whose number a provision found elsewhere carries, as a reference
+   * wrapped to the start of a line (issue #195). Absent when there is none.
+   */
+  wrappedReferences?: LineSetAside[];
+  /**
+   * Each line that opens like a heading and was not read as one, and each
+   * structure unit with no provision under it, when one is neither declared
+   * nor, for a provision's, names a provision found (issue #195). Any fails
+   * the build, all of them together.
+   */
+  headingFailures?: { problem: string; at: PlaceInText }[];
+  /** Each line the definition declares is not a heading, as read. Absent when it declares none. */
+  notHeadings?: LineSetAside[];
+  /** Each structure unit the definition declares has no provision under it, found so. Absent when it declares none. */
+  emptyUnits?: { level: string; number: string }[];
+  /** Each place two provision numbers in a row skip or go down, which a heading misprinted or missing would leave. Absent when there is none. */
+  numberSkips?: { after: string; number: string; goesDown: boolean }[];
+  /** Each inciso label printed inside a paragraph after a sentence's end, next in its open sequence, and so not read as opening an inciso. Absent when there is none. */
+  labelsInsideLines?: { number: string; label: string }[];
   /** Every structure heading, rule group and provision heading the split found, in the order of the text, when it split the base text (issue #88). */
   headings?: HeadingFound[];
   /** Each inciso label that skips ahead in its sequence. */
@@ -406,12 +434,19 @@ export async function buildLibrary(
       };
       // The base text is read through the register's identity history, so each provision takes the identity it has kept since it entered (ADR 0003).
       const read = outcome.passed && register ? readThroughHistory(register, definition.baseText.language, addressesOf(body), definition.baseText.source) : undefined;
-      let problem = !outcome.passed ? `The mechanical check failed. ${outcome.difference}` : read?.kind === "problem" ? read.problem : undefined;
-      const problemAt = !outcome.passed && outcome.at ? { problemAt: outcome.at } : {};
+      const headingFailures = report.headingFailures;
+      let problem = headingFailures
+        ? headingFailuresProblem(headingFailures)
+        : !outcome.passed
+          ? `The mechanical check failed. ${outcome.difference}`
+          : read?.kind === "problem"
+            ? read.problem
+            : undefined;
+      const problemAt = headingFailures ? { problemAt: headingFailures[0].at } : !outcome.passed && outcome.at ? { problemAt: outcome.at } : {};
       let amendments: AmendmentsReport | undefined;
       // Without a register, there is no amendment to apply: the provisions are the base text's, each with the identity it takes on entering.
-      let built: BuiltBodyOfLaw | undefined = outcome.passed && !register ? body : undefined;
-      if (read?.kind === "read" && register) {
+      let built: BuiltBodyOfLaw | undefined = outcome.passed && !register && !headingFailures ? body : undefined;
+      if (read?.kind === "read" && register && !headingFailures) {
         // Approved amendments are applied once the base text has passed every check; a draft's wording never enters the Library (ADR 0002).
         const applied = await applyAmendments(libraryDir, key, withIdentities(body, read.identities), register, definition.ruleGroups ? definition.ruleGroups.member : undefined);
         ({ amendments, problem } = applied);
@@ -662,6 +697,12 @@ async function readingIn(dir: string, shortName: string): Promise<{ reading?: Ag
   return { reading: read.reading, report: { written: { by: read.reading.writtenBy, on: read.reading.writtenOn } } };
 }
 
+/** Every heading failure as one problem, each with its page and line. */
+function headingFailuresProblem(failures: { problem: string; at: PlaceInText }[]): string {
+  const each = failures.map(({ problem, at }) => `Page ${at.page}, line ${at.line}: ${problem}`);
+  return `${failures.length === 1 ? "A heading check fails" : `${failures.length} heading checks fail`}, all listed here. ${each.join(" ")}`;
+}
+
 /** The report on a body of law of which nothing could be read or split, saying why. */
 function notBuilt(named: Pick<BaseTextReport, "shortName" | "title" | "file">, problem: string): BaseTextReport {
   return { ...named, problem, setAside: [], readAsText: [], skippedLabels: [], spacingFixes: [] };
@@ -690,6 +731,16 @@ export function unitsEntered(previous: StructureUnit[], structure: StructureUnit
   const firstChange = structure.findIndex((unit, i) => !same(unit, previous[i]));
   if (firstChange === -1) return [];
   return structure.slice(firstChange).map((unit, i) => ({ unit, depth: firstChange + i }));
+}
+
+/**
+ * The structure paths to walk before a provision, in the order of the text:
+ * each declared empty unit printed just before it, then its own. With no
+ * provision, the empty units after the last one.
+ */
+export function pathsBefore(body: BuiltBodyOfLaw, provision?: NumberedText): StructureUnit[][] {
+  const empty = (body.emptyUnits ?? []).filter((unit) => unit.before === provision?.address.number).map((unit) => unit.structure);
+  return provision ? [...empty, provision.structure] : empty;
 }
 
 const run = promisify(execFile);
@@ -874,7 +925,7 @@ function splitBodyOfLaw(
 
   const entries: Entry[] = [];
   // Every heading read, in the order of the text: a structure unit, with its depth and page, or a provision's entry.
-  const headingsRead: ({ unit: StructureUnit; depth: number; page: number } | { entry: Entry })[] = [];
+  const headingsRead: HeadingRead[] = [];
   const path: (StructureUnit | undefined)[] = [];
   let current: Entry | undefined;
   // Adds a line to the name of the heading just read, while that name may still run on.
@@ -915,7 +966,17 @@ function splitBodyOfLaw(
     notePage = undefined;
   };
 
-  for (const read of withSpacingFixed(linesOf(rawText), definition)) {
+  const lines = withSpacingFixed(linesOf(rawText), definition);
+  const declaredText = declaredNotHeadings(lines, definition);
+  const opensLike = openingTest(definition);
+  // Each kept line that opens like a heading and was not read as one, for the checks once every heading is known.
+  const opensLikeHeading: { line: Line; opening: Opening; demoted: boolean }[] = [];
+  const notedIfOpensLikeHeading = (line: Line, demoted = false) => {
+    const opening = opensLike(line.words);
+    if (opening && !declaredText.has(placeKey(line))) opensLikeHeading.push({ line, opening, demoted });
+  };
+
+  for (const read of lines) {
     keepOpenedNotes();
     const taker = setAside.find((r) => takes(r.rule, read, takingFrom));
     if (taker) {
@@ -965,6 +1026,7 @@ function splitBodyOfLaw(
     const headed = citeMayRunOn;
     citeMayRunOn = undefined;
     if (headed && citeAtEnd && citeRunsOn(citeAtEnd, headed.title, line.words)) {
+      notedIfOpensLikeHeading(line);
       headed.title = joinLines([headed.title, line.words]);
       headed.lastPage = line.page;
       previous = line.words;
@@ -974,11 +1036,14 @@ function splitBodyOfLaw(
     // A heading never continues a sentence.
     const mayBeHeading = previous === undefined || previousWasHeading || endsSentence(definition, previous);
 
-    const levelIndex = levelHeadings.findIndex((pattern) => readHeading(pattern, line.words) !== undefined);
+    // A line the definition declares is text is never read as a heading.
+    const mayBeRead = !declaredText.has(placeKey(line));
+    const levelIndex = mayBeRead ? levelHeadings.findIndex((pattern) => readHeading(pattern, line.words) !== undefined) : -1;
     const levelHeading = levelIndex === -1 ? undefined : readHeading(levelHeadings[levelIndex], line.words);
-    const heading = levelHeading ? undefined : readHeading(provisionHeading, line.words);
-    if ((levelHeading || heading) && !mayBeHeading) {
-      readAsText.push({ page: line.page, line: line.lineOnPage, words: line.words });
+    const heading = levelHeading || !mayBeRead ? undefined : readHeading(provisionHeading, line.words);
+    const demoted = (levelHeading !== undefined || heading !== undefined) && !mayBeHeading;
+    if (demoted) {
+      // Read as text, as the sentence it continues; the checks below list it or fail on it.
     } else if (levelHeading) {
       current = undefined;
       for (let outer = 0; outer < levelIndex; outer++) {
@@ -992,7 +1057,7 @@ function splitBodyOfLaw(
       path.length = levelIndex;
       const unit = { level: definition.structure[levelIndex].name, number: levelHeading.number, name: levelHeading.name };
       path[levelIndex] = unit;
-      headingsRead.push({ unit, depth: levelIndex, page: line.page });
+      headingsRead.push({ unit, depth: levelIndex, page: line.page, at: placeOf(line), structure: path.filter((u): u is StructureUnit => u !== undefined) });
       runOn = (words) => (unit.name = joinLines([unit.name, words]));
       headingRunningOn = undefined;
       previous = line.words;
@@ -1021,6 +1086,7 @@ function splitBodyOfLaw(
       previousWasHeading = true;
       continue;
     }
+    notedIfOpensLikeHeading(line, demoted);
 
     // Where incisos may hang, a line that opens with a label opens one wherever a sentence may begin.
     // Elsewhere a line's label plays no part in where a paragraph begins.
@@ -1091,9 +1157,14 @@ function splitBodyOfLaw(
   const unclosed = cutter.unclosed;
   if (unclosed) throw new BuildError(`${where(unclosed)}: a compiler's note opens here and never closes: "${unclosed.words}"`, placeOf(unclosed));
 
+  const wrappedReferences: LineSetAside[] = [];
+  const { failures: headingFailures, empty } = headingChecks(definition, entries, headingsRead, opensLikeHeading, readAsText, wrappedReferences);
+  const numberSkips = numberSkipsIn(entries);
+
   const { ruleGroups, provisions } = tellRuleGroupsApart(definition, entries);
   const seen = new Set<string>();
   const skippedLabels: BaseTextReport["skippedLabels"] = [];
+  const labelsInsideLines: NonNullable<BaseTextReport["labelsInsideLines"]> = [];
   const build = (entry: Entry): NumberedText => {
     const address: Address = { bodyOfLaw: definition.shortName, number: entry.number };
     const key = formatAddress(address);
@@ -1108,7 +1179,7 @@ function splitBodyOfLaw(
       title,
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
-      text: paragraphsOf(entry, definition, skippedLabels),
+      text: paragraphsOf(entry, definition, skippedLabels, labelsInsideLines),
       ...(entry.compilersNotes.length > 0 ? { compilersNotes: entry.compilersNotes.map((note) => note.words) } : {}),
       ...(cite ? { secondCite: cite } : {}),
       // Found once every body of law is built, so that a reference to another can be resolved.
@@ -1169,6 +1240,9 @@ function splitBodyOfLaw(
       impliedMeanings: [],
       ruleGroups: builtGroups,
       provisions: builtProvisions,
+      ...(empty.length > 0
+        ? { emptyUnits: empty.map(({ structure, next }) => ({ structure: structure.map((unit) => ({ ...unit })), ...(next ? { before: (next.members[0] ?? next).number } : {}) })) }
+        : {}),
     },
     report: {
       shortName: definition.shortName,
@@ -1176,6 +1250,12 @@ function splitBodyOfLaw(
       file,
       setAside: setAside.map(({ kind, rule, lines, taken }) => ({ kind, rule, lines, taken })),
       readAsText,
+      ...(wrappedReferences.length > 0 ? { wrappedReferences } : {}),
+      ...(headingFailures.length > 0 ? { headingFailures } : {}),
+      ...(definition.notHeadings ? { notHeadings: lines.filter((line) => declaredText.has(placeKey(line))).map(({ page, lineOnPage, words }) => ({ page, line: lineOnPage, words })) } : {}),
+      ...(definition.emptyUnits ? { emptyUnits: definition.emptyUnits.map(({ level, number }) => ({ level, number })) } : {}),
+      ...(numberSkips.length > 0 ? { numberSkips } : {}),
+      ...(labelsInsideLines.length > 0 ? { labelsInsideLines } : {}),
       headings,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
@@ -1209,6 +1289,134 @@ function withSpacingFixed(lines: Line[], definition: BodyOfLawDefinition): Line[
   return dropped.lines;
 }
 
+/** A line's page and line on it, as one key. */
+function placeKey(line: Pick<Line, "page" | "lineOnPage">): string {
+  return `${line.page}:${line.lineOnPage}`;
+}
+
+/** The places of the lines the definition declares are not headings. Each declaration must find its words once on its page. */
+function declaredNotHeadings(lines: Line[], definition: BodyOfLawDefinition): Set<string> {
+  const places = new Set<string>();
+  for (const { page, printed } of definition.notHeadings ?? []) {
+    const found: Line[] = [];
+    for (const line of lines) {
+      if (line.page !== page) continue;
+      for (let at = line.words.indexOf(printed); at !== -1; at = line.words.indexOf(printed, at + 1)) found.push(line);
+    }
+    if (found.length !== 1) {
+      throw new BuildError(
+        `${definition.shortName}: the line declared under notHeadings "${printed}" is found ${found.length === 0 ? "on no line" : `${found.length} times`} of page ${page}; it must be found once.`,
+      );
+    }
+    places.add(placeKey(found[0]));
+  }
+  return places;
+}
+
+/** A heading the split read: a structure unit, with its depth, place and the units it is in, itself last; or a provision's entry. */
+type HeadingRead = { unit: StructureUnit; depth: number; page: number; at: PlaceInText; structure: StructureUnit[] } | { entry: Entry };
+
+/** How a line opens like a heading: with a structure level's word, or with the provision's word and a number. */
+type Opening = { level: string } | { number: string };
+
+// After a number in a line that opens like a heading, no letter or digit: "103A" is not 103.
+const NUMBER_ENDS = "(?![\\p{L}\\p{N}])";
+
+/** Text with its accents taken off: "e" for "é". */
+function withoutAccents(text: string): string {
+  return text.normalize("NFD").replace(/\p{M}/gu, "");
+}
+
+/**
+ * Whether a line opens like a heading, using only the definition's heading
+ * forms, with accents folded. A structure level's word opens one as a whole
+ * word, in the capitals the form gives, whatever follows. The provision's
+ * word, in any capitals, opens one with whitespace and a number in its
+ * form after it, the number ending there.
+ */
+function openingTest(definition: BodyOfLawDefinition): (words: string) => Opening | undefined {
+  const levels = definition.structure.map((level) => ({ name: level.name, words: [level.word].map(withoutAccents) }));
+  const provisionWords = [definition.provision.word].map((word) => withoutAccents(word).toLowerCase());
+  const number = new RegExp(`^\\s+(?<number>${definition.provision.number.source})${NUMBER_ENDS}`, "u");
+  return (words) => {
+    const folded = withoutAccents(words);
+    for (const level of levels) {
+      if (level.words.some((word) => folded.startsWith(word) && !/[\p{L}\p{N}]/u.test(folded.charAt(word.length)))) return { level: level.name };
+    }
+    for (const word of provisionWords) {
+      if (folded.slice(0, word.length).toLowerCase() !== word) continue;
+      const found = number.exec(folded.slice(word.length))?.groups?.number;
+      if (found !== undefined) return { number: found };
+    }
+    return undefined;
+  };
+}
+
+/**
+ * The checks that no heading went missing (issue #195), each failure with
+ * its place. A line that opens like a structure heading and was not read as
+ * one fails. One that opens like a provision's heading is listed, in
+ * `readAsText` when it was read as text for the sentence it continues, when a
+ * provision found carries its number, and fails when none does. A structure unit with no provision under it, in it or in a unit
+ * inside it, fails unless the definition declares it.
+ */
+function headingChecks(
+  definition: BodyOfLawDefinition,
+  entries: Entry[],
+  headingsRead: HeadingRead[],
+  opensLikeHeading: { line: Line; opening: Opening; demoted: boolean }[],
+  readAsText: BaseTextReport["readAsText"],
+  wrappedReferences: LineSetAside[],
+): { failures: { problem: string; at: PlaceInText }[]; empty: { structure: StructureUnit[]; next: Entry | undefined }[] } {
+  const empty: { structure: StructureUnit[]; next: Entry | undefined }[] = [];
+  const failures: { problem: string; at: PlaceInText }[] = [];
+  const numbers = new Set(entries.map((entry) => entry.number));
+  const ifText = "If it is a heading, the heading form does not describe it. If it is text, declare it under notHeadings.";
+  for (const { line, opening, demoted } of opensLikeHeading) {
+    const at = { page: line.page, line: line.lineOnPage };
+    if ("level" in opening) {
+      failures.push({ problem: `This line opens like a ${opening.level} heading and was not read as one: "${line.words}". ${ifText}`, at });
+    } else if (numbers.has(opening.number)) {
+      (demoted ? readAsText : wrappedReferences).push({ page: line.page, line: line.lineOnPage, words: line.words });
+    } else {
+      failures.push({ problem: `This line opens like the heading of ${definition.provision.word} ${opening.number}, which is not among the provisions found: "${line.words}". ${ifText}`, at });
+    }
+  }
+  for (const [i, read] of headingsRead.entries()) {
+    if (!("unit" in read)) continue;
+    const next = headingsRead.slice(i + 1).find((later) => !("unit" in later) || later.depth <= read.depth);
+    if (next !== undefined && !("unit" in next)) continue;
+    const { level, number } = read.unit;
+    if ((definition.emptyUnits ?? []).some((declared) => declared.level === level && declared.number === number)) {
+      const next = headingsRead.slice(i + 1).find((later) => !("unit" in later));
+      empty.push({ structure: read.structure, next: next && "entry" in next ? next.entry : undefined });
+      continue;
+    }
+    failures.push({
+      problem: `${level} ${number} has no provision under it. That is almost always a contents line read as a heading, or provisions under it that the heading form does not describe. If the law prints it empty, as a reserved or repealed unit, declare it under emptyUnits.`,
+      at: read.at,
+    });
+  }
+  return { failures: failures.sort((a, b) => a.at.page - b.at.page || a.at.line - b.at.line), empty };
+}
+
+/** Each place two provision numbers in a row, each whole or of whole numbers joined by ".", skip a whole number or go down. */
+function numberSkipsIn(entries: Entry[]): NonNullable<BaseTextReport["numberSkips"]> {
+  const parts = (number: string) => (/^\d+(?:\.\d+)*$/.test(number) ? number.split(".").map(Number) : undefined);
+  const skips: NonNullable<BaseTextReport["numberSkips"]> = [];
+  for (const [i, entry] of entries.entries()) {
+    const before = i > 0 ? parts(entries[i - 1].number) : undefined;
+    const after = parts(entry.number);
+    if (!before || !after) continue;
+    const length = Math.min(before.length, after.length);
+    const first = before.slice(0, length).findIndex((part, j) => part !== after[j]);
+    const goesDown = first === -1 ? after.length < before.length : after[first] < before[first];
+    const skipsWhole = before.length === 1 && after.length === 1 && after[0] !== before[0] + 1;
+    if (goesDown || skipsWhole) skips.push({ after: entries[i - 1].number, number: entry.number, goesDown });
+  }
+  return skips;
+}
+
 /**
  * Tells rule groups from provisions. A heading whose number is a member's
  * belongs to the rule heading before it; a rule heading with members is a rule
@@ -1239,7 +1447,12 @@ function tellRuleGroupsApart(
 }
 
 /** A provision's paragraphs, with each inciso's label and how far the original indents each paragraph. */
-function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: BaseTextReport["skippedLabels"]): Paragraph[] {
+function paragraphsOf(
+  entry: Entry,
+  definition: BodyOfLawDefinition,
+  skipped: BaseTextReport["skippedLabels"],
+  inside: NonNullable<BaseTextReport["labelsInsideLines"]>,
+): Paragraph[] {
   const layout = layoutOf(definition);
   const tolerance = layout?.indentTolerance ?? 0;
   // The incisos open at this point, outermost first.
@@ -1254,6 +1467,21 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
   // Whether a label after paragraph `index` is the next in this inciso's sequence.
   const goesOn = (index: number, inciso: (typeof open)[number]) =>
     read.slice(index + 1).some(({ label }) => label?.positions.get(inciso.sequence) === inciso.position + 1);
+
+  // A label next in an open sequence, printed inside the paragraph right after a sentence's end, as "… plazo. (c) El…".
+  const listInside = (words: string) => {
+    for (const inciso of open.toReversed()) {
+      const next = labelAt(inciso.sequence, inciso.position + 1);
+      if (next === undefined || !definition.incisos) continue;
+      const label = `${definition.incisos.open}${next}${definition.incisos.close}`;
+      for (let at = words.indexOf(label, 1); at !== -1; at = words.indexOf(label, at + 1)) {
+        if (/\s$/u.test(words.slice(0, at)) && endsSentence(definition, words.slice(0, at).trimEnd())) {
+          inside.push({ number: entry.number, label });
+          return;
+        }
+      }
+    }
+  };
 
   const paragraphs: Paragraph[] = [];
   for (const [index, { indent, words, label, first }] of read.entries()) {
@@ -1273,6 +1501,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
         for (const inciso of open) if (inciso.indent >= indent - tolerance && !goesOn(index, inciso)) inciso.closed = true;
       }
       paragraphs.push({ depth: indentDepth, words });
+      listInside(words);
       continue;
     }
 
@@ -1311,6 +1540,7 @@ function paragraphsOf(entry: Entry, definition: BodyOfLawDefinition, skipped: Ba
     const position = label.positions.get(open[level].sequence) ?? 0;
     open[level] = { ...open[level], position, label: label.text, indent, closed: false };
     paragraphs.push({ inciso: open.map((o) => o.label).join(""), depth: layout ? indentDepth : level, words });
+    listInside(words);
   }
   return paragraphs;
 }
@@ -1342,6 +1572,19 @@ function positionIn(sequence: IncisoSequence, token: string): number | undefined
       return /^[1-9]\d*$/.test(token) ? Number(token) : undefined;
     case "i":
       return /^[ivxlc]+$/.test(token) ? romanValue(token.toUpperCase()) : undefined;
+  }
+}
+
+/** The label at a place in a sequence, counted from 1, or undefined when the sequence has none there. */
+function labelAt(sequence: IncisoSequence, position: number): string | undefined {
+  if (typeof sequence !== "string") return sequence.labels[position - 1];
+  switch (sequence) {
+    case "a":
+      return position <= 26 ? String.fromCharCode(96 + position) : undefined;
+    case "1":
+      return String(position);
+    case "i":
+      return toRoman(position).toLowerCase();
   }
 }
 

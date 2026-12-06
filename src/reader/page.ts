@@ -40,7 +40,7 @@ import type {
   StructureUnit,
   Target,
 } from "../library/build.ts";
-import { unitsEntered } from "../library/build.ts";
+import { pathsBefore, unitsEntered } from "../library/build.ts";
 import { definitionReviewPathOf } from "./definition-review.ts";
 import { inTextOrder, type Hit, type Jump, type SearchAnswer } from "../library/query.ts";
 import { citeNotHeld } from "../library/second-cite.ts";
@@ -729,11 +729,13 @@ function renderBodyOfLaw(
 
   // A structure heading is shown where a provision's place differs from the one before.
   let previous: StructureUnit[] = [];
+  const enter = (path: StructureUnit[]) => {
+    for (const { unit, depth } of unitsEntered(previous, path)) parts.push(renderStructureHeading(body, unit, depth));
+    previous = path;
+  };
   for (const provision of body.provisions) {
-    for (const { unit, depth } of unitsEntered(previous, provision.structure)) {
-      parts.push(renderStructureHeading(body, unit, depth));
-    }
-    previous = provision.structure;
+    // A unit the definition declares has no provision is shown where the text prints it.
+    for (const path of pathsBefore(body, provision)) enter(path);
     // An added provision follows the provision or rule group the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {
@@ -751,6 +753,7 @@ function renderBodyOfLaw(
     parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied, comparison), links, hasPages, moved, register));
     follow(formatIdentity(provision.identity));
   }
+  for (const path of pathsBefore(body)) enter(path);
   parts.push(`</section>`);
   return parts.join("\n");
 }

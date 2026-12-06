@@ -251,6 +251,23 @@ export interface BodyOfLawDefinition {
    * are none, and any marker stays in the words.
    */
   footnoteMarkers?: readonly FootnoteMarker[];
+  /**
+   * Lines that open like a heading and are text, such as a reference wrapped
+   * to the start of a line. A line opens like a heading when it starts with a
+   * structure level's word, or with the provision's word and a number; the
+   * build fails on every such line it does not read as a heading, unless it is
+   * declared here or names a provision found elsewhere (issue #195). A
+   * declared line is never read as a heading. The check report lists each.
+   * Left out, there are none.
+   */
+  notHeadings?: readonly NotAHeading[];
+  /**
+   * Structure units that have no provision under them in the law, as a
+   * reserved or repealed chapter. Any other unit with none fails the build:
+   * a contents line read as a heading, or provisions under it not recognised
+   * (issue #195). Left out, there are none.
+   */
+  emptyUnits?: readonly EmptyUnit[];
   /** How the body of law's text names other provisions (issue #14, ADR 0002). */
   crossReferences: CrossReferenceRules;
   /**
@@ -381,6 +398,20 @@ export interface SpacingFix {
   printed: string;
   /** The same words with the gaps closed. It may differ from `printed` only by spaces taken out. */
   reads: string;
+}
+
+/** A line that opens like a heading and is text. */
+export interface NotAHeading {
+  /** The page it is on, counted from 1. */
+  page: number;
+  /** Words of the line, as the reading with the layout kept has them. They must appear once on the page. */
+  printed: string;
+}
+
+/** A structure unit with no provision under it, by its level's name and its number as printed; an unnumbered unit's number is its line as printed. */
+export interface EmptyUnit {
+  level: string;
+  number: string;
 }
 
 /** A footnote marker glued to the word before it: "recomendar1", whose marker is "1". */

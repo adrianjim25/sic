@@ -348,8 +348,17 @@ function renderToCheck(report: BaseTextReport | undefined): string {
   const lists: [string, string[]][] = [
     ["Spacing fixes", (report?.spacingFixes ?? []).map(({ page, printed, reads }) => `Page ${page}: "${printed}" read as "${reads}"`)],
     ["Footnote markers dropped", (report?.footnoteMarkers ?? []).map(({ page, printed, marker }) => `Page ${page}: "${marker}" dropped from "${printed}"`)],
-    ["Headings read as a sentence's next line", (report?.readAsText ?? []).map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`)],
+    [
+      "Lines that open like a heading of a provision found elsewhere, read as text",
+      [...(report?.readAsText ?? []), ...(report?.wrappedReferences ?? [])]
+        .sort((a, b) => a.page - b.page || a.line - b.line)
+        .map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`),
+    ],
+    ["Lines declared not to be headings", (report?.notHeadings ?? []).map(({ page, line, words }) => `Page ${page}, line ${line}: ${words}`)],
+    ["Units declared to have no provision", (report?.emptyUnits ?? []).map(({ level, number }) => `${level} ${number}`)],
+    ["Provision numbers that skip or go down", (report?.numberSkips ?? []).map(({ after, number, goesDown }) => `${number} follows ${after}${goesDown ? ", going down" : ""}`)],
     ["Inciso labels that skip ahead", (report?.skippedLabels ?? []).map(({ number, label, follows }) => `${number} ${label} follows ${follows}`)],
+    ["Inciso labels printed inside a line, read as text", (report?.labelsInsideLines ?? []).map(({ number, label }) => `${number}: ${label}`)],
   ];
   const total = lists.reduce((sum, [, items]) => sum + items.length, 0);
   return `<section class="to-check" id="to-check">

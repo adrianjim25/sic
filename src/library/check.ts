@@ -18,7 +18,7 @@
 // cannot say where they were (see joinedPieces).
 
 import type { BuiltBodyOfLaw, NumberedText, PlaceInText, StructureUnit } from "./build.ts";
-import { unitsEntered } from "./build.ts";
+import { pathsBefore, unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
@@ -99,18 +99,22 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
   // A rule group's heading and words come just before its first member.
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
   let previous: StructureUnit[] = [];
-  for (const provision of body.provisions) {
-    for (const { unit } of unitsEntered(previous, provision.structure)) {
+  const enter = (path: StructureUnit[]) => {
+    for (const { unit } of unitsEntered(previous, path)) {
       const level = definition.structure.find((l) => l.name === unit.level);
       // A level the definition does not declare has no printed form, so none of its words can match.
       const heading = level ? printedHeading(level, unit.number, unit.name) : `${unit.level} ${unit.number} ${unit.name}`;
       add(heading, `the heading of ${unit.level} ${unit.number}`);
     }
-    previous = provision.structure;
+    previous = path;
+  };
+  for (const provision of body.provisions) {
+    for (const path of pathsBefore(body, provision)) enter(path);
     const group = groupStartingAt.get(provision.address.number);
     if (group) addNumbered(group);
     addNumbered(provision);
   }
+  for (const path of pathsBefore(body)) enter(path);
 
   const aside = (paragraphs: string[], part: Part) =>
     paragraphs.flatMap((paragraph) => wordsIn(paragraph).map((word) => ({ word, where: `the ${part}` })));

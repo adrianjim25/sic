@@ -18,7 +18,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { BaseTextReport, BuiltBodyOfLaw, CheckReport, LibraryBuild, NumberedText, StructureUnit } from "./build.ts";
-import { unitsEntered } from "./build.ts";
+import { pathsBefore, unitsEntered } from "./build.ts";
 import type { SetAsideRule } from "./definition.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import type { RegisterContents } from "./register.ts";
@@ -68,11 +68,12 @@ export function formatProvisionList(body: BuiltBodyOfLaw, file: string): string 
 
   let previous: StructureUnit[] = [];
   const shown = new Set<string>();
+  const enter = (path: StructureUnit[]) => {
+    for (const { unit, depth } of unitsEntered(previous, path)) out.push(`${"  ".repeat(depth)}${unit.level} ${unit.number}. ${unit.name}`);
+    previous = path;
+  };
   for (const provision of body.provisions) {
-    for (const { unit, depth } of unitsEntered(previous, provision.structure)) {
-      out.push(`${"  ".repeat(depth)}${unit.level} ${unit.number}. ${unit.name}`);
-    }
-    previous = provision.structure;
+    for (const path of pathsBefore(body, provision)) enter(path);
 
     const indent = "  ".repeat(provision.structure.length);
     const group = groupOf.get(provision.address.number);
@@ -82,6 +83,7 @@ export function formatProvisionList(body: BuiltBodyOfLaw, file: string): string 
     }
     out.push(`${group ? indent + "  " : indent}${heading(body, provision)}`);
   }
+  for (const path of pathsBefore(body)) enter(path);
   return out.join("\n") + "\n";
 }
 
