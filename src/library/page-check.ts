@@ -308,6 +308,25 @@ export class PageChecks {
     });
   }
 
+  /**
+   * Runs `sign` once the register may be signed over that base PDF, taking its turn with the marks' writes, so no mark
+   * is saved while it runs and none saved before it is missed; or says why it may not, running nothing.
+   */
+  async signWhenClear(shortName: string, sha256: string, wholePages: readonly PagesSetAsideWhole[], sign: () => Promise<void>): Promise<string | undefined> {
+    const check = this.#checks.get(shortName);
+    if (!check || check.sha256 !== sha256) return NOT_HELD;
+    let refused: string | undefined;
+    const turn = async () => {
+      refused = this.refusalToSign(shortName, sha256, wholePages);
+      if (refused === undefined) await sign();
+    };
+    const signing = check.saving.catch(() => undefined).then(turn);
+    // The marks after it wait for it, whether it signed or failed.
+    check.saving = signing.catch(() => undefined);
+    await signing;
+    return refused;
+  }
+
   /** Counts the pages the saved marks say were compared, at the lawyer's press in this run of the tool, or says why it does not. */
   keepEarlier(shortName: string, sha256: string): { kind: "marked" } | { kind: "refused"; why: string } {
     const check = this.#checks.get(shortName);
