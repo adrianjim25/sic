@@ -526,6 +526,14 @@ test("a flagged page an exclusion rule sets aside whole is shown apart with its 
 for (const { setAside, definition } of [
   { setAside: "by a rule that names a line", definition: headerAnd([{ ...CONTENTS, line: "Índice" }]) },
   { setAside: "as front matter", definition: headerAnd([], [CONTENTS]) },
+  // A range given by its pages and "until" may end before its last page does, so it never sets a page aside whole.
+  {
+    setAside: "by a range rule with \"until\"",
+    definition: (definition: Record<string, unknown>) => {
+      headerAnd([])(definition);
+      definition.exclusions = [{ ...CONTENTS, pages: { first: 2, last: 3 }, until: "^Reglamento de Plazas$" }, ...(definition.exclusions as unknown[])];
+    },
+  },
 ]) {
   test(`the same page set aside ${setAside} is still flagged, still to compare, and still blocks signing`, async (t) => {
     const tool = await startTool(await copyWithUnregisteredPlazas(await drawnPdf(plazasWithContents()), { definition }));
