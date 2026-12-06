@@ -394,8 +394,9 @@ const followPageCheck = async () => {
     }
     if (!answer.ok) return;
     section.outerHTML = await answer.text();
-    // Once the check ends, the page is opened again so its checklist counts the flagged pages too (issue #173).
-    if (!document.querySelector("section.page-check[data-running]") && document.querySelector("section.checklist")) location.reload();
+    // Once the check ends, the page is opened again so its checklist counts the flagged pages too (issue #173), and the
+    // pages the definition sets aside whole, which only the whole page's trial build knows, are set apart (issue #195).
+    if (!document.querySelector("section.page-check[data-running]")) location.reload();
   }
 };
 void followPageCheck();

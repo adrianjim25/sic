@@ -16,7 +16,7 @@
 
 import type { BaseTextReport, HeadingFound } from "../library/build.ts";
 import type { DefinitionUnderReview } from "../library/definition-review.ts";
-import type { FlaggedPage, PageCheckState } from "../library/page-check.ts";
+import { MISMATCH_NOTE_LIMIT, mismatchedSaying, type FlaggedPage, type PageCheckState, type PagesSetAsideWhole } from "../library/page-check.ts";
 import { describeLaw } from "../library/register.ts";
 import type { RegisterLine } from "../library/served.ts";
 import { describeFailure } from "../library/trial.ts";
@@ -60,6 +60,11 @@ function pageCheckProgressPathOf(shortName: string, sha256: string): string {
 /** Where the lawyer marks a flagged page as compared. */
 export function pageComparedPathOf(shortName: string): string {
   return `${definitionReviewPathOf(shortName)}/page-check/compared`;
+}
+
+/** Where the lawyer marks a flagged page as not matching, or withdraws that mark (issue #195). */
+function pageMismatchPathOf(shortName: string, withdraw: boolean): string {
+  return `${definitionReviewPathOf(shortName)}/page-check/${withdraw ? "withdraw-mismatch" : "mismatched"}`;
 }
 
 /** Where the lawyer signs the register on the review page. */
@@ -126,8 +131,15 @@ function renderChecklist({ trial, baseText, registerSigned }: DefinitionUnderRev
   if (state?.kind === "finished") {
     const done = state.flagged.filter(({ page }) => state.compared.has(page)).length;
     pagesDone = done === state.flagged.length;
-    comparing = `compare ${state.flagged.length - done === 1 ? "1 flagged page" : `${state.flagged.length - done} flagged pages`}`;
-    const links = state.flagged.map(({ page }) => `<li><a href="#${flaggedPageAnchorOf(page)}">Page ${page}</a>${state.compared.has(page) ? ", compared" : state.earlier.has(page) ? ", marked earlier, not yet counted" : ""}</li>`);
+    const mismatched = [...state.mismatched.keys()].sort((a, b) => a - b);
+    comparing =
+      mismatched.length > 0
+        ? `settle ${mismatched.length === 1 ? `page ${mismatched[0]}` : `pages ${mismatched.join(", ")}`}, marked as not matching`
+        : `compare ${state.flagged.length - done === 1 ? "1 flagged page" : `${state.flagged.length - done} flagged pages`}`;
+    const links = state.flagged.map(
+      ({ page }) =>
+        `<li><a href="#${flaggedPageAnchorOf(page)}">Page ${page}</a>${state.compared.has(page) ? ", compared" : state.mismatched.has(page) ? ", marked as not matching" : state.earlier.has(page) ? ", marked earlier, not yet counted" : ""}</li>`,
+    );
     pages = state.flagged.length === 0 ? "Pages to compare: none flagged." : `Pages to compare: ${done} of ${state.flagged.length} done.\n<ul class="pages">\n${links.join("\n")}\n</ul>`;
   } else if (state?.kind === "running") pages = `Pages to compare: <a href="#page-check">the page check</a> is still reading the PDF.`;
   const ready = baseText !== undefined && trial.passed && pagesDone;
@@ -284,8 +296,9 @@ ${intro()}
 <p class="label">This part of the page follows the check as it runs. Without the page's script, open the page again to see it.</p>
 </section>`;
   }
-  const { flagged, compared, pages } = state;
+  const { flagged, compared, pages, mismatched } = state;
   const toCompare = flagged.filter(({ page }) => !compared.has(page)).length;
+  const mismatchedPages = [...mismatched.keys()].sort((a, b) => a - b);
   const earlier = flagged.filter(({ page }) => state.earlier.has(page)).map(({ page }) => page);
   // Marks read back from the file are shown as such, and count only once the lawyer keeps them here.
   const keep =
@@ -293,28 +306,79 @@ ${intro()}
       ? ""
       : `\n<div class="keep-earlier"><p class="problem">${earlier.length === 1 ? `Page ${earlier[0]} was` : `Pages ${earlier.join(", ")} were`} marked as compared before the tool last started. ${earlier.length === 1 ? "That mark is" : "Those marks are"} not counted until you keep ${earlier.length === 1 ? "it" : "them"}.</p>
 <form method="post" action="${escapeHtml(keepEarlierPathOf(shortName))}"><input type="hidden" name="pdf" value="${escapeHtml(pdf.sha256)}"><button type="submit">Keep the ${earlier.length === 1 ? "page" : `${earlier.length} pages`} I compared earlier</button></form></div>`;
+  const notMatching =
+    mismatchedPages.length === 0 ? "" : `\n<p class="problem">${escapeHtml(mismatchedSaying(mismatchedPages))} The register cannot be signed while a page is marked so.</p>`;
   const standing =
     flagged.length === 0
       ? ""
       : toCompare === 0
         ? `\n<p class="approved">Every flagged page has been compared.</p>`
-        : `\n<p class="problem">${toCompare === 1 ? "1 flagged page is" : `${toCompare} flagged pages are`} still to be compared.</p>${keep}`;
+        : `${notMatching}${toCompare === mismatchedPages.length ? "" : `\n<p class="problem">${toCompare - mismatchedPages.length === 1 ? "1 flagged page is" : `${toCompare - mismatchedPages.length} flagged pages are`} still to be compared.</p>`}${keep}`;
   const chip = flagged.length === 0 ? "" : toCompare === 0 ? ` <span class="chip served">Compared</span>` : ` <span class="chip flagged">${toCompare} flagged</span>`;
+  const shownPdf = { file: state.file, sha256: pdf.sha256 };
+  const flaggedCount = flagged.length + state.setAsideWhole.length;
   return `<section class="page-check" id="page-check">
 ${intro(chip)}
-<p class="progress">Page check: finished. ${pages} ${pages === 1 ? "page" : "pages"} read; ${flagged.length === 0 ? "none" : flagged.length} flagged.</p>${standing}
-${flagged.map((page) => renderFlaggedPage(shortName, { file: state.file, sha256: pdf.sha256 }, page, compared.has(page.page), state.earlier.has(page.page))).join("\n")}
+<p class="progress">Page check: finished. ${pages} ${pages === 1 ? "page" : "pages"} read; ${flaggedCount === 0 ? "none" : flaggedCount} flagged${state.setAsideWhole.length === 0 ? "" : `, ${flagged.length === 0 ? "none" : flagged.length} to compare`}.</p>${standing}
+${flagged.map((page) => renderFlaggedPage(shortName, shownPdf, page, { compared: compared.has(page.page), earlier: state.earlier.has(page.page), mismatched: mismatched.get(page.page) })).join("\n")}${renderSetAsideWhole(shortName, shownPdf, state.setAsideWhole)}
 </section>`;
 }
 
-function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: string }, { page, reading, machineRead, whole }: FlaggedPage, compared: boolean, earlier: boolean): string {
+/**
+ * The flagged pages a definition sets aside whole (issue #195), apart and folded under a line naming each rule, with
+ * their images, so the lawyer sees at a glance that they are what the rule's name says. Nothing on them is served, so
+ * they ask nothing.
+ */
+function renderSetAsideWhole(shortName: string, pdf: { file: string; sha256: string }, pages: (FlaggedPage & { rule: PagesSetAsideWhole })[]): string {
+  if (pages.length === 0) return "";
+  // Each page names the very rule the state found for it, so the rules are told apart by identity.
+  const rules = [...new Set(pages.map(({ rule }) => rule))];
+  const groups = rules.map((rule) => {
+    const one = rule.first === rule.last;
+    const range = one ? `Page ${rule.first} is` : `Pages ${rule.first}–${rule.last} are`;
+    const images = pages
+      .filter((page) => page.rule === rule)
+      .map(({ page }) => `<details class="set-aside-page" data-page="${page}"><summary>Page ${page}, flagged</summary><img loading="lazy" src="${escapeHtml(pageImagePathOf(shortName, pdf.sha256, page))}" alt="Page ${page} of ${escapeHtml(pdf.file)}"></details>`);
+    return `<p class="label">${range} set aside whole by “${escapeHtml(rule.rule)}”. Nothing on ${one ? "it is served, so it is" : "them is served, so they are"} not compared.</p>\n${images.join("\n")}`;
+  });
+  return `
+<details class="set-aside-whole">
+<summary>${pages.length === 1 ? "1 flagged page is" : `${pages.length} flagged pages are`} set aside whole by the definition, and not compared</summary>
+${groups.join("\n")}
+</details>`;
+}
+
+/** The request the lawyer may copy for the agent about a page marked as not matching: it names the body of law, the page and the note. */
+function mismatchRequest(shortName: string, file: string, page: number, note: string): string {
+  return `In the Library, the body of law "${shortName}": I marked page ${page} of its base PDF ${file} as not matching what the tool read from it.${note === "" ? "" : ` My note: ${note}`} Find out why, and tell me what you found and what you would change. Do not sign anything.`;
+}
+
+function renderFlaggedPage(
+  shortName: string,
+  pdf: { file: string; sha256: string },
+  { page, reading, machineRead, whole }: FlaggedPage,
+  { compared, earlier, mismatched }: { compared: boolean; earlier: boolean; mismatched: string | undefined },
+): string {
   const words = machineRead.map(({ text, unfound }) => (unfound ? `<mark class="unfound">${escapeHtml(text)}</mark>` : escapeHtml(text))).join("");
   const why = whole
     ? `<p class="label">${escapeHtml(whole)}</p>`
     : `<p class="label">Marked: the words OCR sees that the reading does not have at that place.</p>`;
+  const hidden = `<input type="hidden" name="pdf" value="${escapeHtml(pdf.sha256)}"><input type="hidden" name="page" value="${page}">`;
+  const request = mismatched === undefined ? "" : mismatchRequest(shortName, pdf.file, page, mismatched);
+  // A page marked as not matching says so, with the lawyer's note, and what can be done next; it is not compared.
   const mark = compared
     ? ""
-    : `<form method="post" action="${escapeHtml(pageComparedPathOf(shortName))}"><input type="hidden" name="pdf" value="${escapeHtml(pdf.sha256)}"><input type="hidden" name="page" value="${page}"><button type="submit">I have compared page ${page}</button></form>`;
+    : mismatched !== undefined
+      ? `<p class="problem">You marked page ${page} as not matching. The register cannot be signed while a page is marked so.</p>${mismatched === "" ? "" : `\n<p class="mismatch-note">Your note: <q>${escapeHtml(mismatched)}</q></p>`}
+<p>What you can do:</p>
+<ul class="mismatch-choices">
+<li>Give your agent a different PDF of this law, one whose pages match, and open this page again once it is in the Library.</li>
+<li>Do not sign, and give your agent this request: <button type="button" class="copy-request" data-copy="${escapeHtml(request)}">Copy the request</button>
+<details class="more"><summary>The request</summary><textarea readonly rows="4">${escapeHtml(request)}</textarea></details></li>
+<li>If the page does match after all, withdraw the mark: <form method="post" action="${escapeHtml(pageMismatchPathOf(shortName, true))}">${hidden}<button type="submit">Withdraw the mark on page ${page}</button></form></li>
+</ul>`
+      : `<form method="post" action="${escapeHtml(pageComparedPathOf(shortName))}">${hidden}<button type="submit">I have compared page ${page}</button></form>
+<form class="mismatch" method="post" action="${escapeHtml(pageMismatchPathOf(shortName, false))}">${hidden}<label>Note, if you want one <input name="note" maxlength="${MISMATCH_NOTE_LIMIT}" autocomplete="off"></label><button type="submit">This page does not match</button></form>`;
   // The marked words, run together where they follow one another, so the lawyer knows what to look for on the page.
   const phrases: string[] = [];
   let running = false;
@@ -327,9 +391,17 @@ function renderFlaggedPage(shortName: string, pdf: { file: string; sha256: strin
     whole || phrases.length === 0
       ? ""
       : `\n<p class="look-for">Look for: ${phrases.map((phrase) => `<span class="ocr-words">${escapeHtml(phrase)}</span>`).join(" ")}</p>`;
-  const head = `<h3>Page ${page} ${compared ? `<span class="chip served">Compared</span>` : earlier ? `<span class="chip flagged">Marked earlier, not yet counted</span>` : `<span class="chip flagged">Flagged</span>`}</h3>`;
+  const head = `<h3>Page ${page} ${
+    compared
+      ? `<span class="chip served">Compared</span>`
+      : mismatched !== undefined
+        ? `<span class="chip flagged">Does not match</span>`
+        : earlier
+          ? `<span class="chip flagged">Marked earlier, not yet counted</span>`
+          : `<span class="chip flagged">Flagged</span>`
+  }</h3>`;
   // A page already compared asks nothing more of the lawyer, so it folds to its heading.
-  return `<article class="flagged-page" id="${flaggedPageAnchorOf(page)}" data-page="${page}"${compared ? " data-compared" : ""}>
+  return `<article class="flagged-page" id="${flaggedPageAnchorOf(page)}" data-page="${page}"${compared ? " data-compared" : ""}${mismatched !== undefined ? " data-mismatched" : ""}>
 ${compared ? `<details class="compared-page">\n<summary class="flagged-head">${head}</summary>` : `<div class="flagged-head">\n${head}\n${mark}\n</div>`}${lookFor}
 <div class="beside">
 <img loading="lazy" src="${escapeHtml(pageImagePathOf(shortName, pdf.sha256, page))}" alt="Page ${page} of ${escapeHtml(pdf.file)}">
@@ -419,13 +491,15 @@ ${heading}
   const hidden = (name: string, value: string) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`;
   const state = pageCheck.kind === "state" ? pageCheck.state : undefined;
   const earlier = state?.kind === "finished" ? state.flagged.filter(({ page }) => state.earlier.has(page)).length : 0;
+  const mismatched = state?.kind === "finished" ? [...state.mismatched.keys()].sort((a, b) => a - b) : [];
+  const notMatching = mismatched.length === 0 ? "" : `<p class="problem">${escapeHtml(mismatchedSaying(mismatched))} The register cannot be signed while a page is marked so: see <a href="#page-check">the page check</a>.</p>\n`;
   const notCounted =
     earlier === 0 ? "" : `<p class="problem">${earlier === 1 ? "1 page marked" : `${earlier} pages marked`} as compared before the tool last started ${earlier === 1 ? "is" : "are"} not counted yet: keep ${earlier === 1 ? "it" : "them"} on <a href="#page-check">the page check</a> before you sign.</p>\n`;
   return `<section class="signing" id="signing">
 ${heading}
-${notCounted}${more(
+${notMatching}${notCounted}${more(
   "Signing vouches for the register and the base PDF shown above.",
-  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed".${unsigned ? " The base PDF is not signed yet: your one passphrase entry signs its fingerprint first, then the register." : ""} It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished and every flagged page is marked as compared. Once you sign, the Library is built again at once, and the answer says whether the body of law is served.</p>`,
+  `<p>Signing vouches for the register above, over the base PDF by its fingerprint under "What was reviewed".${unsigned ? " The base PDF is not signed yet: your one passphrase entry signs its fingerprint first, then the register." : ""} It does not vouch for the definition (ADR 0009): the register records the definition's fingerprint as of today, and nothing checks it. It is accepted only once the page check has finished, every flagged page not set aside whole is marked as compared, and none is marked as not matching. Once you sign, the Library is built again at once, and the answer says whether the body of law is served.</p>`,
 )}
 ${unsigned ? `<p>Before you sign, compare the base PDF's fingerprint, under Details, with the one your agent reported for the file you gave it.</p>\n${detailsFold([`${baseText.file}, SHA-256 fingerprint ${baseText.sha256}`])}\n` : ""}<form class="sign" method="post" action="${escapeHtml(signPathOf(shortName))}">
 ${hidden("pdf", baseText.sha256)}

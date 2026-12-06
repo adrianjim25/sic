@@ -68,6 +68,7 @@ Write `library/bodies/<short name>/definition.json`. It is data, never a program
 - Patterns are strings. The build compiles them with its own flags; give none. A piece used in several patterns goes once in `patternPieces` and is used as `{{NAME}}`.
 - Any object may carry a `note` for the people who read the file. Use notes to say why a rule is there and which page it comes from.
 - Set-aside rules (`exclusions`, `compilersNotes`, `frontMatter`) each have a `name` that says exactly what the rule takes ("Running header", "Table of contents"), and the narrowest `pages`, `line` or `from` that takes it.
+- A table of contents printed on pages of its own goes in `exclusions` as whole pages: its `pages`, and neither `line` nor `from`. Nothing on such pages is served, so the page check shows them apart and does not ask the lawyer to compare them. A contents page that also holds provisions stays out of this: set aside only its lines.
 - `crossReferences`: every pattern has at least one example. **Copy every example phrase from the text, exactly as printed, with the provision it is in as the example's `note`** ("Regla 42.3"). Never invent or tidy an example. `names` gives what the phrase names, as written. A phrase that names another body of law gives that name in `body`, exactly as printed ("Procedimiento Civil de 1979").
 - `measureTitles` may give the words a measure's title on the legislature's site names the body of law by, for the amendment watch, where titles name it more loosely than `title` and `citedAs`.
 
