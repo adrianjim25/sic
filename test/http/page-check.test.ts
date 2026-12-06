@@ -702,3 +702,24 @@ test("two bodies of law over the same PDF share its marks: a \"does not match\" 
   t.after(() => again.stop());
   assert.match((await reopenedPageCheck(again)).section, /<article\b[^>]*data-page="2"[^>]*data-mismatched/);
 });
+
+test("a \"does not match\" saved by another copy of the tool on the same Library is taken before each write and each signing: a stale copy neither writes over it nor signs past it", async (t) => {
+  const library = await copyWithUnregisteredPlazas(await drawnPdf(plazasWith([SCANNED])), { definition: headerRule });
+  const first = await startTool(library);
+  t.after(() => first.stop());
+  const second = await startTool(library);
+  t.after(() => second.stop());
+  // Both copies hold the finished check, with no mark, before either is pressed.
+  const pdf = shownPdf((await reopenedPageCheck(first)).section);
+  await reopenedPageCheck(second);
+  const pressIn = (tool: RunningTool, action: string) =>
+    fetch(new URL(`${REVIEW("plazas")}/page-check/${action}`, tool.url), { method: "POST", headers: FROM_THE_READER(tool.url), body: `pdf=${pdf}&page=2&note=`, redirect: "manual" });
+
+  assert.equal((await pressIn(first, "mismatched")).status, 303);
+
+  assert.equal((await pressIn(second, "compared")).status, 409, "the stale copy sees the mark before it writes");
+  const refused = await signOnPage(second);
+  assert.equal(refused.status, 409);
+  assert.match(visibleText(await refused.text()), /You marked page 2 as not matching\./);
+  assert.deepEqual(JSON.parse(await readFile(join(library, ".page-marks", `${pdf}.json`), "utf8")).mismatched, [{ page: 2, note: "" }]);
+});

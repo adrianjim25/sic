@@ -207,6 +207,7 @@ export class PageChecks {
     let refused: string | undefined;
     const save = async () => {
       const { marks } = check;
+      await this.#takeSavedMismatches(check);
       const next = { compared: new Set(marks.compared), earlier: new Set(marks.earlier), mismatched: new Map(marks.mismatched) };
       refused = change(next) ?? undefined;
       if (refused !== undefined) return;
@@ -221,6 +222,22 @@ export class PageChecks {
     check.marks.saving = check.marks.saving.catch(() => undefined).then(save);
     await check.marks.saving;
     return refused === undefined ? { kind: "marked" } : { kind: "refused", why: refused };
+  }
+
+  /**
+   * Takes into the held marks every "does not match" the marks file holds now, as another copy of the tool on this
+   * Library may have saved one since: a write from a stale copy then never removes it, and a signing sees it. Only
+   * blocking marks are taken; a file can never make a page count as compared.
+   * shortcut: a write by another copy landing between this read and the write after it is still lost; a lock file per PDF would close that, if two copies are ever run at once in earnest.
+   */
+  async #takeSavedMismatches(check: Check): Promise<void> {
+    const { marks } = check;
+    for (const [page, note] of (await this.#savedMarks(check.sha256)).mismatched) {
+      if (marks.mismatched.has(page)) continue;
+      marks.mismatched.set(page, note);
+      marks.compared.delete(page);
+      marks.earlier.delete(page);
+    }
   }
 
   /** The finished check of the base PDF with that fingerprint, or why a mark cannot be made on it. */
@@ -336,6 +353,7 @@ export class PageChecks {
     if (!check || check.sha256 !== sha256) return NOT_HELD;
     let refused: string | undefined;
     const turn = async () => {
+      await this.#takeSavedMismatches(check);
       refused = this.refusalToSign(shortName, sha256, wholePages);
       if (refused === undefined) await sign();
     };
