@@ -121,6 +121,22 @@ test("a set-aside rule's \"until\" is refused, with the field named, when of the
   assert.match(await withHuertosRefused((d) => (d.frontMatter = [{ name: "Notas", from: "^Nota$", untill: "^Fin$" }])), /"frontMatter\[0\]\.untill" is a field the schema does not know\./u);
 });
 
+test("lineEndHyphens refuses unknown fields, values of the wrong kind and a pair declared twice, with the field named (issue #195)", async () => {
+  assert.match(await withHuertosRefused((d) => (d.lineEndHyphens = { keep: [], join: [] })), /"lineEndHyphens\.join" is a field the schema does not know\./u);
+  assert.match(await withHuertosRefused((d) => (d.lineEndHyphens = ["pro-ceedings"])), /"lineEndHyphens" must be an object, but it is a list\./u);
+  assert.match(await withHuertosRefused((d) => (d.lineEndHyphens = { drop: "pro-ceedings" })), /"lineEndHyphens\.drop" must be a list/u);
+  assert.match(await withHuertosRefused((d) => (d.lineEndHyphens = { drop: [7] })), /"lineEndHyphens\.drop\[0\]" must be text, but it is the number 7\./u);
+  assert.match(
+    await withHuertosRefused((d) => (d.lineEndHyphens = { keep: ["proceedings"] })),
+    /"lineEndHyphens\.keep\[0\]" must be two words joined by a hyphen, as "pro-ceedings", but it is the text "proceedings"\./u,
+  );
+  assert.match(await withHuertosRefused((d) => (d.lineEndHyphens = { keep: ["pro-"] })), /"lineEndHyphens\.keep\[0\]" must be two words joined by a hyphen/u);
+  assert.match(
+    await withHuertosRefused((d) => (d.lineEndHyphens = { keep: ["Third-party"], drop: ["third-party"] })),
+    /"lineEndHyphens\.drop" declares "third-party" a second time; declare each pair once, under "keep" or "drop"\./u,
+  );
+});
+
 test("paragraphs that start at a position refuse unknown fields and values of the wrong kind, with the field named (issue #195)", async () => {
   const position = { startsAt: "position", leftEdge: 150, tolerance: 2, headingNameIndent: 100, paragraphIndent: 10, indentStep: 20, laterLines: "at the left edge" };
   assert.match(await withHuertosRefused((d) => (d.paragraphs = { ...position, indentTolerance: 1 })), /"paragraphs\.indentTolerance" is a field the schema does not know\./u);

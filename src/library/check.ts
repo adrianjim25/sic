@@ -15,7 +15,11 @@
 // justified text do not count, but a space inside a word or a word joined to
 // the next does. The one allowance: where the second reading runs words
 // together, it is matched by those words with the spaces taken out, as it
-// cannot say where they were (see joinedPieces).
+// cannot say where they were (see joinedPieces). And where the definition
+// declares lineEndHyphens, a word of the second reading that ends its line
+// with a hyphen, with the word that starts the next line, matches one word
+// of the Library: the two run together, with the hyphen or without it
+// (ADR 0011).
 
 import type { BuiltBodyOfLaw, NumberedText, PlaceInText, PrintedAs, StructureUnit } from "./build.ts";
 import { pathsBefore, unitsEntered } from "./build.ts";
@@ -33,6 +37,8 @@ interface Word {
   where: string;
   /** Its page and line in the second reading, for a word of the second reading. */
   at?: PlaceInText;
+  /** For a word of the second reading, whether it is the last on its line. */
+  endsLine?: boolean;
 }
 
 const PARTS = ["provisions", "front matter", "compiler's notes", "compiler's notes inside provisions"] as const;
@@ -46,7 +52,7 @@ export function checkWords(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw
   const read = wordsOfReading(definition, lines.lines);
   const held = wordsOfLibrary(definition, body);
   for (const part of PARTS) {
-    const difference = firstDifference(held[part], read[part]);
+    const difference = firstDifference(held[part], read[part], definition.lineEndHyphens !== undefined);
     if (difference !== undefined) {
       const at = difference.at;
       return { passed: false, difference: `In the ${part}, ${difference.text}`, ...(at ? { at } : {}) };
@@ -184,7 +190,7 @@ function readAroundNotes(lines: Pick<Line, "page" | "lineOnPage" | "words">[], m
   for (const match of joined.matchAll(/\S+/gu)) {
     const stretch = lastAtOrBefore(joinedStarts, match.index);
     const offset = (outside[stretch]?.from ?? 0) + match.index - (joinedStarts[stretch] ?? 0);
-    words.push(wordAt(match[0], offset));
+    words.push({ ...wordAt(match[0], offset), endsLine: joined[match.index + match[0].length] === "\n" });
   }
   return { outside: words, notes };
 }
@@ -216,7 +222,7 @@ function wordsIn(text: string): string[] {
  * lawyer to find in the PDF, with the second reading's page and line there:
  * its last word's, when the Library goes on after it ends.
  */
-function firstDifference(held: Word[], read: Word[]): { text: string; at: PlaceInText | undefined } | undefined {
+function firstDifference(held: Word[], read: Word[], lineEndHyphens: boolean): { text: string; at: PlaceInText | undefined } | undefined {
   let i = 0;
   let r = 0;
   for (;;) {
@@ -225,6 +231,11 @@ function firstDifference(held: Word[], read: Word[]): { text: string; at: PlaceI
       r++;
     }
     if (i === held.length || r === read.length) break;
+    if (lineEndHyphens && brokenAtLineEnd(held[i].word, read, r)) {
+      i++;
+      r += 2;
+      continue;
+    }
     const pieces = joinedPieces(held, i, read[r].word);
     if (pieces === 0) break;
     i += pieces;
@@ -262,6 +273,14 @@ function joinedPieces(held: Word[], i: number, runTogether: string): number {
     if (joined.length === runTogether.length) return j - i >= 2 ? j - i : 0;
   }
   return 0;
+}
+
+/** Whether a Library word is the second reading's word r, ending its line with a hyphen, run together with the next line's first word, with or without the hyphen. */
+function brokenAtLineEnd(word: string, read: Word[], r: number): boolean {
+  const end = read[r];
+  const next = read[r + 1];
+  if (!end.endsLine || !end.word.endsWith("-") || next === undefined) return false;
+  return word === end.word + next.word || word === end.word.slice(0, -1) + next.word;
 }
 
 // How many words on each side of a difference are shown.

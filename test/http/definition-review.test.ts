@@ -365,3 +365,18 @@ test("lines printed away from the declared positions are listed only where the d
   const notRead = visibleText(sectionOf(await (await fetch(new URL(REVIEW("plazas"), byColumns.url))).text(), "to-check"));
   assert.doesNotMatch(notRead, /usual positions/, "no line was measured, so no list says none was off");
 });
+
+test("where the definition joins words broken across lines, the page lists every declared pair in full and counts the pairs the text settled, folded (issue #195)", async (t) => {
+  const pages = [["Artículo 1. Alcance.", "La co-", "propiedad y el proce-", "dimiento rigen.", "", "Este procedimiento."]];
+  const library = await copyWithUnregisteredPlazas(pages, { definition: (d) => (d.lineEndHyphens = { keep: ["co-propiedad"], drop: [] }) });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const html = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
+
+  assert.match(visibleText(sectionOf(html, "trial")), /Trial build Passed/);
+  assert.deepEqual(listedUnder(html, "to-check", "Words broken across two lines, joined as the definition declares"), ['"co-" / "propiedad" served as "co-propiedad"']);
+  const settled = /<details class="settled-hyphens">([\s\S]*?)<\/details>/.exec(sectionOf(html, "to-check"))?.[1] ?? "";
+  assert.match(visibleText(/<summary>([\s\S]*?)<\/summary>/.exec(settled)?.[1] ?? ""), /^1 word broken across two lines, joined as the text prints them whole elsewhere$/);
+  assert.deepEqual(listedUnder(html, "to-check", "Joined as printed whole elsewhere"), ['"proce-" / "dimiento" served as "procedimiento"']);
+});

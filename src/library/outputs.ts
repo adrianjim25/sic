@@ -20,6 +20,7 @@ import { join } from "node:path";
 import type { BaseTextReport, BuiltBodyOfLaw, CheckReport, LibraryBuild, NumberedText, StructureUnit } from "./build.ts";
 import { pathsBefore, unitsEntered } from "./build.ts";
 import type { SetAsideRule } from "./definition.ts";
+import type { JoinedPair } from "./line-end-hyphens.ts";
 import type { AmendmentsReport } from "./amendments.ts";
 import type { RegisterContents } from "./register.ts";
 import { describeTouch, LANGUAGES } from "./register.ts";
@@ -181,6 +182,20 @@ export function formatBaseTextReport(report: BaseTextReport): string[] {
       "Words the base text prints with a gap inside, read whole by the definition's declared fixes. The mechanical check's second reading confirms each:",
       "",
       ...report.spacingFixes.map(({ page, printed, reads }) => `- page ${page}: "${printed}" read as "${reads}"`),
+    );
+  }
+  if (report.lineEndHyphens !== undefined) {
+    const { declared, settled } = report.lineEndHyphens;
+    const pairs = (joined: JoinedPair[]) => joined.map(({ before, after, served }) => `- "${before}-" / "${after}" served as "${served}"`);
+    out.push(
+      "",
+      `Words broken across two lines with a hyphen, joined into one (ADR 0011). ${declared.length === 1 ? "1 pair the definition declares" : `${declared.length} pairs the definition declares`}:`,
+      "",
+      ...(declared.length > 0 ? pairs(declared) : ["None."]),
+      "",
+      `${settled.length === 1 ? "1 pair" : `${settled.length} pairs`} the text settles, by the one of the two forms it prints whole elsewhere:`,
+      "",
+      ...(settled.length > 0 ? pairs(settled) : ["None."]),
     );
   }
   if (report.footnoteMarkers !== undefined) {

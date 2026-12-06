@@ -304,6 +304,17 @@ export interface BodyOfLawDefinition {
    */
   spacingFixes: readonly SpacingFix[];
   /**
+   * Words broken across two lines with a hyphen, joined into one word
+   * (ADR 0011). Where a line of a paragraph, or of a heading's name, ends with
+   * a letter and a hyphen and the same paragraph goes on with a letter, the
+   * pair is joined: with its hyphen when listed under `keep`, without it when
+   * listed under `drop`; otherwise by the one of the two forms the base text
+   * prints whole elsewhere. A pair neither declared nor settled so fails the
+   * build, every one listed at once, and so does a declared pair the text
+   * never breaks. Left out, every line break is a space, as printed.
+   */
+  lineEndHyphens?: LineEndHyphens;
+  /**
    * Footnote markers the base text prints glued to the word before them, in a
    * heading or the text: "recomendar1", "amicus curiae23*". Each is dropped
    * from its line, and the words around it are kept as printed. The mechanical
@@ -452,6 +463,18 @@ export interface CrossReferenceExample {
 }
 
 /** One word, or a few, that the base text prints with a gap inside: "o l a Secretaria", read as "o la Secretaria". */
+/**
+ * The pairs a definition declares, each as the two pieces joined by the
+ * hyphen the line ends with, as "pro-ceedings" for "pro-" and "ceedings".
+ * Capitals do not count: "SOCIAL-SECURITY" and "social-security" are one pair.
+ */
+export interface LineEndHyphens {
+  /** Pairs joined with their hyphen, as "third-party". */
+  keep: readonly string[];
+  /** Pairs joined without their hyphen, as "pro-ceedings", served "proceedings". */
+  drop: readonly string[];
+}
+
 export interface SpacingFix {
   /** The page it is on, counted from 1. */
   page: number;

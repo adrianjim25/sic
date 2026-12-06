@@ -53,6 +53,7 @@ import type {
   SecondCiteForm,
   SetAsideRule,
   SpacingFix,
+  LineEndHyphens,
   FootnoteMarker,
   StructureLevel,
 } from "./definition.ts";
@@ -189,6 +190,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     "markedCompilersNotes",
     "frontMatter",
     "spacingFixes",
+    "lineEndHyphens",
     "footnoteMarkers",
     "notHeadings",
     "emptyUnits",
@@ -215,6 +217,7 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     ...optional(d, "markedCompilersNotes", "", (v, path) => listOf(v, path, marksOf)),
     frontMatter: setAsideRulesOf(required(d, "frontMatter", ""), "frontMatter", pieces),
     spacingFixes: listField(d, "spacingFixes", "", spacingFixOf),
+    ...optional(d, "lineEndHyphens", "", lineEndHyphensOf),
     ...optional(d, "footnoteMarkers", "", (v, path) => listOf(v, path, footnoteMarkerOf)),
     ...optional(d, "notHeadings", "", (v, path) => listOf(v, path, notAHeadingOf)),
     ...optional(d, "emptyUnits", "", (v, path) => listOf(v, path, emptyUnitOf)),
@@ -411,6 +414,29 @@ function spacingFixOf(value: unknown, path: string): SpacingFix {
     reads: textField(f, "reads", path),
   };
 }
+
+/** Each pair is two words joined by the hyphen a line ends with, and none is declared twice or both ways. */
+function lineEndHyphensOf(value: unknown, path: string): LineEndHyphens {
+  const h = objectOf(value, path, ["keep", "drop"]);
+  const pair = (v: unknown, at: string) => {
+    const text = textOf(v, at);
+    if (!BROKEN_PAIR.test(text)) wrongKind(at, 'two words joined by a hyphen, as "pro-ceedings"', v);
+    return text;
+  };
+  const keep = optional(h, "keep", path, (v, at) => listOf(v, at, pair)).keep ?? [];
+  const drop = optional(h, "drop", path, (v, at) => listOf(v, at, pair)).drop ?? [];
+  const seen = new Set<string>();
+  for (const [field, pairs] of [["keep", keep], ["drop", drop]] as const) {
+    for (const p of pairs) {
+      const key = p.toLowerCase();
+      if (seen.has(key)) throw new Refusal(`"${fieldPath(path, field)}" declares "${p}" a second time; declare each pair once, under "keep" or "drop".`);
+      seen.add(key);
+    }
+  }
+  return { keep, drop };
+}
+
+const BROKEN_PAIR = /^[\p{L}\p{M}]+(?:-[\p{L}\p{M}]+)+$/u;
 
 function footnoteMarkerOf(value: unknown, path: string): FootnoteMarker {
   const f = objectOf(value, path, ["page", "printed", "marker"]);

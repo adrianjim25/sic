@@ -15,6 +15,7 @@
 // tool's memory only; signing writes the register, and nothing else.
 
 import type { BaseTextReport, HeadingFound } from "../library/build.ts";
+import type { JoinedPair } from "../library/line-end-hyphens.ts";
 import type { DefinitionUnderReview } from "../library/definition-review.ts";
 import { MISMATCH_NOTE_LIMIT, mismatchedSaying, type FlaggedPage, type PageCheckState, type PagesSetAsideWhole } from "../library/page-check.ts";
 import { describeLaw } from "../library/register.ts";
@@ -438,12 +439,19 @@ function renderToCheck(report: BaseTextReport | undefined): string {
       ? [["Lines printed away from the usual positions, such as a centred line or a heading with no heading word", (report.offPositions ?? []).map(({ page, line, words, fromLeftEdge }) => `Page ${page}, line ${line}, ${fromLeftEdge} points from the left edge: ${words}`)] as [string, string[]]]
       : []),
   ];
+  // Only where the definition joins words broken across lines: each pair it declares, and the pairs the text settled, folded.
+  const hyphens = report?.lineEndHyphens;
+  const pair = ({ before, after, served }: JoinedPair) => `"${before}-" / "${after}" served as "${served}"`;
+  if (hyphens) lists.push(["Words broken across two lines, joined as the definition declares", hyphens.declared.map(pair)]);
   const total = lists.reduce((sum, [, items]) => sum + items.length, 0);
+  const settled = hyphens
+    ? `\n<details class="settled-hyphens">\n<summary>${counted(hyphens.settled.length, "word", "words")} broken across two lines, joined as the text prints them whole elsewhere</summary>\n${list("Joined as printed whole elsewhere", hyphens.settled.map(pair))}\n</details>`
+    : "";
   return `<section class="to-check" id="to-check">
 ${fold(
   "To check against the PDF",
   total === 0 ? "none" : `${counted(total, "place", "places")} where the tool changed or doubted what it read`,
-  lists.map(([heading, items]) => list(heading, items)).join("\n"),
+  lists.map(([heading, items]) => list(heading, items)).join("\n") + settled,
 )}
 </section>`;
 }

@@ -75,6 +75,7 @@ import { checkCiteStyles, citeClashes } from "./second-cite.ts";
 import type { Line, MarkedCompilersNote, SetAsideKind } from "./lines.ts";
 import { CompilersNoteCutter, linesOf, rangeNeverClosed, type RulesTaking, setAsideRules, takes, withFootnoteMarkersDropped, withPositions } from "./lines.ts";
 import { recordingReads, type FilesRead } from "./files-read.ts";
+import { type JoinedPair, LineEndJoins } from "./line-end-hyphens.ts";
 
 export interface Library {
   bodiesOfLaw: BuiltBodyOfLaw[];
@@ -269,6 +270,11 @@ export interface BaseTextReport {
    * how far right of the left edge it stands, in points (issue #195). Listed, never a failure. Absent when none.
    */
   offPositions?: { page: number; line: number; words: string; fromLeftEdge: number }[];
+  /**
+   * Where the definition declares lineEndHyphens: every word broken across two lines and joined, once each, by the
+   * pair the definition declares and by the form the base text prints whole elsewhere (ADR 0011). Absent otherwise.
+   */
+  lineEndHyphens?: { declared: JoinedPair[]; settled: JoinedPair[] };
   /** Every structure heading, rule group and provision heading the split found, in the order of the text, when it split the base text (issue #88). */
   headings?: HeadingFound[];
   /** Each inciso label that skips ahead in its sequence. */
@@ -1004,7 +1010,7 @@ function splitBodyOfLaw(
   const path: (StructureUnit | undefined)[] = [];
   let current: Entry | undefined;
   // Adds a line to the name of the heading just read, while that name may still run on.
-  let runOn: ((words: string) => void) | undefined;
+  let runOn: ((line: Line) => void) | undefined;
   // The structure unit just headed whose level's name runs on by a count of lines, and how many it may still take.
   let nameRun: { unit: StructureUnit; lines: number; left: number } | undefined;
   // The provision just headed, while its second cite may still be on the next line: until
@@ -1070,6 +1076,10 @@ function splitBodyOfLaw(
       throw new BuildError(`${astray.length === 1 ? "A kept line stands" : `${astray.length} kept lines stand`} where the split cannot read it, all listed here. ${astray.join(" ")}`, placeOf(first));
     }
   }
+  // Words broken across lines are joined only where the definition declares lineEndHyphens.
+  const hyphens = definition.lineEndHyphens ? new LineEndJoins(definition.lineEndHyphens, lines.map((l) => l.words)) : undefined;
+  // A heading's name with a line run on to it.
+  const runOnto = (name: string, line: Line) => (hyphens ? hyphens.join([name, line.words], { where: where(line), at: placeOf(line) }) : joinLines([name, line.words]));
   // Each kept line of text at none of the positions the definition's numbers give, as a centred line.
   const offPositions: NonNullable<BaseTextReport["offPositions"]> = [];
   const declaredText = declaredNotHeadings(lines, definition);
@@ -1136,7 +1146,7 @@ function splitBodyOfLaw(
     citeMayRunOn = undefined;
     if (headed && citeAtEnd && citeRunsOn(citeAtEnd, headed.title, line.words)) {
       notedIfOpensLikeHeading(line);
-      headed.title = joinLines([headed.title, line.words]);
+      headed.title = runOnto(headed.title, line);
       headed.lastPage = line.page;
       previous = line.words;
       continue;
@@ -1171,7 +1181,7 @@ function splitBodyOfLaw(
       const unit: StructureUnit = { level: level.name, number: levelHeading.number, name: levelHeading.name, ...(levelHeading.printedAs ? { printedAs: levelHeading.printedAs } : {}) };
       path[levelIndex] = unit;
       headingsRead.push({ unit, depth: levelIndex, page: line.page, at: placeOf(line), structure: path.filter((u): u is StructureUnit => u !== undefined), line: joinLines([line.words]) });
-      runOn = (words) => (unit.name = joinLines([unit.name, words]));
+      runOn = (next) => (unit.name = runOnto(unit.name, next));
       nameRun = level.nameRunsOn ? { unit, lines: level.nameRunsOn.lines, left: level.nameRunsOn.lines } : undefined;
       headingRunningOn = undefined;
       previous = line.words;
@@ -1195,7 +1205,7 @@ function splitBodyOfLaw(
       entries.push(entry);
       headingsRead.push({ entry });
       current = entry;
-      runOn = (words) => (entry.title = joinLines([entry.title, words]));
+      runOn = (next) => (entry.title = runOnto(entry.title, next));
       headingRunningOn = entry;
       if (citeAtEnd && !citeAtEnd.test(entry.title)) citeMayRunOn = entry;
       previous = line.words;
@@ -1219,7 +1229,7 @@ function splitBodyOfLaw(
         );
       }
       nameRun.left--;
-      unit.name = joinLines([unit.name, line.words]);
+      unit.name = runOnto(unit.name, line);
       previous = line.words;
       continue;
     }
@@ -1232,7 +1242,7 @@ function splitBodyOfLaw(
     // A heading's name runs on where the line is not where a paragraph begins.
     const beginsParagraph = layout !== undefined && line.indent > layout.indentTolerance && line.indent < layout.headingNameIndent;
     if (runOn && (layout ? !beginsParagraph : headingNamesRunOn) && !opensInciso) {
-      runOn(line.words);
+      runOn(line);
       // The wait for a cite is worked out again from the whole title so far:
       // words that ran on may follow what looked like a cite, or open one.
       if (citeAtEnd && headingRunningOn) citeMayRunOn = citeAtEnd.test(headingRunningOn.title) ? undefined : headingRunningOn;
@@ -1334,7 +1344,7 @@ function splitBodyOfLaw(
       ...(entry.printedAs ? { printedAs: entry.printedAs } : {}),
       structure: entry.structure.map((unit) => ({ ...unit })),
       pages: Array.from({ length: entry.lastPage - entry.firstPage + 1 }, (_, i) => entry.firstPage + i),
-      text: paragraphsOf(entry, definition, skippedLabels, labelsInsideLines),
+      text: paragraphsOf(entry, definition, skippedLabels, labelsInsideLines, hyphens),
       ...(entry.compilersNotes.length > 0 ? { compilersNotes: entry.compilersNotes.map((note) => note.words) } : {}),
       ...(cite ? { secondCite: cite } : {}),
       // Found once every body of law is built, so that a reference to another can be resolved.
@@ -1388,6 +1398,9 @@ function splitBodyOfLaw(
     };
   });
 
+  const hyphenProblem = hyphens?.problem();
+  if (hyphenProblem) throw new BuildError(`${definition.shortName}, ${file}: ${hyphenProblem.message}`, hyphenProblem.at);
+
   if (builtProvisions.length === 0) {
     throw new BuildError(`${definition.shortName}: no provision found in ${file}.`);
   }
@@ -1422,6 +1435,7 @@ function splitBodyOfLaw(
       ...(numberSkips.length > 0 ? { numberSkips } : {}),
       ...(labelsInsideLines.length > 0 ? { labelsInsideLines } : {}),
       ...(offPositions.length > 0 ? { offPositions } : {}),
+      ...(hyphens ? { lineEndHyphens: hyphens.report() } : {}),
       headings,
       skippedLabels,
       spacingFixes: definition.spacingFixes.map(({ page, printed, reads }) => ({ page, printed, reads })),
@@ -1648,6 +1662,7 @@ function paragraphsOf(
   definition: BodyOfLawDefinition,
   skipped: BaseTextReport["skippedLabels"],
   inside: NonNullable<BaseTextReport["labelsInsideLines"]>,
+  hyphens: LineEndJoins | undefined,
 ): Paragraph[] {
   const layout = layoutOf(definition);
   const tolerance = layout?.indentTolerance ?? 0;
@@ -1657,7 +1672,7 @@ function paragraphsOf(
   const read = entry.paragraphs
     .filter(({ lines }) => lines.length > 0)
     .map(({ indent, lines, first, laterAt }) => {
-      const words = joinLines(lines);
+      const words = hyphens ? hyphens.join(lines, first ?? entry) : joinLines(lines);
       return { indent, laterAt, words, label: definition.incisos ? labelOf(definition.incisos, words) : undefined, first: first ?? entry };
     });
   // Whether a label after paragraph `index` is the next in this inciso's sequence.
