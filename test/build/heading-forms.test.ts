@@ -178,3 +178,13 @@ test("the register command refuses a split the heading checks fail: a provision 
   assert.equal(read.kind, "problem");
   assert.match(read.kind === "problem" ? read.problem : "", /heading of Artículo 2, which is not among the provisions found/);
 });
+
+test("a number never stops before a \"-\" joined to a letter: \"3-A\" is never Artículo 3 named \"A.\", even with a \"-\" separator and no space before the name", async () => {
+  const trial = await code(["Artículo 2. Inicio.", "", "Texto dos.", "", "Artículo 3-A. Nuevo.", "", "Texto tres.", "", "Artículo 4. Fin.", "", "Texto cuatro."], [], (definition) => {
+    definition.provision = { word: "Artículo", number: "\\d+", separator: ["-", "."], spaceBeforeName: "optional" };
+  });
+
+  assert.equal(trial.passed, false);
+  assert.deepEqual(trial.failures.map((f) => f.at), [{ page: 1, line: 5 }]);
+  assert.match(trial.failures[0].problem, /heading of Artículo 3-A, which is not among the provisions found/);
+});

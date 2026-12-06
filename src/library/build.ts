@@ -1785,9 +1785,9 @@ function memberPattern(member: RegExp): RegExp {
   return new RegExp(`^(?:${member.source})$`, "u");
 }
 
-// After a heading's number, no digit, and no "." or "-" joined to a digit: "Regla 4.5" is never Regla 4. No letter
-// either, unless a separator begins with one, as "ro." in "1ro.".
-const HEADING_NUMBER_ENDS = "(?!\\p{N}|[.\\-]\\p{N})";
+// After a heading's number, no digit, no "." or "-" joined to a digit, and no "-" joined to a letter: "Regla 4.5" is
+// never Regla 4, nor "3-A" 3. No letter either, unless a separator begins with one, as "ro." in "1ro.".
+const HEADING_NUMBER_ENDS = "(?!\\p{N}|[.\\-]\\p{N}|-\\p{L})";
 const NO_LETTER_AFTER = "(?!\\p{L})";
 
 /** A whole heading line: one of the form's words, a number, one of its separators, longest first, then an optional name. */
