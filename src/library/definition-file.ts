@@ -396,7 +396,10 @@ function footnoteMarkerOf(value: unknown, path: string): FootnoteMarker {
 
 function notAHeadingOf(value: unknown, path: string): NotAHeading {
   const n = objectOf(value, path, ["page", "printed"]);
-  return { page: wholeField(n, "page", path), printed: textField(n, "printed", path) };
+  const printed = textField(n, "printed", path);
+  // Empty words would be found everywhere on the page, and the search for them would never end.
+  if (printed === "") throw new Refusal(`"${fieldPath(path, "printed")}" is empty; give the words of the line as printed.`);
+  return { page: wholeField(n, "page", path), printed };
 }
 
 function emptyUnitOf(value: unknown, path: string): EmptyUnit {

@@ -108,6 +108,7 @@ test("the heading forms' new fields and declarations are refused, with the field
   assert.match(await withHuertosRefused((d) => (d.notHeadings = [{ page: 1 }])), /"notHeadings\[0\]\.printed" is missing\./u);
   assert.match(await withHuertosRefused((d) => (d.notHeadings = [{ page: 1, printed: "x", line: 3 }])), /"notHeadings\[0\]\.line" is a field the schema does not know\./u);
   assert.match(await withHuertosRefused((d) => (d.emptyUnits = [{ level: "Capítulo", number: 2 }])), /"emptyUnits\[0\]\.number" must be text/u);
+  assert.match(await withHuertosRefused((d) => (d.notHeadings = [{ page: 1, printed: "" }])), /"notHeadings\[0\]\.printed" is empty/u);
 });
 
 test("a definition with a pattern that does not compile is refused, with the field named", async () => {

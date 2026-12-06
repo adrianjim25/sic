@@ -1372,6 +1372,8 @@ function placeKey(line: Pick<Line, "page" | "lineOnPage">): string {
 function declaredNotHeadings(lines: Line[], definition: BodyOfLawDefinition): Set<string> {
   const places = new Set<string>();
   for (const { page, printed } of definition.notHeadings ?? []) {
+    // The schema refuses empty words; a search for them would never end.
+    if (printed === "") throw new BuildError(`${definition.shortName}: a line declared under notHeadings gives no words.`);
     const found: Line[] = [];
     for (const line of lines) {
       if (line.page !== page) continue;
