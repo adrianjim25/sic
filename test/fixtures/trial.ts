@@ -79,11 +79,11 @@ export async function copyWithUnregisteredPlazas(
 }
 
 /**
- * The trial build of plazas in a copy of the fixture library, its base text a
- * text file of the lines given (a line "\f" starts a new page), with no
- * signature file yet. `definition` may change its definition first.
+ * A copy of the fixture library with plazas in it, its base text a text file
+ * of the lines given (a line "\f" starts a new page), with no signature file
+ * yet. `definition` may change its definition first.
  */
-export async function trialOfPlazasText(lines: string[], definition?: (definition: Record<string, unknown>) => void): Promise<TrialBuild> {
+export async function copyWithPlazasText(lines: string[], definition?: (definition: Record<string, unknown>) => void): Promise<string> {
   const library = await copyOfFixture();
   const folder = join(library, "bodies", "plazas");
   await cp(PLAZAS, folder, { recursive: true });
@@ -92,7 +92,12 @@ export async function trialOfPlazasText(lines: string[], definition?: (definitio
     definition?.(parsed);
   });
   await writeFile(join(folder, "texto.txt"), `${lines.join("\n")}\n`);
-  return trialBuild(library, "plazas");
+  return library;
+}
+
+/** The trial build of plazas in a copy made by copyWithPlazasText. */
+export async function trialOfPlazasText(lines: string[], definition?: (definition: Record<string, unknown>) => void): Promise<TrialBuild> {
+  return trialBuild(await copyWithPlazasText(lines, definition), "plazas");
 }
 
 /** Rewrites a definition file with the change given made to it. */

@@ -219,6 +219,8 @@ ${headings.map(item).join("\n")}
 }
 
 function describeHeading({ kind, level, number, title }: HeadingFound): string {
+  // A unit with no number is shown as its line was printed.
+  if (number === "") return title;
   return `${level} ${number}. ${title}${kind === "rule group" ? ", a rule group" : ""}`;
 }
 

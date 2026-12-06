@@ -6,10 +6,13 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-
 import type { TrialBuild } from "../../src/library/trial.ts";
 import { formatTrialReport } from "../../src/library/trial.ts";
-import { trialOfPlazasText } from "../fixtures/trial.ts";
+import { join } from "node:path";
+
+import { readBodyOfLawForRegister } from "../../src/library/build.ts";
+import { signWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { copyWithPlazasText, trialOfPlazasText } from "../fixtures/trial.ts";
 
 const ARTICULO = { word: "Artículo", number: "\\d+", separator: ". —" };
 const LIBRO = { name: "Libro", word: "LIBRO", number: "PRIMERO|SEGUNDO", separator: "." };
@@ -131,4 +134,38 @@ test('"Regla 4.5" never reads as Regla 4, even with a short separator and the na
     ["5", "Horario."],
   ]);
   assert.deepEqual(trial.report?.wrappedReferences, [{ page: 1, line: 5, words: "Regla 4.5 dispone otra cosa." }]);
+});
+
+test("a separator that begins with a letter, as an ordinal's ending, still follows the number", async () => {
+  const trial = await code(["Artículo 1ro. Alcance.", "", "Texto uno.", "", "Artículo 2do. Horario.", "", "Texto dos."], [], (definition) => {
+    definition.provision = { word: "Artículo", number: "\\d+", separator: ["ro.", "do."] };
+  });
+
+  assert.deepEqual(trial.failures, []);
+  assert.deepEqual(headingsOf(trial), ["Artículo 1: Alcance.", "Artículo 2: Horario."]);
+});
+
+test("an unnumbered unit with no provision is declared by its own line, whatever name runs on after it; a declaration that matches no empty unit fails", async () => {
+  const lines = ["Artículo 1. — Alcance.", "", "Texto uno.", "", "DISPOSICIONES FINALES", "(Reservado)"];
+  const level = { ...LIBRO, unnumbered: ["DISPOSICIONES FINALES"], nameRunsOn: { lines: 1 } };
+
+  const declared = await code(lines, [level], (definition) => (definition.emptyUnits = [{ level: "Libro", number: "DISPOSICIONES FINALES" }]));
+  assert.deepEqual(declared.failures, []);
+  assert.deepEqual(declared.body?.emptyUnits, [{ structure: [{ level: "Libro", number: "", name: "DISPOSICIONES FINALES (Reservado)" }] }]);
+
+  const stale = await code(lines.slice(0, 3), [level], (definition) => (definition.emptyUnits = [{ level: "Libro", number: "DISPOSICIONES FINALES" }]));
+  assert.equal(stale.passed, false);
+  assert.match(stale.failures[0].problem, /emptyUnits declares Libro DISPOSICIONES FINALES, but no unit of that level and number is found without a provision/);
+});
+
+test("the register command refuses a split the heading checks fail: a provision may be missing from it", async () => {
+  const library = await copyWithPlazasText(["Artículo 1. — Alcance.", "", "Texto uno.", "", "Artículo 2. —Términos.", "", "Texto dos."], (definition) => {
+    definition.provision = ARTICULO;
+    definition.structure = [];
+  });
+  await signWithTestPassphrase(library, join(library, "bodies", "plazas", "texto.txt"));
+
+  const read = await readBodyOfLawForRegister(library, "plazas");
+  assert.equal(read.kind, "problem");
+  assert.match(read.kind === "problem" ? read.problem : "", /heading of Artículo 2, which is not among the provisions found/);
 });

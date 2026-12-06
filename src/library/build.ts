@@ -41,6 +41,7 @@ import { formatAddress, formatIdentity } from "./address.ts";
 import type {
   BaseTextSource,
   BodyOfLawDefinition,
+  EmptyUnit,
   FootnoteMarker,
   HeadingForm,
   IncisoForm,
@@ -246,7 +247,7 @@ export interface BaseTextReport {
    * nor, for a provision's, names a provision found (issue #195). Any fails
    * the build, all of them together.
    */
-  headingFailures?: { problem: string; at: PlaceInText }[];
+  headingFailures?: { problem: string; at?: PlaceInText }[];
   /** Each line the definition declares is not a heading, as read. Absent when it declares none. */
   notHeadings?: LineSetAside[];
   /** Each structure unit the definition declares has no provision under it, found so. Absent when it declares none. */
@@ -453,7 +454,8 @@ export async function buildLibrary(
           : read?.kind === "problem"
             ? read.problem
             : undefined;
-      const problemAt = headingFailures ? { problemAt: headingFailures[0].at } : !outcome.passed && outcome.at ? { problemAt: outcome.at } : {};
+      const firstAt = headingFailures?.[0]?.at;
+      const problemAt = headingFailures ? (firstAt ? { problemAt: firstAt } : {}) : !outcome.passed && outcome.at ? { problemAt: outcome.at } : {};
       let amendments: AmendmentsReport | undefined;
       // Without a register, there is no amendment to apply: the provisions are the base text's, each with the identity it takes on entering.
       let built: BuiltBodyOfLaw | undefined = outcome.passed && !register && !headingFailures ? body : undefined;
@@ -635,7 +637,9 @@ export async function readBodyOfLawForRegister(
   try {
     const baseText = await readBaseText(join(dir, definition.baseText.file), await readVerificationKey(libraryDir));
     // The mechanical check is left to the build, which runs it at every start.
-    const { body } = inTime(DEFAULT_TIME_LIMIT_MS, "splitting its base text", () => splitBodyOfLaw(definition, baseText.text));
+    const { body, report } = inTime(DEFAULT_TIME_LIMIT_MS, "splitting its base text", () => splitBodyOfLaw(definition, baseText.text));
+    // A split the heading checks fail may have lost a provision: its addresses are no register's (issue #195).
+    if (report.headingFailures) return { kind: "problem", problem: headingFailuresProblem(report.headingFailures) };
     return { kind: "read", title: definition.title, language: definition.baseText.language, file, sha256: baseText.sha256, source: definition.baseText.source, addresses: addressesOf(body), definitionSha256: read.sha256 };
   } catch (error) {
     if (!(error instanceof BuildError)) throw error;
@@ -709,8 +713,8 @@ async function readingIn(dir: string, shortName: string): Promise<{ reading?: Ag
 }
 
 /** Every heading failure as one problem, each with its page and line. */
-function headingFailuresProblem(failures: { problem: string; at: PlaceInText }[]): string {
-  const each = failures.map(({ problem, at }) => `Page ${at.page}, line ${at.line}: ${problem}`);
+function headingFailuresProblem(failures: { problem: string; at?: PlaceInText }[]): string {
+  const each = failures.map(({ problem, at }) => (at ? `Page ${at.page}, line ${at.line}: ${problem}` : problem));
   return `${failures.length === 1 ? "A heading check fails" : `${failures.length} heading checks fail`}, all listed here. ${each.join(" ")}`;
 }
 
@@ -995,9 +999,11 @@ function splitBodyOfLaw(
   const opensLike = openingTest(definition);
   // Each kept line that opens like a heading and was not read as one, for the checks once every heading is known.
   const opensLikeHeading: { line: Line; opening: Opening; demoted: boolean }[] = [];
+  // A line put together around a compiler's note may carry another line's place than the one declared.
+  const declared = (line: Line) => declaredText.has(placeKey(line));
   const notedIfOpensLikeHeading = (line: Line, demoted = false) => {
     const opening = opensLike(line.words);
-    if (opening && !declaredText.has(placeKey(line))) opensLikeHeading.push({ line, opening, demoted });
+    if (opening && !declared(line)) opensLikeHeading.push({ line, opening, demoted });
   };
 
   for (const read of lines) {
@@ -1061,7 +1067,7 @@ function splitBodyOfLaw(
     const mayBeHeading = previous === undefined || previousWasHeading || endsSentence(definition, previous);
 
     // A line the definition declares is text is never read as a heading.
-    const mayBeRead = !declaredText.has(placeKey(line));
+    const mayBeRead = !declared(line) && !declared(read);
     const levelRead = mayBeRead ? readLevelHeading(line.words) : undefined;
     const levelIndex = levelRead?.index ?? -1;
     const levelHeading = levelRead?.heading;
@@ -1085,7 +1091,7 @@ function splitBodyOfLaw(
       path.length = levelIndex;
       const unit: StructureUnit = { level: level.name, number: levelHeading.number, name: levelHeading.name, ...(levelHeading.printedAs ? { printedAs: levelHeading.printedAs } : {}) };
       path[levelIndex] = unit;
-      headingsRead.push({ unit, depth: levelIndex, page: line.page, at: placeOf(line), structure: path.filter((u): u is StructureUnit => u !== undefined) });
+      headingsRead.push({ unit, depth: levelIndex, page: line.page, at: placeOf(line), structure: path.filter((u): u is StructureUnit => u !== undefined), line: joinLines([line.words]) });
       runOn = (words) => (unit.name = joinLines([unit.name, words]));
       nameRun = level.nameRunsOn ? { unit, lines: level.nameRunsOn.lines, left: level.nameRunsOn.lines } : undefined;
       headingRunningOn = undefined;
@@ -1361,7 +1367,7 @@ function declaredNotHeadings(lines: Line[], definition: BodyOfLawDefinition): Se
 }
 
 /** A heading the split read: a structure unit, with its depth, place and the units it is in, itself last; or a provision's entry. */
-type HeadingRead = { unit: StructureUnit; depth: number; page: number; at: PlaceInText; structure: StructureUnit[] } | { entry: Entry };
+type HeadingRead = { unit: StructureUnit; depth: number; page: number; at: PlaceInText; structure: StructureUnit[]; line: string } | { entry: Entry };
 
 /** How a line opens like a heading: with a structure level's word, or with the provision's word and a number. */
 type Opening = { level: string } | { number: string };
@@ -1414,9 +1420,10 @@ function headingChecks(
   opensLikeHeading: { line: Line; opening: Opening; demoted: boolean }[],
   readAsText: BaseTextReport["readAsText"],
   wrappedReferences: LineSetAside[],
-): { failures: { problem: string; at: PlaceInText }[]; empty: { structure: StructureUnit[]; next: Entry | undefined }[] } {
+): { failures: { problem: string; at?: PlaceInText }[]; empty: { structure: StructureUnit[]; next: Entry | undefined }[] } {
   const empty: { structure: StructureUnit[]; next: Entry | undefined }[] = [];
-  const failures: { problem: string; at: PlaceInText }[] = [];
+  const matchedEmpty: EmptyUnit[] = [];
+  const failures: { problem: string; at?: PlaceInText }[] = [];
   const numbers = new Set(entries.map((entry) => entry.number));
   const ifText = "If it is a heading, the heading form does not describe it. If it is text, declare it under notHeadings.";
   for (const { line, opening, demoted } of opensLikeHeading) {
@@ -1433,10 +1440,12 @@ function headingChecks(
     if (!("unit" in read)) continue;
     const next = headingsRead.slice(i + 1).find((later) => !("unit" in later) || later.depth <= read.depth);
     if (next !== undefined && !("unit" in next)) continue;
-    // A unit with no number is named by its line as printed.
+    // A unit with no number is named by its own line as printed, without any name that runs on after it.
     const { level } = read.unit;
-    const number = read.unit.number || read.unit.name;
-    if ((definition.emptyUnits ?? []).some((declared) => declared.level === level && declared.number === number)) {
+    const number = read.unit.number || read.line;
+    const declared = (definition.emptyUnits ?? []).find((unit) => unit.level === level && unit.number === number);
+    if (declared) {
+      matchedEmpty.push(declared);
       const next = headingsRead.slice(i + 1).find((later) => !("unit" in later));
       empty.push({ structure: read.structure, next: next && "entry" in next ? next.entry : undefined });
       continue;
@@ -1446,7 +1455,13 @@ function headingChecks(
       at: read.at,
     });
   }
-  return { failures: failures.sort((a, b) => a.at.page - b.at.page || a.at.line - b.at.line), empty };
+  // A declaration that matches no empty unit is stale: the unit has provisions, or is not there.
+  for (const declared of definition.emptyUnits ?? []) {
+    if (!matchedEmpty.includes(declared)) {
+      failures.push({ problem: `emptyUnits declares ${declared.level} ${declared.number}, but no unit of that level and number is found without a provision. Take the declaration out, or correct it.` });
+    }
+  }
+  return { failures: failures.sort((a, b) => (a.at?.page ?? Infinity) - (b.at?.page ?? Infinity) || (a.at?.line ?? 0) - (b.at?.line ?? 0)), empty };
 }
 
 /** Each place two provision numbers in a row, each whole or of whole numbers joined by ".", skip a whole number or go down. */
@@ -1741,8 +1756,10 @@ function memberPattern(member: RegExp): RegExp {
   return new RegExp(`^(?:${member.source})$`, "u");
 }
 
-// After a heading's number, no letter or digit, and no "." or "-" joined to a digit: "Regla 4.5" is never Regla 4.
-const HEADING_NUMBER_ENDS = "(?![\\p{L}\\p{N}]|[.\\-]\\p{N})";
+// After a heading's number, no digit, and no "." or "-" joined to a digit: "Regla 4.5" is never Regla 4. No letter
+// either, unless a separator begins with one, as "ro." in "1ro.".
+const HEADING_NUMBER_ENDS = "(?!\\p{N}|[.\\-]\\p{N})";
+const NO_LETTER_AFTER = "(?!\\p{L})";
 
 /** A whole heading line: one of the form's words, a number, one of its separators, longest first, then an optional name. */
 function headingPattern(form: HeadingForm): RegExp {
@@ -1750,7 +1767,7 @@ function headingPattern(form: HeadingForm): RegExp {
   const separators = [...form.separators].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|");
   const space = form.spaceBeforeName === "optional" ? "\\s*" : "\\s+";
   return new RegExp(
-    `^(?<word>${words})\\s+(?<number>${form.number.source})${HEADING_NUMBER_ENDS}(?<separator>${separators})(?:(?<space>${space})(?<name>.*\\S))?\\s*$`,
+    `^(?<word>${words})\\s+(?<number>${form.number.source})${HEADING_NUMBER_ENDS}${form.separators.some((separator) => /^\p{L}/u.test(separator)) ? "" : NO_LETTER_AFTER}(?<separator>${separators})(?:(?<space>${space})(?<name>.*\\S))?\\s*$`,
     "u",
   );
 }
