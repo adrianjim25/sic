@@ -1719,38 +1719,45 @@ function paragraphsOf(
 
     // An ambiguous label, such as "(i)", is read by its place: it continues
     // an open sequence it can follow, the one indented like it first and
-    // otherwise the innermost, or else it begins a new sequence.
-    const follows = (exactly: boolean) => {
-      const candidates: number[] = [];
-      for (let i = open.length - 1; i >= 0; i--) {
-        const position = label.positions.get(open[i].sequence);
-        if (position !== undefined && (exactly ? position === open[i].position + 1 : position > open[i].position)) {
+    // otherwise the innermost, or else it begins a new sequence. A label
+    // printed right after another ("(A)(i)") always begins one inside it.
+    const place = (label: NonNullable<typeof read[number]["label"]>, chained: boolean) => {
+      const starts = [...label.positions].find(([, position]) => position === 1)?.[0];
+      const follows = (exactly: boolean) => {
+        const candidates: number[] = [];
+        for (let i = open.length - 1; i >= 0; i--) {
+          const position = label.positions.get(open[i].sequence);
+          if (position === undefined || !(exactly ? position === open[i].position + 1 : position > open[i].position)) continue;
+          // A label that could begin a sequence, printed deeper than the inciso it would follow, begins one: "(i)" under "(h)" is a numeral.
+          if (exactly && layout && starts !== undefined && indent - open[i].indent > tolerance) continue;
           candidates.push(i);
         }
+        return candidates.find((i) => layout && Math.abs(open[i].indent - indent) <= tolerance) ?? candidates[0] ?? -1;
+      };
+      let level = chained ? -1 : follows(true);
+      if (level === -1 && starts !== undefined) {
+        // A new sequence sits inside the innermost open inciso whose label is
+        // indented less, and that no paragraph without a label has closed.
+        if (layout && !chained) {
+          while (open.length > 0 && ((open.at(-1)?.indent ?? 0) >= indent - tolerance || open.at(-1)?.closed)) open.pop();
+        }
+        open.push({ sequence: starts, position: 0, label: "", indent, closed: false });
+        level = open.length - 1;
       }
-      return candidates.find((i) => layout && Math.abs(open[i].indent - indent) <= tolerance) ?? candidates[0] ?? -1;
+      if (level === -1) {
+        // The base text skips a label, or prints one where no paragraph begins.
+        // The label is read as the next in its sequence, and the skip is reported.
+        level = follows(false);
+        if (level === -1) throw new BuildError(`${first.where}: the inciso ${label.text} follows no inciso it could come after.`, first.at);
+        skipped.push({ number: entry.number, label: label.text, follows: open[level].label });
+      }
+      open.length = level + 1;
+      const position = label.positions.get(open[level].sequence) ?? 0;
+      open[level] = { ...open[level], position, label: label.text, indent, closed: false };
+      return level;
     };
-    let level = follows(true);
-    const starts = [...label.positions].find(([, position]) => position === 1)?.[0];
-    if (level === -1 && starts !== undefined) {
-      // A new sequence sits inside the innermost open inciso whose label is
-      // indented less, and that no paragraph without a label has closed.
-      if (layout) {
-        while (open.length > 0 && ((open.at(-1)?.indent ?? 0) >= indent - tolerance || open.at(-1)?.closed)) open.pop();
-      }
-      open.push({ sequence: starts, position: 0, label: "", indent, closed: false });
-      level = open.length - 1;
-    }
-    if (level === -1) {
-      // The base text skips a label, or prints one where no paragraph begins.
-      // The label is read as the next in its sequence, and the skip is reported.
-      level = follows(false);
-      if (level === -1) throw new BuildError(`${first.where}: the inciso ${label.text} follows no inciso it could come after.`, first.at);
-      skipped.push({ number: entry.number, label: label.text, follows: open[level].label });
-    }
-    open.length = level + 1;
-    const position = label.positions.get(open[level].sequence) ?? 0;
-    open[level] = { ...open[level], position, label: label.text, indent, closed: false };
+    let level = place(label, false);
+    if (label.then) level = place(label.then, true);
     paragraphs.push({ inciso: open.map((o) => o.label).join(""), depth: layout ? indentDepth : level, words });
     listInside(words);
   }
@@ -1758,18 +1765,24 @@ function paragraphsOf(
 }
 
 /** The inciso label that opens a paragraph, with its place in each sequence it could belong to. */
-function labelOf(form: IncisoForm, words: string): { text: string; positions: Map<IncisoSequence, number> } | undefined {
+function labelOf(form: IncisoForm, words: string): Label | undefined {
   const match = new RegExp(`^${escapeRegExp(form.open)}\\s*([0-9\\p{L}]+)\\s*${escapeRegExp(form.close)}`, "u").exec(words);
   const token = match?.[1];
-  if (token === undefined) return undefined;
+  if (match === null || token === undefined) return undefined;
   const positions = new Map<IncisoSequence, number>();
   for (const sequence of form.sequences) {
     const position = positionIn(sequence, token);
     if (position !== undefined) positions.set(sequence, position);
   }
   if (positions.size === 0) return undefined;
-  return { text: `${form.open}${token}${form.close}`, positions };
+  // A second label touching the first, "(A)(i)", that can begin a sequence opens with it. One that cannot, "(j)(2)", is a reference.
+  const rest = words.slice(match[0].length);
+  const second = /^\s/u.test(rest) ? undefined : labelOf(form, rest);
+  const then = second && [...second.positions.values()].includes(1) ? second : undefined;
+  return { text: `${form.open}${token}${form.close}`, positions, then };
 }
+
+type Label = { text: string; positions: Map<IncisoSequence, number>; then?: Label };
 
 /** Where a label stands in a sequence, counted from 1, or undefined when it is not in it. */
 function positionIn(sequence: IncisoSequence, token: string): number | undefined {

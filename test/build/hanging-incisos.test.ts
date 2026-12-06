@@ -174,3 +174,31 @@ test("a heading's form after a line that ends with a declared abbreviation is re
   const remitida = rebuilt.bodiesOfLaw.find((body) => body.shortName === "mercados")?.provisions.find((p) => p.address.number === "1.4");
   assert.deepEqual(remitida?.text, [{ inciso: "(a)", depth: 0, words: "(a) Véase el apartado Núm. Sección 1.2.- de esta Ordenanza." }]);
 });
+
+const ROMAN = (definition: Record<string, unknown>) => ((definition.incisos as { sequences: unknown[] }).sequences.push("i"));
+
+test("two labels opening one paragraph open two incisos, and the next numeral follows the first", async () => {
+  const paragraphs = await remision(withSeccion14(["Sección 1.4.- Prueba.", "(a)(i) Entregar copia;", "(ii) enviar copia."]), ROMAN);
+  assert.deepEqual(paragraphs?.map((p) => [p.inciso, p.words]), [
+    ["(a)(i)", "(a)(i) Entregar copia;"],
+    ["(a)(ii)", "(ii) enviar copia."],
+  ]);
+});
+
+test("a roman \"(i)\" printed deeper than \"(h)\" begins a sequence under it; a letter \"(i)\" at its depth stays a letter", async () => {
+  const letters = ["a", "b", "c", "d", "e", "f", "g", "h"].map((l) => `(${l}) Otro.`);
+  const deeper = await remision(withSeccion14(["Sección 1.4.- Prueba.", ...letters, "    (i) primero;", "    (ii) segundo."]), ROMAN);
+  assert.deepEqual(deeper?.slice(7).map((p) => p.inciso), ["(h)", "(h)(i)", "(h)(ii)"]);
+  const same = await remision(withSeccion14(["Sección 1.4.- Prueba.", ...letters, "(i) Otro."]), ROMAN);
+  assert.deepEqual(same?.slice(7).map((p) => p.inciso), ["(h)", "(i)"]);
+});
+
+test("a wrapped reference \"(j)(2)—o…\" that cannot begin a sequence stays text", async () => {
+  const paragraphs = await remision(withSeccion14(["Sección 1.4.- Prueba.", "(a) Aplica a los incisos", "(j)(2)—o más."]), ROMAN);
+  assert.deepEqual(paragraphs, [{ inciso: "(a)", depth: 0, words: "(a) Aplica a los incisos (j)(2)—o más." }]);
+});
+
+test("a wrapped reference \"(b)(1)—o…\" after a line that ends no sentence stays text, as one with a numeral that begins a sequence", async () => {
+  const paragraphs = await remision(withSeccion14(["Sección 1.4.- Prueba.", "(a) Aplica a los incisos", "(b)(1)—o más."]), ROMAN);
+  assert.deepEqual(paragraphs, [{ inciso: "(a)", depth: 0, words: "(a) Aplica a los incisos (b)(1)—o más." }]);
+});
