@@ -95,7 +95,7 @@ test("a structure unit with no provision fails; declared under emptyUnits, the b
   });
   assert.deepEqual(declared.failures, []);
   // Its heading is kept where the text prints it, so the mechanical check finds every word.
-  assert.deepEqual(declared.body?.emptyUnits, [{ structure: [{ level: "Título", number: "I", name: "Derogado." }], before: "1" }]);
+  assert.deepEqual(declared.body?.provisions[0].emptyUnitsBefore, [[{ level: "Título", number: "I", name: "Derogado." }]]);
 });
 
 test("failures of different kinds are reported together, each at its page and line", async () => {

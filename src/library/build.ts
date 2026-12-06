@@ -108,12 +108,12 @@ export interface BuiltBodyOfLaw {
   /** Every provision, in the order of the text. */
   provisions: Provision[];
   /**
-   * Each structure unit the definition declares has no provision under it,
-   * with the units it is in, outermost first and itself last, and the number
-   * of the provision the text prints next; with none, it comes after the last
-   * (issue #195). Absent when there is none.
+   * Each structure unit the definition declares has no provision under it
+   * that the text prints after the last provision, with the units it is in,
+   * outermost first and itself last (issue #195). One printed before a
+   * provision is held on that provision. Absent when there is none.
    */
-  emptyUnits?: { structure: StructureUnit[]; before?: string }[];
+  emptyUnitsAtEnd?: StructureUnit[][];
 }
 
 export interface StructureUnit {
@@ -165,6 +165,13 @@ export interface NumberedText {
   title: string;
   /** How its heading printed its word and separator, when not as the definition's first word and first separator with a space before the title (issue #195). */
   printedAs?: PrintedAs;
+  /**
+   * Each structure unit the definition declares has no provision under it
+   * that the text prints just before this provision, with the units it is
+   * in, outermost first and itself last (issue #195). It goes with the
+   * provision through a renumbering. Absent when there is none.
+   */
+  emptyUnitsBefore?: StructureUnit[][];
   /** Where it sits, outermost level first. */
   structure: StructureUnit[];
   /** The base text's pages it came from, counted from 1, in order. */
@@ -754,8 +761,7 @@ export function unitsEntered(previous: StructureUnit[], structure: StructureUnit
  * provision, the empty units after the last one.
  */
 export function pathsBefore(body: BuiltBodyOfLaw, provision?: NumberedText): StructureUnit[][] {
-  const empty = (body.emptyUnits ?? []).filter((unit) => unit.before === provision?.address.number).map((unit) => unit.structure);
-  return provision ? [...empty, provision.structure] : empty;
+  return provision ? [...(provision.emptyUnitsBefore ?? []), provision.structure] : (body.emptyUnitsAtEnd ?? []);
 }
 
 const run = promisify(execFile);
@@ -1244,8 +1250,20 @@ function splitBodyOfLaw(
       crossReferences: [],
     };
   };
+  // A declared empty unit goes with the provision the text prints next, a rule group's first member for a rule group.
+  const emptyBefore = new Map<Entry, StructureUnit[][]>();
+  const atEnd: StructureUnit[][] = [];
+  for (const { structure, next } of empty) {
+    const copy = structure.map((unit) => ({ ...unit }));
+    const anchor = next ? (next.members[0] ?? next) : undefined;
+    if (anchor) emptyBefore.set(anchor, [...(emptyBefore.get(anchor) ?? []), copy]);
+    else atEnd.push(copy);
+  }
   const builtGroups = ruleGroups.map((group) => ({ ...build(group), members: group.members.map((m) => m.number) }));
-  const builtProvisions = provisions.map(build);
+  const builtProvisions = provisions.map((entry) => {
+    const before = emptyBefore.get(entry);
+    return before ? { ...build(entry), emptyUnitsBefore: before } : build(entry);
+  });
 
   // In the order of the text: a rule group's notes come before its first member's.
   const groupStartingAt = new Map(ruleGroups.map((group) => [group.members[0], group]));
@@ -1298,9 +1316,7 @@ function splitBodyOfLaw(
       impliedMeanings: [],
       ruleGroups: builtGroups,
       provisions: builtProvisions,
-      ...(empty.length > 0
-        ? { emptyUnits: empty.map(({ structure, next }) => ({ structure: structure.map((unit) => ({ ...unit })), ...(next ? { before: (next.members[0] ?? next).number } : {}) })) }
-        : {}),
+      ...(atEnd.length > 0 ? { emptyUnitsAtEnd: atEnd } : {}),
     },
     report: {
       shortName: definition.shortName,

@@ -17,7 +17,7 @@ import { formatProvisionList } from "../../src/library/outputs.ts";
 import { signRegister } from "../../src/library/register.ts";
 import { approve } from "../fixtures/amendments.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
-import { TEST_PASSPHRASE, signRegisterWithTestPassphrase } from "../fixtures/passphrase.ts";
+import { TEST_PASSPHRASE, signRegisterWithTestPassphrase, signWithTestPassphrase } from "../fixtures/passphrase.ts";
 import { runPassphraseCommand } from "../commands/passphrase-command.ts";
 import {
   LAW_7,
@@ -419,4 +419,29 @@ test("provisions two laws add after the same provision are in the history's orde
 
   assert.deepEqual(report(build)?.amendments?.problems, []);
   assert.deepEqual(riego(build)?.provisions.map((p) => p.address.number).slice(0, 4), ["1", "1-A", "1-B", "2.1"]);
+});
+
+test("a unit declared to have no provision stays where the text prints it when a law renumbers the provision after it and gives its old number to a new one (issue #195)", async () => {
+  const library = await copyOfFixture();
+  const text = join(library, "bodies", "riego", "texto.txt");
+  const before = await readFile(text, "utf8");
+  assert.equal(before.split("CAPÍTULO II. EXCEPCIONES Y SANCIONES\n").length, 2, "riego prints its second chapter once");
+  await writeFile(text, before.replace("CAPÍTULO II. EXCEPCIONES Y SANCIONES\n", "CAPÍTULO V. DEROGADO.\n\nCAPÍTULO II. EXCEPCIONES Y SANCIONES\n"));
+  const definition = join(library, "bodies", "riego", "definition.json");
+  await writeJson(definition, { ...(await readJson(definition)), emptyUnits: [{ level: "Capítulo", number: "V" }] });
+  await signWithTestPassphrase(library, text);
+  const register = await readJson(REGISTER(library));
+  register.baseTexts.es.sha256 = createHash("sha256").update(await readFile(text)).digest("hex");
+  await writeJson(REGISTER(library), register);
+  await signRegisterWithTestPassphrase(library, "riego");
+  await approveLaw7(library);
+
+  const build = await buildLibrary(library);
+
+  assert.equal(report(build)?.problem, undefined);
+  const body = riego(build);
+  assert.ok(body);
+  const list = formatProvisionList(body, "texto.txt");
+  // The new Norma 3 follows 2.12 under the first chapter; the empty chapter stands before the second, and the former Norma 3, now 4.
+  assert.match(list, /Norma 2\.12\. Duodécimo turno\. \(p\. 1\)\n {2}Norma 3\. Riego nocturno\. \(added by a later law[^)]*\)\nCapítulo V\. DEROGADO\.\nCapítulo II\. EXCEPCIONES Y SANCIONES\n {2}Norma 4\. Excepciones\. \(p\. 1\)\n/);
 });

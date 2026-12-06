@@ -151,7 +151,7 @@ test("an unnumbered unit with no provision is declared by its own line, whatever
 
   const declared = await code(lines, [level], (definition) => (definition.emptyUnits = [{ level: "Libro", number: "DISPOSICIONES FINALES" }]));
   assert.deepEqual(declared.failures, []);
-  assert.deepEqual(declared.body?.emptyUnits, [{ structure: [{ level: "Libro", number: "", name: "DISPOSICIONES FINALES (Reservado)" }] }]);
+  assert.deepEqual(declared.body?.emptyUnitsAtEnd, [[{ level: "Libro", number: "", name: "DISPOSICIONES FINALES (Reservado)" }]]);
 
   const stale = await code(lines.slice(0, 3), [level], (definition) => (definition.emptyUnits = [{ level: "Libro", number: "DISPOSICIONES FINALES" }]));
   assert.equal(stale.passed, false);
