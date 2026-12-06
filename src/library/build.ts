@@ -1001,8 +1001,9 @@ function splitBodyOfLaw(
   const opensLikeHeading: { line: Line; opening: Opening; demoted: boolean }[] = [];
   // A line put together around a compiler's note may carry another line's place than the one declared.
   const declared = (line: Line) => declaredText.has(placeKey(line));
-  const notedIfOpensLikeHeading = (line: Line, demoted = false) => {
-    const opening = opensLike(line.words);
+  // A heading read and then demoted is checked by the number it was read with, whatever the opening test makes of it.
+  const notedIfOpensLikeHeading = (line: Line, demoted = false, read?: Opening) => {
+    const opening = read ?? opensLike(line.words);
     if (opening && !declared(line)) opensLikeHeading.push({ line, opening, demoted });
   };
 
@@ -1123,7 +1124,11 @@ function splitBodyOfLaw(
       previousWasHeading = true;
       continue;
     }
-    notedIfOpensLikeHeading(line, demoted);
+    notedIfOpensLikeHeading(
+      line,
+      demoted,
+      !demoted ? undefined : levelHeading ? { level: definition.structure[levelIndex].name } : heading ? { number: heading.number } : undefined,
+    );
 
     // A level's name that runs on by a count of lines takes every line until the next heading, up to that count.
     if (nameRun) {
@@ -1372,7 +1377,8 @@ type HeadingRead = { unit: StructureUnit; depth: number; page: number; at: Place
 /** How a line opens like a heading: with a structure level's word, or with the provision's word and a number. */
 type Opening = { level: string } | { number: string };
 
-// After a number in a line that opens like a heading, no letter or digit: "103A" is not 103.
+// After a number in a line that opens like a heading, no letter or digit: "103A" is not 103. A letter may follow
+// where it begins one of the form's separators, as "ro." in "1ro.".
 const NUMBER_ENDS = "(?![\\p{L}\\p{N}])";
 
 /** Text with its accents taken off: "e" for "é". */
@@ -1390,7 +1396,9 @@ function withoutAccents(text: string): string {
 function openingTest(definition: BodyOfLawDefinition): (words: string) => Opening | undefined {
   const levels = definition.structure.map((level) => ({ name: level.name, words: level.words.map(withoutAccents) }));
   const provisionWords = definition.provision.words.map((word) => withoutAccents(word).toLowerCase());
-  const number = new RegExp(`^\\s+(?<number>${definition.provision.number.source})${NUMBER_ENDS}`, "u");
+  const ordinal = definition.provision.separators.filter((separator) => /^\p{L}/u.test(separator)).map(escapeRegExp);
+  const ends = ordinal.length === 0 ? NUMBER_ENDS : `(?:(?=${ordinal.join("|")})|${NUMBER_ENDS})`;
+  const number = new RegExp(`^\\s+(?<number>${definition.provision.number.source})${ends}`, "u");
   return (words) => {
     const folded = withoutAccents(words);
     for (const level of levels) {

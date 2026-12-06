@@ -130,3 +130,19 @@ test("numbers that skip or go down, and a label printed inside a line after a se
   ]);
   assert.deepEqual(trial.report?.labelsInsideLines, [{ number: "1", label: "(c)" }]);
 });
+
+test("a heading in an ordinal form, read as text because the line before it ends no sentence, fails when its number is found nowhere", async () => {
+  const trial = await plazas(["Artículo 1ro. Alcance.", "", "Las plazas se rigen por lo que dispone el", "Artículo 2do. Horario.", "", "Texto dos."], (definition) => {
+    definition.provision = { word: "Artículo", number: "\\d+", separator: ["ro.", "do."] };
+  });
+
+  assert.equal(trial.passed, false);
+  assert.deepEqual(trial.failures.map((f) => f.at), [{ page: 1, line: 4 }]);
+  assert.match(trial.failures[0].problem, /heading of Artículo 2, which is not among the provisions found/);
+
+  // One the form does not describe, with no space before its name, is caught by how it opens.
+  const glued = await plazas(["Artículo 1ro. Alcance.", "", "Texto uno.", "", "Artículo 2do.Horario.", "", "Texto dos."], (definition) => {
+    definition.provision = { word: "Artículo", number: "\\d+", separator: ["ro.", "do."] };
+  });
+  assert.deepEqual(glued.failures.map((f) => f.at), [{ page: 1, line: 5 }]);
+});
