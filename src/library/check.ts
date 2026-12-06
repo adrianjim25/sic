@@ -20,7 +20,7 @@
 import type { BuiltBodyOfLaw, NumberedText, PlaceInText, PrintedAs, StructureUnit } from "./build.ts";
 import { pathsBefore, unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
-import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
+import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm } from "./definition.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
 import { linesOf, type RulesTaking, setAsideRules, takes, withFootnoteMarkersDropped } from "./lines.ts";
 

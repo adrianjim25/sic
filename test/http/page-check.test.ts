@@ -523,7 +523,7 @@ test("a flagged page an exclusion rule sets aside whole is shown apart with its 
   assert.equal((await signOnPage(tool)).status, 200, "the page set aside whole does not block signing");
 });
 
-for (const { setAside, definition } of [
+for (const { setAside, definition, label } of [
   { setAside: "by a rule that names a line", definition: headerAnd([{ ...CONTENTS, line: "Índice" }]) },
   { setAside: "as front matter", definition: headerAnd([], [CONTENTS]) },
   // A range given by its pages and "until" may end before its last page does, so it never sets a page aside whole.
@@ -533,6 +533,7 @@ for (const { setAside, definition } of [
       headerAnd([])(definition);
       definition.exclusions = [{ ...CONTENTS, pages: { first: 2, last: 3 }, until: "^Reglamento de Plazas$" }, ...(definition.exclusions as unknown[])];
     },
+    label: /exclusion, pages 2–3, from the first line of its pages through the line matching \^Reglamento de Plazas\$ ?; 2 lines with words taken/,
   },
 ]) {
   test(`the same page set aside ${setAside} is still flagged, still to compare, and still blocks signing`, async (t) => {
@@ -542,6 +543,7 @@ for (const { setAside, definition } of [
     const { first, section } = await reopenedPageCheck(tool);
 
     assert.match(visibleText(first), /Trial build Passed/);
+    if (label) assert.match(visibleText(first), label, "the review page says where the range starts and ends");
     assert.match(visibleText(section), /Page check: finished\. 4 pages read; 2 flagged\./);
     assert.deepEqual(flaggedPages(section).map(({ page }) => page), [1, 2]);
     assert.equal(setAsideWholeOf(section), "");
