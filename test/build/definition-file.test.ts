@@ -114,6 +114,23 @@ test("the heading forms' new fields and declarations are refused, with the field
   assert.match(await withHuertosRefused((d) => (d.footnoteMarkers = [{ page: 1, printed: "", marker: "1" }])), /"footnoteMarkers\[0\]\.printed" is empty/u);
 });
 
+test("paragraphs that start at a position refuse unknown fields and values of the wrong kind, with the field named (issue #195)", async () => {
+  const position = { startsAt: "position", leftEdge: 150, tolerance: 2, headingNameIndent: 100, paragraphIndent: 10, indentStep: 20, laterLines: "at the left edge" };
+  assert.match(await withHuertosRefused((d) => (d.paragraphs = { ...position, indentTolerance: 1 })), /"paragraphs\.indentTolerance" is a field the schema does not know\./u);
+  assert.match(await withHuertosRefused((d) => (d.paragraphs = { ...position, leftEdge: "150" })), /"paragraphs\.leftEdge" must be a whole number/u);
+  assert.match(await withHuertosRefused((d) => {
+      const { laterLines: _, ...withoutLaterLines } = position;
+      d.paragraphs = withoutLaterLines;
+    }), /"paragraphs\.laterLines" is missing\./u);
+  assert.match(await withHuertosRefused((d) => (d.paragraphs = { ...position, laterLines: "cut in" })), /"paragraphs\.laterLines" must be "at the left edge" or an object with "leftOfFirstLineBy"/u);
+  assert.match(await withHuertosRefused((d) => (d.paragraphs = { ...position, laterLines: { leftOfFirstLineBy: 10, by: 2 } })), /"paragraphs\.laterLines\.by" is a field the schema does not know\./u);
+  assert.match(await withHuertosRefused((d) => (d.paragraphs = { ...position, laterLines: { leftOfFirstLineBy: -1 } })), /"paragraphs\.laterLines\.leftOfFirstLineBy" must be a whole number/u);
+  assert.match(
+    await withHuertosRefused((d) => (d.paragraphs = { ...position, laterLines: { leftOfFirstLineBy: 10 }, hangingIncisos: { hang: 20 } })),
+    /"paragraphs\.hangingIncisos" must be absent when "laterLines" is "leftOfFirstLineBy"/u,
+  );
+});
+
 test("a definition with a pattern that does not compile is refused, with the field named", async () => {
   assert.match(
     await withHuertosRefused((d) => (patternsOf(d)[0].pattern = "\\bArtículos?\\s+(?<numbers>\\d+")),

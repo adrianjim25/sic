@@ -5,13 +5,44 @@
 
 /** A PDF of one page per entry of `pages`, each page's lines drawn in order from its top. */
 export function textPdf(pages: string[][]): Buffer {
+  return pdfOf(pages.map((lines) => (lines.length === 0 ? "" : `BT /F1 11 Tf 14 TL 72 720 Td ${lines.map((line) => `(${escaped(line)}) Tj T*`).join(" ")} ET\n`)));
+}
+
+/**
+ * A line drawn at `x` points from the page's left side, 14 points under the
+ * line before it, in Helvetica at 11 points or `size`. With `sameRow`, it is
+ * drawn on the row of the line before it, as a large capital printed beside
+ * two lines of text, whose position no reading can measure.
+ */
+export interface PositionedLine {
+  x: number;
+  text: string;
+  size?: number;
+  sameRow?: true;
+}
+
+/** A PDF of one page per entry of `pages`, each line drawn where it says (issue #195). textPdf draws every line at x = 72. */
+export function positionedPdf(pages: PositionedLine[][]): Buffer {
+  return pdfOf(
+    pages.map((lines) => {
+      let row = -1;
+      const drawn = lines.map(({ x, text, size, sameRow }) => {
+        if (!sameRow) row++;
+        return `/F1 ${size ?? 11} Tf 1 0 0 1 ${x} ${720 - 14 * row} Tm (${escaped(text)}) Tj`;
+      });
+      return lines.length === 0 ? "" : `BT ${drawn.join(" ")} ET\n`;
+    }),
+  );
+}
+
+/** A PDF of one page per content stream, in Helvetica. */
+function pdfOf(contents: string[]): Buffer {
   const objects: string[] = [];
-  const pageIds = pages.map((_, i) => 4 + 2 * i);
+  const pageIds = contents.map((_, i) => 4 + 2 * i);
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
-  objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
+  objects[2] = `<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${contents.length} >>`;
   objects[3] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
-  pages.forEach((lines, i) => {
-    const content = lines.length === 0 ? "" : `BT /F1 11 Tf 14 TL 72 720 Td ${lines.map((line) => `(${escaped(line)}) Tj T*`).join(" ")} ET\n`;
+  contents.forEach((content, i) => {
     objects[pageIds[i]] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageIds[i] + 1} 0 R >>`;
     objects[pageIds[i] + 1] = `<< /Length ${Buffer.byteLength(content, "latin1")} >>\nstream\n${content}endstream`;
   });

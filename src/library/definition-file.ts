@@ -299,10 +299,33 @@ function ruleGroupsOf(value: unknown, path: string, pieces: Pieces): BodyOfLawDe
 }
 
 function paragraphsOf(value: unknown, path: string): ParagraphRule {
-  const startsAt = choiceOf(objectOf(value, path, null).startsAt, fieldPath(path, "startsAt"), ["blank line", "indent"] as const);
+  const startsAt = choiceOf(objectOf(value, path, null).startsAt, fieldPath(path, "startsAt"), ["blank line", "indent", "position"] as const);
   if (startsAt === "blank line") {
     const p = objectOf(value, path, ["startsAt", "headingNamesRunOn"]);
     return { startsAt, ...optional(p, "headingNamesRunOn", path, booleanOf) };
+  }
+  if (startsAt === "position") {
+    const p = objectOf(value, path, ["startsAt", "leftEdge", "tolerance", "headingNameIndent", "paragraphIndent", "indentStep", "hangingIncisos", "laterLines"]);
+    const laterLinesAt = fieldPath(path, "laterLines");
+    const laterLines = required(p, "laterLines", path);
+    const read = {
+      startsAt,
+      leftEdge: wholeField(p, "leftEdge", path),
+      tolerance: wholeField(p, "tolerance", path),
+      headingNameIndent: wholeField(p, "headingNameIndent", path),
+      paragraphIndent: wholeField(p, "paragraphIndent", path),
+      indentStep: indentStepOf(p, path),
+      ...optional(p, "hangingIncisos", path, (v, at) => ({ hang: wholeField(objectOf(v, at, ["hang"]), "hang", at) })),
+      laterLines:
+        laterLines === "at the left edge"
+          ? laterLines
+          : isRecord(laterLines)
+            ? { leftOfFirstLineBy: wholeField(objectOf(laterLines, laterLinesAt, ["leftOfFirstLineBy"]), "leftOfFirstLineBy", laterLinesAt) }
+            : wrongKind(laterLinesAt, `"at the left edge" or an object with "leftOfFirstLineBy"`, laterLines),
+    } as const;
+    // Both say where an inciso's later lines stand, and could disagree.
+    if (read.hangingIncisos && read.laterLines !== "at the left edge") wrongKind(fieldPath(path, "hangingIncisos"), `absent when "laterLines" is "leftOfFirstLineBy"`, read.hangingIncisos);
+    return read;
   }
   const p = objectOf(value, path, ["startsAt", "headingNameIndent", "paragraphIndent", "indentStep", "indentTolerance", "hangingIncisos"]);
   return {
