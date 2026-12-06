@@ -147,6 +147,10 @@ _Avoid_: patched text, manual edit
 A run of the build for one body of law that is not yet served, before its amendment register is signed, and on a base PDF that may not be signed yet. It vouches for nothing and serves nothing; it shows whether the definition splits the base text and passes the checks.
 _Avoid_: dry run, preview, test build
 
+**Broken word**:
+A word a PDF prints in two pieces, the first ending its line with a hyphen ("pro-" and "ceedings"). Where the definition declares `lineEndHyphens`, the Library serves it whole, with its hyphen or without it, as the definition declares or as the base text prints it whole elsewhere; a break neither settles fails the build (ADR 0011).
+_Avoid_: hyphenation, soft hyphen
+
 **Page check**:
 A comparison, in order, of what OCR sees on each page of a base PDF with the words read from it, which flags the pages the lawyer must compare by eye. A flagged page that an exclusion sets aside whole serves nothing, so it is shown apart and not compared. The lawyer marks each other flagged page as compared, or as not matching, which blocks signing until the mark is withdrawn. The OCR's words are never the Library's text.
 _Avoid_: OCR check, coverage check, visual check
