@@ -179,3 +179,13 @@ test("with later lines at the left edge, a paragraph starts where a line is inde
     { depth: 0, words: "It applies from today. Every square is open." },
   ]);
 });
+
+test("a marked compiler's note printed left of the left edge is kept with the note, and its place is never asked of it", async () => {
+  const trial = await act(
+    [[at(150, "Sec. 1. Scope."), at(160, "This Act governs the squares."), at(120, "(As amended 2026.)")]],
+    (definition) => (definition.markedCompilersNotes = [{ name: "History note", opens: "(As amended", closes: ".)" }]),
+  );
+
+  assert.deepEqual(trial.failures, []);
+  assert.deepEqual(trial.body?.provisions[0].compilersNotes, ["(As amended 2026.)"]);
+});

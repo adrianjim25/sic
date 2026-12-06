@@ -1049,10 +1049,14 @@ function splitBodyOfLaw(
   // Where lines are read at their printed positions, every kept line must have one, at or right of the left edge.
   if (position) {
     const taking = new Map<SetAsideRule, number>();
+    // Words inside a marked compiler's note are kept with the note, and the split never reads where they stand.
+    const notes = new CompilersNoteCutter(definition.markedCompilersNotes ?? []);
     const astray: string[] = [];
     let first: Line | undefined;
-    for (const line of lines) {
-      if (line.words === "" || setAside.some(({ rule }) => takes(rule, line, taking))) continue;
+    for (const read of lines) {
+      if (read.words === "" || setAside.some(({ rule }) => takes(rule, read, taking))) continue;
+      const line = notes.cut(read).line;
+      if (line === undefined || line.words === "") continue;
       const fault =
         line.x === undefined
           ? "its printed position could not be measured"
