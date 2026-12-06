@@ -17,8 +17,8 @@
 // together, it is matched by those words with the spaces taken out, as it
 // cannot say where they were (see joinedPieces).
 
-import type { BuiltBodyOfLaw, NumberedText, PlaceInText, StructureUnit } from "./build.ts";
-import { unitsEntered } from "./build.ts";
+import type { BuiltBodyOfLaw, NumberedText, PlaceInText, PrintedAs, StructureUnit } from "./build.ts";
+import { pathsBefore, unitsEntered } from "./build.ts";
 import { formatAddress } from "./address.ts";
 import type { BodyOfLawDefinition, CompilersNoteMarks, HeadingForm, SetAsideRule } from "./definition.ts";
 import type { Line, SetAsideKind } from "./lines.ts";
@@ -90,7 +90,7 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
   const addNumbered = (numbered: NumberedText) => {
     const where = formatAddress(numbered.address);
     // A second cite is printed in the heading, after the title.
-    const heading = printedHeading(definition.provision, numbered.address.number, numbered.title);
+    const heading = printedHeading(definition.provision, numbered.address.number, numbered.title, numbered.printedAs);
     add(numbered.secondCite ? `${heading} ${numbered.secondCite.printed}` : heading, `the heading of ${where}`);
     for (const paragraph of numbered.text) add(paragraph.words, where);
     for (const note of numbered.compilersNotes ?? []) add(note, `the compiler's notes kept with ${where}`, compilersNotesInside);
@@ -99,18 +99,23 @@ function wordsOfLibrary(definition: BodyOfLawDefinition, body: BuiltBodyOfLaw): 
   // A rule group's heading and words come just before its first member.
   const groupStartingAt = new Map(body.ruleGroups.map((group) => [group.members[0], group]));
   let previous: StructureUnit[] = [];
-  for (const provision of body.provisions) {
-    for (const { unit } of unitsEntered(previous, provision.structure)) {
+  const enter = (path: StructureUnit[]) => {
+    for (const { unit } of unitsEntered(previous, path)) {
       const level = definition.structure.find((l) => l.name === unit.level);
       // A level the definition does not declare has no printed form, so none of its words can match.
-      const heading = level ? printedHeading(level, unit.number, unit.name) : `${unit.level} ${unit.number} ${unit.name}`;
+      // A heading with no number is its line as printed.
+      const heading = unit.number === "" ? unit.name : level ? printedHeading(level, unit.number, unit.name, unit.printedAs) : `${unit.level} ${unit.number} ${unit.name}`;
       add(heading, `the heading of ${unit.level} ${unit.number}`);
     }
-    previous = provision.structure;
+    previous = path;
+  };
+  for (const provision of body.provisions) {
+    for (const path of pathsBefore(body, provision)) enter(path);
     const group = groupStartingAt.get(provision.address.number);
     if (group) addNumbered(group);
     addNumbered(provision);
   }
+  for (const path of pathsBefore(body)) enter(path);
 
   const aside = (paragraphs: string[], part: Part) =>
     paragraphs.flatMap((paragraph) => wordsIn(paragraph).map((word) => ({ word, where: `the ${part}` })));
@@ -196,9 +201,10 @@ function lastAtOrBefore(ascending: number[], value: number): number {
   return low;
 }
 
-/** A heading as the base text prints it: word, number and separator, then the name. */
-function printedHeading(form: HeadingForm, number: string, name: string): string {
-  return `${form.word} ${number}${form.separator} ${name}`;
+/** A heading as the base text prints it: word, number and separator, then the name, each as its own line printed them. */
+function printedHeading(form: HeadingForm, number: string, name: string, printedAs: PrintedAs | undefined): string {
+  const { word, separator, nameJoined } = printedAs ?? { word: form.words[0], separator: form.separators[0] };
+  return `${word} ${number}${separator}${nameJoined ? "" : " "}${name}`;
 }
 
 function wordsIn(text: string): string[] {

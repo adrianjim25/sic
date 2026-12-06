@@ -144,7 +144,7 @@ Then report to the lawyer, in this order and in plain words:
 1. **What was ingested**: its title and short name, and that it is a new body of law.
 2. **The fingerprint of the file as handed over**, from step 2, in full. The review page shows the fingerprint it is about to sign; they must be the same.
 3. **The link**: `http://127.0.0.1:4317/definition-review/<short name>`.
-4. **What you are least sure of**: the set-aside rules and the pages you would look at first, and any feature of the PDF the definition could not describe.
+4. **What you are least sure of**: the set-aside rules you are least sure of, and whether you reused a definition, or part of one, from anywhere, and from where. Then every limit of the tool you met, found in one pass over the whole PDF and each with its page, put as a decision, never as a page to look at: what the tool cannot do, what the lawyer would be signing if they sign anyway, and the choices (sign knowing it, do not sign, or ask for a change to the tool).
 5. **The one thing left**, in one sentence: "Open the link, compare each page the page check flags and mark it compared, check that the fingerprint matches, then type your passphrase once: that signs the PDF and the amendment register together, and the law is then in the Reader and available to your agents."
 
 Add the connection command from step 9 if it is needed, and the Tesseract command from step 1 if it is missing.

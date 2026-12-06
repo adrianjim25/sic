@@ -44,9 +44,11 @@ import type {
   CrossReferenceExample,
   CrossReferencePattern,
   CrossReferenceRules,
+  EmptyUnit,
   HeadingForm,
   IncisoForm,
   IncisoSequence,
+  NotAHeading,
   ParagraphRule,
   SecondCiteForm,
   SetAsideRule,
@@ -188,6 +190,8 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     "frontMatter",
     "spacingFixes",
     "footnoteMarkers",
+    "notHeadings",
+    "emptyUnits",
     "crossReferences",
     "measureTitles",
   ];
@@ -212,6 +216,8 @@ function definitionOf(value: unknown): BodyOfLawDefinition {
     frontMatter: setAsideRulesOf(required(d, "frontMatter", ""), "frontMatter", pieces),
     spacingFixes: listField(d, "spacingFixes", "", spacingFixOf),
     ...optional(d, "footnoteMarkers", "", (v, path) => listOf(v, path, footnoteMarkerOf)),
+    ...optional(d, "notHeadings", "", (v, path) => listOf(v, path, notAHeadingOf)),
+    ...optional(d, "emptyUnits", "", (v, path) => listOf(v, path, emptyUnitOf)),
     crossReferences: crossReferencesOf(required(d, "crossReferences", ""), "crossReferences", pieces),
     ...optional(d, "measureTitles", "", (v, path) => listOf(v, path, textOf)),
   };
@@ -240,22 +246,48 @@ function officialOf(value: unknown, path: string): BaseTextSource["official"] {
   return { says, words: textField(o, "words", path) };
 }
 
-function headingFormOf(value: unknown, path: string, pieces: Pieces): HeadingForm {
-  const h = objectOf(value, path, ["word", "number", "separator"]);
+function headingFormOf(value: unknown, path: string, pieces: Pieces, more: readonly string[] = []): HeadingForm {
+  const h = objectOf(value, path, ["word", "number", "separator", "spaceBeforeName", ...more]);
   return {
-    word: textField(h, "word", path),
+    words: oneOrMoreField(h, "word", path),
     number: patternField(h, "number", path, pieces),
-    separator: textField(h, "separator", path),
+    separators: oneOrMoreField(h, "separator", path, true),
+    spaceBeforeName: h.spaceBeforeName === undefined ? "required" : choiceOf(h.spaceBeforeName, fieldPath(path, "spaceBeforeName"), ["required", "optional"] as const),
   };
 }
 
+/**
+ * One text or a list of them. A list holds at least one, and, when
+ * `notEmpty`, none that is empty: a heading with no separator beside one
+ * with a separator would let a number's tail read as a name.
+ */
+function oneOrMoreField(record: Record<string, unknown>, field: string, path: string, notEmpty = false): string[] {
+  const value = required(record, field, path);
+  const at = fieldPath(path, field);
+  if (typeof value === "string") return [value];
+  if (!Array.isArray(value)) wrongKind(at, "text or a list of texts", value);
+  const list = listOf(value, at, textOf);
+  if (list.length === 0) throw new Refusal(`"${at}" is an empty list; give at least one.`);
+  if (list.some((text) => text === "")) {
+    if (notEmpty) throw new Refusal(`"${at}" lists an empty separator; a list gives none.`);
+    throw new Refusal(`"${at}" lists an empty word; a list gives none.`);
+  }
+  return list;
+}
+
 function structureLevelOf(value: unknown, path: string, pieces: Pieces): StructureLevel {
-  const s = objectOf(value, path, ["name", "word", "number", "separator"]);
+  const s = objectOf(value, path, ["name", "word", "number", "separator", "spaceBeforeName", "unnumbered", "mayStandAlone", "nameRunsOn"]);
   return {
     name: textField(s, "name", path),
-    word: textField(s, "word", path),
-    number: patternField(s, "number", path, pieces),
-    separator: textField(s, "separator", path),
+    ...headingFormOf(value, path, pieces, ["name", "unnumbered", "mayStandAlone", "nameRunsOn"]),
+    ...optional(s, "unnumbered", path, (v, at) => listOf(v, at, textOf)),
+    ...optional(s, "mayStandAlone", path, booleanOf),
+    ...optional(s, "nameRunsOn", path, (v, at) => {
+      const n = objectOf(v, at, ["lines"]);
+      const lines = wholeField(n, "lines", at);
+      if (lines < 1) throw new Refusal(`"${fieldPath(at, "lines")}" must be at least 1.`);
+      return { lines };
+    }),
   };
 }
 
@@ -348,7 +380,7 @@ function spacingFixOf(value: unknown, path: string): SpacingFix {
   const f = objectOf(value, path, ["page", "printed", "reads"]);
   return {
     page: wholeField(f, "page", path),
-    printed: textField(f, "printed", path),
+    printed: printedField(f, path),
     reads: textField(f, "reads", path),
   };
 }
@@ -357,9 +389,26 @@ function footnoteMarkerOf(value: unknown, path: string): FootnoteMarker {
   const f = objectOf(value, path, ["page", "printed", "marker"]);
   return {
     page: wholeField(f, "page", path),
-    printed: textField(f, "printed", path),
+    printed: printedField(f, path),
     marker: textField(f, "marker", path),
   };
+}
+
+function notAHeadingOf(value: unknown, path: string): NotAHeading {
+  const n = objectOf(value, path, ["page", "printed"]);
+  return { page: wholeField(n, "page", path), printed: printedField(n, path) };
+}
+
+/** The words a declaration finds on its page. Empty words would be found everywhere, and the search for them would never end. */
+function printedField(record: Record<string, unknown>, path: string): string {
+  const printed = textField(record, "printed", path);
+  if (printed === "") throw new Refusal(`"${fieldPath(path, "printed")}" is empty; give the words as printed.`);
+  return printed;
+}
+
+function emptyUnitOf(value: unknown, path: string): EmptyUnit {
+  const e = objectOf(value, path, ["level", "number"]);
+  return { level: textField(e, "level", path), number: textField(e, "number", path) };
 }
 
 function crossReferencesOf(value: unknown, path: string, pieces: Pieces): CrossReferenceRules {

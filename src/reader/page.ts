@@ -40,7 +40,7 @@ import type {
   StructureUnit,
   Target,
 } from "../library/build.ts";
-import { unitsEntered } from "../library/build.ts";
+import { pathsBefore, unitsEntered } from "../library/build.ts";
 import { definitionReviewPathOf } from "./definition-review.ts";
 import { inTextOrder, type Hit, type Jump, type SearchAnswer } from "../library/query.ts";
 import { citeNotHeld } from "../library/second-cite.ts";
@@ -430,9 +430,15 @@ function renderChapters(body: BuiltBodyOfLaw): string {
   }
   const items = outermost.map(
     (unit) =>
-      `<li><a href="#${escapeHtml(encodeURIComponent(structureAnchorOf(body, unit)))}"><span class="level">${escapeHtml(unit.level)} ${escapeHtml(unit.number)}</span> <span class="name">${escapeHtml(unit.name)}</span></a></li>`,
+      `<li><a href="#${escapeHtml(encodeURIComponent(structureAnchorOf(body, unit)))}">${structureHeadingWords(unit)}</a></li>`,
   );
   return `<ol>\n${items.join("\n")}\n</ol>`;
+}
+
+/** A structure unit's heading: its level and number, then its name; a unit with no number shows its line as printed. */
+function structureHeadingWords(unit: StructureUnit): string {
+  const name = `<span class="name">${escapeHtml(unit.name)}</span>`;
+  return unit.number === "" ? name : `<span class="level">${escapeHtml(unit.level)} ${escapeHtml(unit.number)}</span> ${name}`;
 }
 
 /** Where an outermost unit of structure's heading sits on the Reader page: "rpc-capitulo-IV". */
@@ -442,7 +448,7 @@ function structureAnchorOf(body: BuiltBodyOfLaw, unit: StructureUnit): string {
     .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-");
-  return `${body.shortName}-${level}-${unit.number}`;
+  return `${body.shortName}-${level}-${unit.number || unit.name}`;
 }
 
 /** Where a provision's or rule group's card sits on the Reader page: "rpc-52.2". */
@@ -729,11 +735,13 @@ function renderBodyOfLaw(
 
   // A structure heading is shown where a provision's place differs from the one before.
   let previous: StructureUnit[] = [];
+  const enter = (path: StructureUnit[]) => {
+    for (const { unit, depth } of unitsEntered(previous, path)) parts.push(renderStructureHeading(body, unit, depth));
+    previous = path;
+  };
   for (const provision of body.provisions) {
-    for (const { unit, depth } of unitsEntered(previous, provision.structure)) {
-      parts.push(renderStructureHeading(body, unit, depth));
-    }
-    previous = provision.structure;
+    // A unit the definition declares has no provision is shown where the text prints it.
+    for (const path of pathsBefore(body, provision)) enter(path);
     // An added provision follows the provision or rule group the register names; one added after it follows it in turn.
     const follow = (identity: string) => {
       for (const added of addedAfter.get(identity) ?? []) {
@@ -751,6 +759,7 @@ function renderBodyOfLaw(
     parts.push(renderCard(body, provision, textStatusOf(body, provision, watch, register, applied, comparison), links, hasPages, moved, register));
     follow(formatIdentity(provision.identity));
   }
+  for (const path of pathsBefore(body)) enter(path);
   parts.push(`</section>`);
   return parts.join("\n");
 }
@@ -797,7 +806,7 @@ function renderSummaryLine(body: BuiltBodyOfLaw, register: RegisterLine | undefi
 function renderStructureHeading(body: BuiltBodyOfLaw, unit: StructureUnit, depth: number): string {
   // Only the outermost units are on the rail, and only they are numbered uniquely within a body of law.
   const id = depth === 0 ? ` id="${escapeHtml(structureAnchorOf(body, unit))}"` : "";
-  return `<h2 class="structure depth-${depth}"${id}><span class="level">${escapeHtml(unit.level)} ${escapeHtml(unit.number)}</span> <span class="name">${escapeHtml(unit.name)}</span></h2>`;
+  return `<h2 class="structure depth-${depth}"${id}>${structureHeadingWords(unit)}</h2>`;
 }
 
 function renderAside(className: string, paragraphs: string[], label?: string): string {

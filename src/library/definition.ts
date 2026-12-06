@@ -14,20 +14,42 @@
 
 import type { Language } from "./register.ts";
 
-/** How a heading line is printed: a word, a number, a separator, then a name. */
+/**
+ * How a heading line is printed: a word, a number, a separator, then a name.
+ * In definition.json, `word` and `separator` are each one text or a list of
+ * them (issue #195).
+ */
 export interface HeadingForm {
-  /** The word that opens the heading, exactly as printed. */
-  word: string;
+  /** The words that may open the heading, exactly as printed: "SEC." and "SECTION". The first is the one the Reader shows. At least one. */
+  words: readonly string[];
   /** The form of the number that follows the word: 52.2, 3.2-A, IV. No anchors or groups. */
   number: RegExp;
-  /** What is printed between the number and the name: ".", ".-". */
-  separator: string;
+  /** What may be printed between the number and the name: ".", ".-". Tried longest first. At least one. */
+  separators: readonly string[];
+  /**
+   * Whether the name may follow the separator with no space, as in
+   * "TITLE I—ESTABLISHMENT". "required", the default, is what keeps
+   * "Regla 4.5" from reading as Regla 4 named "5"; with "optional", a number
+   * still never stops before a digit or before a "." or "-" joined to one.
+   */
+  spaceBeforeName: "required" | "optional";
 }
 
 /** A level of structure above a provision, such as a chapter. */
 export interface StructureLevel extends HeadingForm {
   /** The level's name as the Reader shows it. */
   name: string;
+  /** Whole lines that are headings of this level with no number, exactly as printed, as a preliminary title that has no number. The Reader shows them as printed. Left out, there are none. */
+  unnumbered?: readonly string[];
+  /** Whether a heading of this level may come with no unit of the levels above it open, as a preliminary title before the first book. Left out, it may not. */
+  mayStandAlone?: boolean;
+  /**
+   * After a heading of this level, up to this many further lines before the
+   * next heading are its name, wherever they stand and across blank lines,
+   * as a name centred over two lines. More fails the build, naming the
+   * heading. Left out, a name runs on as the paragraph rule says.
+   */
+  nameRunsOn?: { lines: number };
 }
 
 /**
@@ -251,6 +273,23 @@ export interface BodyOfLawDefinition {
    * are none, and any marker stays in the words.
    */
   footnoteMarkers?: readonly FootnoteMarker[];
+  /**
+   * Lines that open like a heading and are text, such as a reference wrapped
+   * to the start of a line. A line opens like a heading when it starts with a
+   * structure level's word, or with the provision's word and a number; the
+   * build fails on every such line it does not read as a heading, unless it is
+   * declared here or names a provision found elsewhere (issue #195). A
+   * declared line is never read as a heading. The check report lists each.
+   * Left out, there are none.
+   */
+  notHeadings?: readonly NotAHeading[];
+  /**
+   * Structure units that have no provision under them in the law, as a
+   * reserved or repealed chapter. Any other unit with none fails the build:
+   * a contents line read as a heading, or provisions under it not recognised
+   * (issue #195). Left out, there are none.
+   */
+  emptyUnits?: readonly EmptyUnit[];
   /** How the body of law's text names other provisions (issue #14, ADR 0002). */
   crossReferences: CrossReferenceRules;
   /**
@@ -381,6 +420,20 @@ export interface SpacingFix {
   printed: string;
   /** The same words with the gaps closed. It may differ from `printed` only by spaces taken out. */
   reads: string;
+}
+
+/** A line that opens like a heading and is text. */
+export interface NotAHeading {
+  /** The page it is on, counted from 1. */
+  page: number;
+  /** Words of the line, as the reading with the layout kept has them. They must appear once on the page. */
+  printed: string;
+}
+
+/** A structure unit with no provision under it, by its level's name and its number as printed; an unnumbered unit's number is its line as printed. */
+export interface EmptyUnit {
+  level: string;
+  number: string;
 }
 
 /** A footnote marker glued to the word before it: "recomendar1", whose marker is "1". */

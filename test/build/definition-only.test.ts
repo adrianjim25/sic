@@ -68,8 +68,8 @@ async function definitionWords(): Promise<Map<string, string>> {
       const { definition } = read;
       const where = relative(ROOT, join(bodies, folder));
       for (const word of [
-        definition.provision.word,
-        ...definition.structure.flatMap((level) => [level.word, level.name]),
+        ...definition.provision.words,
+        ...definition.structure.flatMap((level) => [...level.words, level.name, ...(level.unnumbered ?? [])]),
       ]) {
         // One entry per word, whatever its capitals: the search ignores case.
         if (![...words.keys()].some((known) => known.toLocaleLowerCase() === word.toLocaleLowerCase())) {

@@ -12,7 +12,7 @@ import { join, relative } from "node:path";
 
 import { signRegisterWithTestPassphrase, signWithTestPassphrase } from "../fixtures/passphrase.ts";
 import { textPdf } from "../fixtures/text-pdf.ts";
-import { copyWithUnregisteredMercados, copyWithUnregisteredPlazas, PLAZAS_PAGES } from "../fixtures/trial.ts";
+import { copyWithPlazasText, copyWithUnregisteredMercados, copyWithUnregisteredPlazas, PLAZAS_PAGES } from "../fixtures/trial.ts";
 import { copyOfFixture } from "../fixtures/copy.ts";
 import { visibleText } from "./cards.ts";
 import { startTool } from "./tool.ts";
@@ -158,7 +158,7 @@ test("the compiler's notes and the front matter are shown in full, and so are th
   assert.deepEqual(listedUnder(html, "notes", "Front matter"), ["EXPOSICIÓN DE MOTIVOS La Villa quiere mercados ordenados."]);
   assert.deepEqual(listedUnder(html, "notes", "Compiler's notes set aside by whole lines"), ["[Nota: La Sección 1.4 se añadió en 2025.]"]);
   assert.deepEqual(listedUnder(html, "notes", "Compiler's notes found inside provisions"), ["mercados 1.4, page 2 (Nota entre corchetes): [Nota: Véase la Ley 9-2025.]"]);
-  assert.deepEqual(listedUnder(html, "to-check", "Headings read as a sentence's next line"), ["Page 2, line 16: Sección 1.2.- de esta Ordenanza."]);
+  assert.deepEqual(listedUnder(html, "to-check", "Lines that open like a heading of a provision found elsewhere, read as text"), ["Page 2, line 16: Sección 1.2.- de esta Ordenanza."]);
   assert.deepEqual(listedUnder(html, "to-check", "Inciso labels that skip ahead"), ["1.4 (c) follows (a)"]);
 });
 
@@ -333,4 +333,17 @@ test("what is there for reference is folded to one line with its count, and a fa
   assert.match(sectionOf(html, "to-check"), /^\s*<details class="fold">\s*<summary><h2>To check against the PDF<\/h2> <span class="count">1 place where the tool changed or doubted what it read<\/span><\/summary>/);
   assert.match(sectionOf(html, "outside"), /^\s*<details class="fold">/, "the outside references are folded");
   assert.doesNotMatch(html, /class="review-steps"/, "one way to move through the page: no second list of its sections");
+});
+
+test("a heading with no number is listed as printed, with no level or number before it (issue #195)", async (t) => {
+  const library = await copyWithPlazasText(["TÍTULO PRELIMINAR", "", "Artículo 1. Alcance.", "", "Texto uno."], (definition) => {
+    definition.structure = [{ name: "Título", word: "TÍTULO", number: "[IVX]+", separator: ".", unnumbered: ["TÍTULO PRELIMINAR"] }];
+  });
+  const tool = await startTool(library);
+  t.after(() => tool.stop());
+
+  const html = await (await fetch(new URL(REVIEW("plazas"), tool.url))).text();
+
+  assert.match(visibleText(sectionOf(html, "headings")), /TÍTULO PRELIMINAR page 1/);
+  assert.doesNotMatch(visibleText(sectionOf(html, "headings")), /Título \./);
 });
