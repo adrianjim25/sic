@@ -109,6 +109,34 @@ export type ParagraphRule =
        * columns from the base text with that in mind.
        */
       hangingIncisos?: { hang: number };
+    }
+  | {
+      /**
+       * The text is a PDF's, and where each line stands is read from the
+       * PDF's real positions, in points, not from the columns of its layout
+       * reading, which shift from line to line (issue #195). Every number is
+       * in points from `leftEdge`, and means what it means for "indent".
+       */
+      startsAt: "position";
+      /** Where a line that is not indented begins, in points from the page's left side. A kept line further left than this by more than the tolerance fails the build. */
+      leftEdge: number;
+      /** How many points two positions may differ by and still be the same. */
+      tolerance: number;
+      headingNameIndent: number;
+      paragraphIndent: number;
+      indentStep: number;
+      hangingIncisos?: { hang: number };
+      /**
+       * Where a paragraph's later lines stand: back at the left edge, or
+       * (the cut-in layout of federal statutes) a fixed distance left of its
+       * first line, at every depth. In the cut-in layout a line opens a
+       * paragraph by its label where a sentence may begin or where it does
+       * not stand where the open paragraph's later lines stand; continues it
+       * where it stands there, or, after a first line that ends no sentence,
+       * at that first line's own position (flush text); and otherwise starts
+       * one. Its depth is where its later lines stand, in indent steps.
+       */
+      laterLines: "at the left edge" | { leftOfFirstLineBy: number };
     };
 
 /**

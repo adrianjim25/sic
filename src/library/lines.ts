@@ -14,6 +14,70 @@ export interface Line {
   indent: number;
   /** The line without its indentation or trailing spaces. */
   words: string;
+  /**
+   * Where its leftmost word is printed, in whole points from the page's left
+   * side, when the PDF's real positions were read and the line was found
+   * among them (`withPositions`).
+   */
+  x?: number;
+}
+
+/**
+ * The lines, each given where it is printed, from pdftotext's -bbox-layout
+ * reading of the same PDF. That reading only measures: no word is taken from
+ * it. Its words are grouped into printed rows by vertical overlap, and each
+ * line, page by page and in order, is matched to the next row holding the
+ * same characters with whitespace removed (small capitals come out there as
+ * "I N GENERAL"). It takes the x of that row's leftmost word, rounded. A line
+ * matched to no row has no position.
+ */
+export function withPositions(lines: Line[], boxes: string): Line[] {
+  const rowsByPage = boxes.split(/<page\b/).slice(1).map(rowsOf);
+  const next = rowsByPage.map(() => 0);
+  return lines.map((line) => {
+    const rows = rowsByPage[line.page - 1];
+    if (line.words === "" || rows === undefined) return line;
+    const characters = line.words.replace(/\s+/gu, "");
+    for (let r = next[line.page - 1]; r < rows.length; r++) {
+      if (rows[r].characters !== characters) continue;
+      next[line.page - 1] = r + 1;
+      return { ...line, x: rows[r].x };
+    }
+    return line;
+  });
+}
+
+/** One page's printed rows, top to bottom: each its characters left to right with no whitespace, and the x of its leftmost word, rounded. */
+function rowsOf(page: string): { characters: string; x: number }[] {
+  const words = [...page.matchAll(/<word xMin="([-\d.]+)" yMin="([-\d.]+)" xMax="[-\d.]+" yMax="([-\d.]+)">([^<]*)<\/word>/g)].map(([, x, top, bottom, text]) => ({
+    x: Number(x),
+    top: Number(top),
+    bottom: Number(bottom),
+    text: unescaped(text),
+  }));
+  words.sort((a, b) => a.top - b.top);
+  const rows: { bottom: number; words: typeof words }[] = [];
+  for (const word of words) {
+    const row = rows.at(-1);
+    // By the word's middle, so a tall bullet that overlaps the row above it by a little joins the row it is printed on.
+    if (row && (word.top + word.bottom) / 2 < row.bottom) {
+      row.words.push(word);
+      row.bottom = Math.max(row.bottom, word.bottom);
+    } else rows.push({ bottom: word.bottom, words: [word] });
+  }
+  return rows.map((row) => {
+    row.words.sort((a, b) => a.x - b.x);
+    return { characters: row.words.map((w) => w.text).join("").normalize("NFC").replace(/\s+/gu, ""), x: Math.round(row.words[0].x) };
+  });
+}
+
+/** A word as pdftotext's XHTML escapes it, unescaped. */
+function unescaped(text: string): string {
+  return text.replace(/&(amp|lt|gt|quot|apos|#\d+|#x[\da-f]+);/g, (_, name: string) => {
+    const named: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+    if (name in named) return named[name];
+    return String.fromCodePoint(name[1] === "x" ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
+  });
 }
 
 /** A text's lines, page by page. Pages are separated by form feeds. */
